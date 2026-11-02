@@ -3,9 +3,15 @@
 //! 通用步骤：先写剪贴板（模拟失败时用户能手动粘贴）→ 模拟粘贴快捷键。
 //! - macOS：用 CoreGraphics CGEvent 直接 post Cmd+V。
 //! - Windows：用 enigo 按 `PasteShortcut` 模拟。
+//!
+//! macOS 上覆盖前会取整份剪贴板快照（[`macos_pasteboard`]）：每个 item、每种类型
+//! 的原始字节都留一份，粘贴后原样还原，图片、富文本和 Finder 文件不再因为听写上屏
+//! 而丢失。
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::time::Duration;
 
@@ -13,6 +19,9 @@ use std::time::Duration;
 use once_cell::sync::Lazy;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use parking_lot::Mutex;
+
+#[cfg(target_os = "macos")]
+mod macos_pasteboard;
 
 use crate::types::{InsertStatus, PasteShortcut};
 
@@ -189,14 +198,28 @@ fn map_sendinput_type_result(
 #[derive(Debug)]
 struct ClipboardRestorePlan {
     inserted_text: String,
-    previous_text: Option<String>,
+    /// 覆盖前剪贴板的内容。
+    previous: ClipboardRestore,
+    /// 写听写文本后的 `changeCount`（macOS）；`None` = 该平台没有这个守卫。
+    change_count_after_write: Option<i64>,
+}
+
+/// 覆盖前剪贴板的内容。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[derive(Debug, Clone)]
+enum ClipboardRestore {
+    /// 桌面（非 macOS）：arboard 只读得到纯文本，`None` = 当时没有文本。
+    Text(Option<String>),
+    /// macOS：整份快照，逐个 item 还原；空快照 = 覆盖前剪贴板本来就是空的。
+    #[cfg(target_os = "macos")]
+    Pasteboard(Arc<macos_pasteboard::PasteboardSnapshot>),
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone)]
 struct PendingClipboardRestore {
     latest_restore_id: u64,
-    original_text: Option<String>,
+    original: ClipboardRestore,
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -243,7 +266,31 @@ fn copy_to_clipboard(text: &str) -> bool {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// macOS：覆盖前取整份快照，写入的听写文本标记为瞬时，并记下写后的 `changeCount`。
+#[cfg(target_os = "macos")]
+fn copy_to_clipboard_with_restore_plan(text: &str) -> Result<ClipboardRestorePlan, String> {
+    let captured = macos_pasteboard::snapshot();
+    if !captured.complete {
+        log::warn!(
+            "[insertion] the pasteboard snapshot is partial; the restore will be missing formats"
+        );
+    }
+    let change_count = macos_pasteboard::write_transient_text(text)?;
+    log::info!(
+        "[insertion] pasteboard snapshot items={} complete={} change_count={}",
+        captured.items.len(),
+        captured.complete,
+        change_count
+    );
+    Ok(ClipboardRestorePlan {
+        inserted_text: text.to_string(),
+        previous: ClipboardRestore::Pasteboard(Arc::new(captured)),
+        change_count_after_write: Some(change_count),
+    })
+}
+
+/// 其它桌面平台：arboard 只能读写纯文本，也就只能还原纯文本。
+#[cfg(not(any(target_os = "macos", target_os = "android", target_os = "ios")))]
 fn copy_to_clipboard_with_restore_plan(text: &str) -> Result<ClipboardRestorePlan, String> {
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     let previous_text = match clipboard.get_text() {
@@ -261,7 +308,8 @@ fn copy_to_clipboard_with_restore_plan(text: &str) -> Result<ClipboardRestorePla
         .map_err(|e| e.to_string())?;
     Ok(ClipboardRestorePlan {
         inserted_text: text.to_string(),
-        previous_text,
+        previous: ClipboardRestore::Text(previous_text),
+        change_count_after_write: None,
     })
 }
 
@@ -292,35 +340,36 @@ fn insert_with_clipboard_restore(
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn schedule_clipboard_restore(plan: ClipboardRestorePlan) {
-    let (restore_id, original_text) =
-        remember_pending_clipboard_restore(plan.previous_text.clone());
+    let (restore_id, original) = remember_pending_clipboard_restore(plan.previous.clone());
     std::thread::spawn(move || {
-        restore_clipboard_after_delay(plan, original_text, restore_id, CLIPBOARD_RESTORE_DELAY)
+        restore_clipboard_after_delay(plan, original, restore_id, CLIPBOARD_RESTORE_DELAY)
     });
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn remember_pending_clipboard_restore(previous_text: Option<String>) -> (u64, Option<String>) {
+fn remember_pending_clipboard_restore(previous: ClipboardRestore) -> (u64, ClipboardRestore) {
     let restore_id = NEXT_CLIPBOARD_RESTORE_ID.fetch_add(1, Ordering::SeqCst);
-    let original_text = {
+    let original = {
         let mut pending = PENDING_CLIPBOARD_RESTORE.lock();
+        // A run of dictations keeps the first original until its last restore: the user's
+        // clipboard never comes back as an intermediate dictation's text.
         let original = pending
             .as_ref()
-            .map(|batch| batch.original_text.clone())
-            .unwrap_or(previous_text);
+            .map(|batch| batch.original.clone())
+            .unwrap_or(previous);
         *pending = Some(PendingClipboardRestore {
             latest_restore_id: restore_id,
-            original_text: original.clone(),
+            original: original.clone(),
         });
         original
     };
-    (restore_id, original_text)
+    (restore_id, original)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn restore_clipboard_after_delay(
     plan: ClipboardRestorePlan,
-    original_text: Option<String>,
+    original: ClipboardRestore,
     restore_id: u64,
     delay: Duration,
 ) {
@@ -330,42 +379,81 @@ fn restore_clipboard_after_delay(
         return;
     }
 
-    let mut clipboard = match arboard::Clipboard::new() {
-        Ok(clipboard) => clipboard,
-        Err(err) => {
-            log::warn!(
-                "[insertion] clipboard re-open failed during restore: {}",
-                err
-            );
-            clear_pending_clipboard_restore(restore_id);
-            return;
-        }
-    };
+    if let Some(reason) = restore_blocked_reason(&plan) {
+        log::info!("[insertion] skip clipboard restore: {reason}");
+        clear_pending_clipboard_restore(restore_id);
+        return;
+    }
 
-    let current_text = match clipboard.get_text() {
-        Ok(current) => Some(current),
-        Err(err) => {
-            log::warn!(
-                "[insertion] clipboard get_text failed during restore: {}",
-                err
-            );
-            None
-        }
-    };
-
-    if should_restore_clipboard(current_text.as_deref(), &plan.inserted_text) {
-        if let Some(previous_text) = original_text {
-            if let Err(err) = clipboard.set_text(previous_text) {
-                log::warn!("[insertion] clipboard restore failed: {}", err);
-            }
-        }
-    } else {
-        log::info!(
-            "[insertion] skip clipboard restore: latest clipboard no longer matches inserted text"
-        );
+    if let Err(err) = write_clipboard_restore(&original) {
+        log::warn!("[insertion] clipboard restore failed: {}", err);
     }
 
     clear_pending_clipboard_restore(restore_id);
+}
+
+/// 还原守卫：只有剪贴板仍是我们写下的那一版才还原。
+/// - macOS：`changeCount` 没有被任何写入动过（用户在 750 ms 内复制了新内容 → 不覆盖它）；
+/// - 所有桌面平台：文本仍是我们插入的那段听写文本。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn restore_blocked_reason(plan: &ClipboardRestorePlan) -> Option<&'static str> {
+    if !clipboard_change_count_matches(plan.change_count_after_write, current_change_count()) {
+        return Some("the clipboard changed after the write");
+    }
+    if !should_restore_clipboard(current_clipboard_text().as_deref(), &plan.inserted_text) {
+        return Some("the clipboard no longer holds the inserted text");
+    }
+    None
+}
+
+/// `changeCount` 守卫的纯函数形式（便于单测）：`after_write` 是 `None` 表示该平台
+/// 没有这个守卫，直接交给文本守卫判定。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn clipboard_change_count_matches(after_write: Option<i64>, current: Option<i64>) -> bool {
+    match after_write {
+        None => true,
+        Some(expected) => current == Some(expected),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn current_change_count() -> Option<i64> {
+    macos_pasteboard::change_count()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn current_change_count() -> Option<i64> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn current_clipboard_text() -> Option<String> {
+    macos_pasteboard::current_text()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn current_clipboard_text() -> Option<String> {
+    arboard::Clipboard::new()
+        .ok()
+        .and_then(|mut clipboard| clipboard.get_text().ok())
+}
+
+/// 把覆盖前的内容写回去。
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn write_clipboard_restore(original: &ClipboardRestore) -> Result<(), String> {
+    match original {
+        ClipboardRestore::Text(previous_text) => {
+            let Some(previous_text) = previous_text else {
+                return Ok(());
+            };
+            let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+            clipboard
+                .set_text(previous_text.clone())
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(target_os = "macos")]
+        ClipboardRestore::Pasteboard(captured) => macos_pasteboard::restore(captured),
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -650,19 +738,43 @@ mod tests {
         assert_eq!(inserter.copy_fallback(""), InsertStatus::CopiedFallback);
     }
 
+    /// 系统剪贴板是全局状态：两个并行测试会同时改它（AppKit 直接 SIGTRAP），
+    /// 用一把锁把触到真实剪贴板的测试串起来。中毒的锁照样放行，避免一个失败连带另一个。
+    #[cfg(target_os = "macos")]
+    static PASTEBOARD_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[cfg(target_os = "macos")]
+    fn pasteboard_test_lock() -> std::sync::MutexGuard<'static, ()> {
+        PASTEBOARD_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn text_of(restore: &ClipboardRestore) -> Option<&str> {
+        match restore {
+            ClipboardRestore::Text(text) => text.as_deref(),
+            #[cfg(target_os = "macos")]
+            ClipboardRestore::Pasteboard(_) => None,
+        }
+    }
+
     #[test]
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn pending_clipboard_restore_keeps_first_original_until_latest_restore() {
         *PENDING_CLIPBOARD_RESTORE.lock() = None;
 
         let (first_id, first_original) =
-            remember_pending_clipboard_restore(Some("user clipboard".to_string()));
-        let (second_id, second_original) =
-            remember_pending_clipboard_restore(Some("first dictated text".to_string()));
+            remember_pending_clipboard_restore(ClipboardRestore::Text(Some(
+                "user clipboard".to_string(),
+            )));
+        let (second_id, second_original) = remember_pending_clipboard_restore(
+            ClipboardRestore::Text(Some("first dictated text".to_string())),
+        );
 
         assert_ne!(first_id, second_id);
-        assert_eq!(first_original.as_deref(), Some("user clipboard"));
-        assert_eq!(second_original.as_deref(), Some("user clipboard"));
+        assert_eq!(text_of(&first_original), Some("user clipboard"));
+        assert_eq!(text_of(&second_original), Some("user clipboard"));
         assert!(!is_latest_clipboard_restore(first_id));
         assert!(is_latest_clipboard_restore(second_id));
 
@@ -670,6 +782,147 @@ mod tests {
         assert!(is_latest_clipboard_restore(second_id));
         clear_pending_clipboard_restore(second_id);
         assert!(!is_latest_clipboard_restore(second_id));
+    }
+
+    /// 写后 `changeCount` 被别人动过（用户在 750 ms 内复制了新内容）就绝不还原。
+    #[test]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn a_foreign_clipboard_write_cancels_the_restore() {
+        assert!(clipboard_change_count_matches(Some(7), Some(7)));
+        assert!(!clipboard_change_count_matches(Some(7), Some(8)));
+        assert!(!clipboard_change_count_matches(Some(7), None));
+        // 平台没有 changeCount 守卫（写后值总是 None）时交给文本守卫。
+        assert!(clipboard_change_count_matches(None, Some(9)));
+        assert!(clipboard_change_count_matches(None, None));
+    }
+
+    /// 真实剪贴板往返：快照 → 写听写文本（带瞬时标记）→ 还原。断言全部放在还原之后，
+    /// 即使失败也不会把测试文本留在用户的剪贴板上。
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn macos_pasteboard_round_trip_restores_the_previous_content() {
+        let _serialized = pasteboard_test_lock();
+        let captured = macos_pasteboard::snapshot();
+        let probe = format!("openless-pasteboard-probe-{}", std::process::id());
+        let change_count =
+            macos_pasteboard::write_transient_text(&probe).expect("the transient write succeeds");
+        let written = macos_pasteboard::snapshot();
+        let written_text = macos_pasteboard::current_text();
+        let still_ours =
+            clipboard_change_count_matches(Some(change_count), macos_pasteboard::change_count());
+        let marked_transient = written.items.first().is_some_and(|formats| {
+            formats
+                .iter()
+                .any(|format| format.name == "org.nspasteboard.TransientType")
+        });
+        // 空快照 = 覆盖前剪贴板本来就是空的：清空。
+        macos_pasteboard::write_transient_text("openless-pasteboard-tmp").expect("a second write");
+        macos_pasteboard::restore(&macos_pasteboard::PasteboardSnapshot::default())
+            .expect("an empty snapshot clears the pasteboard");
+        let cleared_text = macos_pasteboard::current_text();
+        macos_pasteboard::restore(&captured).expect("the original content comes back");
+        let restored_text = macos_pasteboard::current_text();
+
+        assert_eq!(written_text.as_deref(), Some(probe.as_str()));
+        assert!(
+            still_ours,
+            "the changeCount guard must still hold before the restore"
+        );
+        assert!(
+            marked_transient,
+            "the dictated text must carry the transient marker"
+        );
+        assert!(cleared_text.is_none());
+        assert_eq!(restored_text, captured.text());
+    }
+
+    /// 覆盖前是图片、富文本、Finder 文件：听写上屏（写听写文本 + 还原）之后必须原样回来。
+    /// 断言放在把用户原内容写回之后，失败也不留残留。
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn macos_pasteboard_keeps_non_text_items() {
+        let _serialized = pasteboard_test_lock();
+        let captured = macos_pasteboard::snapshot();
+        let image = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/icon.png"))
+            .expect("the app icon is a real PNG on disk");
+        let rich_text = b"{\\rtf1\\ansi openless clipboard probe}".to_vec();
+        let file_url = b"file:///tmp/openless-clipboard-probe.txt".to_vec();
+        write_probe_items(&[
+            ("public.png", &image),
+            ("public.rtf", &rich_text),
+            ("public.file-url", &file_url),
+        ]);
+        let before = macos_pasteboard::snapshot();
+        macos_pasteboard::write_transient_text("openless-dictated").expect("the dictation write");
+        let restored = macos_pasteboard::restore(&before);
+        let after = macos_pasteboard::snapshot();
+        let put_back = macos_pasteboard::restore(&captured);
+
+        assert!(restored.is_ok(), "{restored:?}");
+        assert!(put_back.is_ok(), "{put_back:?}");
+        for (name, bytes) in [
+            ("public.png", &image),
+            ("public.rtf", &rich_text),
+            ("public.file-url", &file_url),
+        ] {
+            let found = after
+                .items
+                .iter()
+                .flatten()
+                .any(|format| format.name == name && format.bytes == *bytes);
+            assert!(found, "{name} did not come back byte for byte");
+        }
+    }
+
+    /// 往通用剪贴板写三个独立 item（图片 / 富文本 / 文件链接），模拟听写前的剪贴板。
+    #[cfg(target_os = "macos")]
+    fn write_probe_items(items: &[(&str, &[u8])]) {
+        use objc2::rc::{autoreleasepool, Retained};
+        use objc2::runtime::ProtocolObject;
+        use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardWriting};
+        use objc2_foundation::{NSArray, NSData, NSString};
+
+        autoreleasepool(|_| {
+            let pasteboard = unsafe { NSPasteboard::generalPasteboard() };
+            unsafe { pasteboard.clearContents() };
+            let objects: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = items
+                .iter()
+                .map(|(name, bytes)| {
+                    let item = unsafe { NSPasteboardItem::new() };
+                    let data = NSData::with_bytes(bytes);
+                    let kind = NSString::from_str(name);
+                    assert!(
+                        unsafe { item.setData_forType(&data, &kind) },
+                        "the pasteboard refused {name}"
+                    );
+                    ProtocolObject::from_retained(item)
+                })
+                .collect();
+            let array = NSArray::from_vec(objects);
+            assert!(
+                unsafe { pasteboard.writeObjects(&array) },
+                "the probe items were refused"
+            );
+        });
+    }
+
+    /// 用户在我们等待还原的 750 ms 里复制了新内容：守卫必须拦下还原。
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_foreign_write_inside_the_restore_window_survives() {
+        let _serialized = pasteboard_test_lock();
+        let captured = macos_pasteboard::snapshot();
+        let change_count = macos_pasteboard::write_transient_text("openless-dictated")
+            .expect("the transient write succeeds");
+        macos_pasteboard::write_transient_text("user copied something else")
+            .expect("the foreign write succeeds");
+        let guard_blocks =
+            !clipboard_change_count_matches(Some(change_count), macos_pasteboard::change_count());
+        let text = macos_pasteboard::current_text();
+        macos_pasteboard::restore(&captured).expect("the original content comes back");
+
+        assert!(guard_blocks, "a later write must invalidate the restore plan");
+        assert_eq!(text.as_deref(), Some("user copied something else"));
     }
 
     #[test]

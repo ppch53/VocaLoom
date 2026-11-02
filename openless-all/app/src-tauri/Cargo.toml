@@ -148,10 +148,10 @@ coreaudio-sys = "0.2"
 # to build. Behavior reference: Voltip's voltip-asr-local (AGPL-3.0-or-later).
 transcribe-cpp = { version = "=0.4.1", default-features = false, features = ["metal"] }
 objc2 = { version = "0.5", features = ["exception"] }
-objc2-foundation = "0.2"
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSData", "NSEnumerator", "NSString"] }
 # 0.2.2 的 NSPanel feature 定义缺少结构体 cfg 所需的 NSResponder/NSWindow
 # （app workspace 靠 winit 的 feature union 掩盖了它，src-tauri 无 winit）。
-objc2-app-kit = { version = "0.2", features = ["NSPanel", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.2", features = ["NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSWindow"] }
 tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", branch = "v2" }
 
 [target.'cfg(target_os = "windows")'.dependencies]

@@ -239,6 +239,26 @@ mod tests {
         );
     }
 
+    /// 直接给 `verify_package`（启动预热时对 1.69 GB 全量 SHA-256 的那一步）计时。
+    /// 与 `probe_qwen3_features` 同样由 `OPENLESS_QWEN_BENCH_MODEL_DIR` 门控。
+    #[test]
+    fn bench_verify_package() {
+        let Ok(directory) = std::env::var("OPENLESS_QWEN_BENCH_MODEL_DIR") else {
+            eprintln!("bench env unset; skipping the package verification bench");
+            return;
+        };
+        let started = std::time::Instant::now();
+        openless_core::experimental_asr::verify_package(
+            openless_core::experimental_asr::ExperimentalAsrModel::Qwen3AsrGguf,
+            Path::new(&directory),
+        )
+        .expect("the adopted package verifies");
+        println!(
+            "BENCH verify_package_ms={} dir={directory}",
+            started.elapsed().as_millis()
+        );
+    }
+
     /// Capability probe for the Step 1 review: which optional `RunOptions`
     /// slots the Qwen3-ASR family advertises, and whether a `vocabulary` list
     /// rescues the letter-heavy corpus utterance (`09.wav`: the domain).
