@@ -1,0 +1,8 @@
+[
+  {
+    "path": "Qwen3-ASR-1.7B-Q6_K.gguf",
+    "url": "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q6_K.gguf",
+    "sizeBytes": 1692554208,
+    "sha256": "c75a961b7134a6c952d89797865cb0d0376876185aee04ef6d12c31c2952e4e1"
+  }
+]

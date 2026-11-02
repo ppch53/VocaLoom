@@ -1141,6 +1141,7 @@ mod tests {
             "experimental-sensevoice",
             "experimental-embedding-gemma",
             "experimental-textstream",
+            "experimental-qwen3-gguf",
         ] {
             assert!(is_local_asr_provider(provider), "{provider}");
         }

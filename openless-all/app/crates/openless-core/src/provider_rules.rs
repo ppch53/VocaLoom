@@ -50,6 +50,7 @@ const ASR_PROVIDER_TYPES: &[(&str, &str)] = &[
     ("experimental-textstream", "asrExperimentalTextStream"),
     ("experimental-sensevoice", "asrExperimentalSenseVoice"),
     ("experimental-embedding-gemma", "asrExperimentalGemma"),
+    ("experimental-qwen3-gguf", "asrExperimentalQwen3Gguf"),
     ("local-qwen3-mlx", "asrLocalQwen3Mlx"),
     ("local-qwen3-c", "asrLocalQwen3C"),
     ("local-qwen3", "asrLocalQwen3"),
@@ -360,6 +361,7 @@ fn is_local_asr_provider(provider_type: &str) -> bool {
             | "experimental-textstream"
             | "experimental-sensevoice"
             | "experimental-embedding-gemma"
+            | "experimental-qwen3-gguf"
             | "local-qwen3-mlx"
             | "local-qwen3-c"
             | "local-qwen3"
@@ -1621,6 +1623,7 @@ mod tests {
             "experimental-textstream",
             "experimental-sensevoice",
             "experimental-embedding-gemma",
+            "experimental-qwen3-gguf",
         ] {
             assert_eq!(
                 provider_descriptor(ProviderKind::Asr, provider)

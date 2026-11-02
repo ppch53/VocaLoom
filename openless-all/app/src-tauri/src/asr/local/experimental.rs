@@ -10,6 +10,9 @@ use openless_core::{
 };
 #[path = "experimental/compute_policy.rs"]
 mod compute_policy;
+#[cfg(target_os = "macos")]
+#[path = "experimental/qwen_gguf.rs"]
+mod qwen_gguf;
 
 use std::path::PathBuf;
 use std::sync::{
@@ -40,6 +43,8 @@ enum Engine {
     Sense(sherpa_onnx::OfflineRecognizer),
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     Gemma(gemma::Handle),
+    #[cfg(target_os = "macos")]
+    Qwen(qwen_gguf::QwenGguf),
 }
 pub struct ExperimentalNativeRuntime {
     work: Arc<Mutex<()>>,
@@ -53,6 +58,7 @@ fn index(model: Model) -> usize {
         Model::SenseVoice => 0,
         Model::EmbeddingGemma => 1,
         Model::TextStream => 2,
+        Model::Qwen3AsrGguf => 3,
     }
 }
 impl ExperimentalNativeRuntime {
@@ -71,6 +77,8 @@ impl ExperimentalNativeRuntime {
             Model::TextStream => Some("appleSiliconMac14Required".into()),
             Model::SenseVoice if cfg!(target_os = "macos") => None,
             Model::SenseVoice => Some("desktopRuntimeRequired".into()),
+            Model::Qwen3AsrGguf if cfg!(target_os = "macos") => None,
+            Model::Qwen3AsrGguf => Some("desktopRuntimeRequired".into()),
             Model::EmbeddingGemma => {
                 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
                 {
@@ -94,6 +102,45 @@ impl ExperimentalNativeRuntime {
             }
         }
     }
+    /// Startup warm-up for an enabled GGUF experiment: prepare (load) plus one
+    /// silent decode, so the Metal pipeline is compiled off the recording path.
+    /// Fire-and-forget; retries briefly while the service is still resuming.
+    pub fn preload(
+        self: &Arc<Self>,
+        spawner: Arc<dyn openless_core::TaskSpawner>,
+        models: Arc<ExperimentalAsrService>,
+        model: Model,
+    ) {
+        let runtime = Arc::clone(self);
+        spawner.spawn(Box::pin(async move {
+            for _ in 0..30 {
+                let Ok((directory, generation)) = models.lease(model) else {
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    continue;
+                };
+                if runtime.prepare(model, directory.clone()).await.is_err() {
+                    return;
+                }
+                if models.check_lease(model, generation).is_err() {
+                    return;
+                }
+                let started = std::time::Instant::now();
+                let silence = vec![0u8; 40_000]; // 1.25 s of 16 kHz mono i16
+                match runtime
+                    .transcribe(model, directory, silence, Arc::new(AtomicBool::new(false)))
+                    .await
+                {
+                    Ok(_) => log::info!(
+                        "[qwen-asr] stage=warm elapsed_ms={}",
+                        started.elapsed().as_millis()
+                    ),
+                    Err(error) => log::warn!("[qwen-asr] warm-up decode failed: {error}"),
+                }
+                return;
+            }
+        }));
+    }
+
     fn transcribe(
         &self,
         model: Model,
@@ -167,6 +214,10 @@ impl ExperimentalNativeRuntime {
                         }
                         openless_core::asr::whisper::join_transcript_chunks(&parts)
                     }
+                    #[cfg(target_os = "macos")]
+                    Engine::Qwen(glue) => glue
+                        .transcribe(&samples, &|| check().is_err())
+                        .map_err(failure)?,
                     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
                     Engine::Gemma(handle) => {
                         let result = handle.transcribe(&samples, budget, &|| check().is_err());
@@ -247,7 +298,12 @@ impl ExperimentalAsrRuntime for ExperimentalNativeRuntime {
                 }) {
                     return Ok(());
                 }
+                let verifying = std::time::Instant::now();
                 openless_core::experimental_asr::verify_package(model, &directory)?;
+                log::info!(
+                    "[experimental-asr] model={model:?} stage=verify elapsed_ms={}",
+                    verifying.elapsed().as_millis()
+                );
                 // A changed thread budget must not construct a second native model
                 // while the previous model/allocator is still resident.
                 *slot = None;
@@ -280,6 +336,10 @@ impl ExperimentalAsrRuntime for ExperimentalNativeRuntime {
                         Engine::Gemma(gemma::Handle::load(&directory, budget, &|| {
                             generation.load(Ordering::Acquire) != expected
                         })?)
+                    }
+                    #[cfg(target_os = "macos")]
+                    Model::Qwen3AsrGguf => {
+                        Engine::Qwen(qwen_gguf::QwenGguf::load(&directory).map_err(failure)?)
                     }
                     #[allow(unreachable_patterns)]
                     _ => return Err(failure("Unsupported experimental runtime")),
@@ -540,3 +600,13 @@ mod tests {
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "experimental/gemma.rs"]
 mod gemma;
+
+/// Adopt an external Qwen3-ASR GGUF into the model library before the
+/// experimental service resumes (see `qwen_gguf::adopt_external_model`).
+#[cfg(target_os = "macos")]
+pub fn adopt_external_qwen_model(
+    store: &openless_core::ModelStore,
+    configured: &str,
+) -> Option<std::path::PathBuf> {
+    qwen_gguf::adopt_external_model(store, configured)
+}

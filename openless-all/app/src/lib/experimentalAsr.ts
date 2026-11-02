@@ -1,7 +1,7 @@
 import { invokeOrMock } from './ipc';
 import { createChannel, deleteChannel, listChannels, setChannelEnabled } from './ipc/channels';
 
-export type ExperimentalAsrModel = 'text-stream' | 'sense-voice' | 'embedding-gemma';
+export type ExperimentalAsrModel = 'text-stream' | 'sense-voice' | 'embedding-gemma' | 'qwen3-asr-gguf';
 export type ExperimentalAsrPhase =
   'disabled' | 'downloading' | 'preparing' | 'ready' | 'removing' | 'failed';
 export interface ExperimentalAsrStatus {
@@ -16,7 +16,7 @@ export interface ExperimentalAsrStatus {
   needsGuidance: boolean;
   error: string | null;
 }
-export const EXPERIMENTAL_ASR_MODELS = ['text-stream', 'sense-voice', 'embedding-gemma'] as const;
+export const EXPERIMENTAL_ASR_MODELS = ['text-stream', 'sense-voice', 'embedding-gemma', 'qwen3-asr-gguf'] as const;
 export function experimentalAsrModelFromDownloadId(id: string): ExperimentalAsrModel | null {
   return (
     (
@@ -24,6 +24,7 @@ export function experimentalAsrModelFromDownloadId(id: string): ExperimentalAsrM
         'experimental-textstream-qwen3': 'text-stream',
         'experimental-sensevoice-small': 'sense-voice',
         'experimental-embedding-gemma-en': 'embedding-gemma',
+        'experimental-qwen3-asr-1.7b-gguf': 'qwen3-asr-gguf',
       } as Record<string, ExperimentalAsrModel>
     )[id] ?? null
   );
@@ -33,6 +34,7 @@ export function experimentalAsrProvider(model: ExperimentalAsrModel): string {
     'text-stream': 'experimental-textstream',
     'sense-voice': 'experimental-sensevoice',
     'embedding-gemma': 'experimental-embedding-gemma',
+    'qwen3-asr-gguf': 'experimental-qwen3-gguf',
   }[model];
 }
 export function isRetiredMacAsrProvider(provider: string): boolean {
@@ -52,6 +54,7 @@ export function experimentalAsrName(model: ExperimentalAsrModel): string {
     'text-stream': 'TextStream',
     'sense-voice': 'SenseVoice Small',
     'embedding-gemma': 'Embedding Gemma',
+    'qwen3-asr-gguf': 'Qwen3-ASR 1.7B',
   }[model];
 }
 export function downloadPercent(status: ExperimentalAsrStatus): number {
@@ -73,7 +76,13 @@ const mock = EXPERIMENTAL_ASR_MODELS.map((model): ExperimentalAsrStatus => ({
   phase: 'disabled',
   downloadedBytes: 0,
   totalBytes:
-    model === 'text-stream' ? 1880560703 : model === 'sense-voice' ? 239549735 : 714975724,
+    model === 'text-stream'
+      ? 1880560703
+      : model === 'sense-voice'
+        ? 239549735
+        : model === 'embedding-gemma'
+          ? 714975724
+          : 1692554208,
   channelId: null,
   needsGuidance: false,
   error: null,

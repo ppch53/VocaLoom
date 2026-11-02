@@ -1774,6 +1774,7 @@ export const zhTW: typeof zhCN = {
         asrFoundryLocalWhisper: '本地 Whisper（Foundry Local）',
         asrLocalWhisper: '本地 Whisper（批次解碼）',
         asrExperimentalSenseVoice: experimentalAsr.senseVoiceLabel,
+        asrExperimentalQwen3Gguf: experimentalAsr.qwen3Label,
         asrExperimentalGemma: experimentalAsr.gemmaLabel,
         asrExperimentalTextStream: experimentalAsr.textStreamLabel,
         asrLocalQwen3: '本地 Qwen3-ASR',

@@ -1857,6 +1857,7 @@ export const ja: typeof zhCN = {
         asrFoundryLocalWhisper: 'ローカル Whisper（Foundry Local）',
         asrLocalWhisper: 'ローカル Whisper（バッチ）',
         asrExperimentalSenseVoice: experimentalAsr.senseVoiceLabel,
+        asrExperimentalQwen3Gguf: experimentalAsr.qwen3Label,
         asrExperimentalGemma: experimentalAsr.gemmaLabel,
         asrExperimentalTextStream: experimentalAsr.textStreamLabel,
         asrLocalQwen3: 'ローカル Qwen3-ASR',

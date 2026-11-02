@@ -1910,6 +1910,7 @@ export const de: typeof zhCN = {
         asrFoundryLocalWhisper: 'Lokales Whisper (Foundry Local)',
         asrLocalWhisper: 'Lokales Whisper (Stapelverarbeitung)',
         asrExperimentalSenseVoice: experimentalAsr.senseVoiceLabel,
+        asrExperimentalQwen3Gguf: experimentalAsr.qwen3Label,
         asrExperimentalGemma: experimentalAsr.gemmaLabel,
         asrExperimentalTextStream: experimentalAsr.textStreamLabel,
         asrLocalQwen3: 'Lokales Qwen3-ASR',

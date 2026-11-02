@@ -1844,6 +1844,7 @@ export const ko: typeof zhCN = {
         asrFoundryLocalWhisper: '로컬 Whisper(Foundry Local)',
         asrLocalWhisper: '로컬 Whisper(배치)',
         asrExperimentalSenseVoice: experimentalAsr.senseVoiceLabel,
+        asrExperimentalQwen3Gguf: experimentalAsr.qwen3Label,
         asrExperimentalGemma: experimentalAsr.gemmaLabel,
         asrExperimentalTextStream: experimentalAsr.textStreamLabel,
         asrLocalQwen3: '로컬 Qwen3-ASR',

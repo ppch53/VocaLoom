@@ -142,6 +142,11 @@ dispatch2 = "0.3"
 # （替代 10s 轮询，空闲零唤醒）。符号本就在依赖树（cpal → coreaudio-sys 0.2），提升为
 # 直接依赖零额外编译成本。
 coreaudio-sys = "0.2"
+# Qwen3-ASR 1.7B GGUF, in-process through transcribe.cpp (ggml) with Metal.
+# Source build via the `cmake` crate; the Metal kernels are embedded as source
+# and compiled by the OS at first load, so no Xcode Metal toolchain is needed
+# to build. Behavior reference: Voltip's voltip-asr-local (AGPL-3.0-or-later).
+transcribe-cpp = { version = "=0.4.1", default-features = false, features = ["metal"] }
 objc2 = { version = "0.5", features = ["exception"] }
 objc2-foundation = "0.2"
 # 0.2.2 的 NSPanel feature 定义缺少结构体 cfg 所需的 NSResponder/NSWindow

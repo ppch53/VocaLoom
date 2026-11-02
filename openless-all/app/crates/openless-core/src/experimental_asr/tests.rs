@@ -532,7 +532,7 @@ async fn only_an_explicit_interrupted_download_resumes() {
 }
 
 #[tokio::test]
-async fn all_three_packages_install_independently_without_loading_and_migrate_two_slot_settings() {
+async fn all_four_packages_install_independently_without_loading_and_migrate_two_slot_settings() {
     let f = Fixture::new(4, false);
     for model in Model::ALL {
         f.service.set_enabled(model, true).unwrap();
@@ -540,7 +540,7 @@ async fn all_three_packages_install_independently_without_loading_and_migrate_tw
     for model in Model::ALL {
         f.phase(model, ExperimentalAsrPhase::Ready).await;
     }
-    assert_eq!(f.runtime.installs.load(Ordering::SeqCst), 3);
+    assert_eq!(f.runtime.installs.load(Ordering::SeqCst), 4);
     assert_eq!(f.runtime.prepares.load(Ordering::SeqCst), 0);
     let downloads = f.calls.load(Ordering::SeqCst);
     let resumed = ExperimentalAsrService::new(
@@ -556,7 +556,7 @@ async fn all_three_packages_install_independently_without_loading_and_migrate_tw
     assert_eq!(f.calls.load(Ordering::SeqCst), downloads);
     assert_eq!(
         f.runtime.installs.load(Ordering::SeqCst),
-        3,
+        4,
         "resume cannot install or execute a module again"
     );
     assert_eq!(f.runtime.prepares.load(Ordering::SeqCst), 0);

@@ -1870,6 +1870,7 @@ export const en: typeof zhCN = {
         asrFoundryLocalWhisper: 'Local Whisper (Foundry Local)',
         asrLocalWhisper: 'Local Whisper (batch)',
         asrExperimentalSenseVoice: experimentalAsr.senseVoiceLabel,
+        asrExperimentalQwen3Gguf: experimentalAsr.qwen3Label,
         asrExperimentalGemma: experimentalAsr.gemmaLabel,
         asrExperimentalTextStream: experimentalAsr.textStreamLabel,
         asrLocalQwen3: 'Local Qwen3-ASR',

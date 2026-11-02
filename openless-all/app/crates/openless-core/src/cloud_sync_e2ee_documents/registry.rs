@@ -656,6 +656,20 @@ pub const PREFERENCE_FIELDS: &[PreferenceField] = &[
         reason: "device_bound",
     },
     PreferenceField {
+        rust_name: "qwen_asr_external_model_path",
+        key: "qwenAsrExternalModelPath",
+        class: PreferenceClass::DeviceProfile,
+        shape: PreferenceShape::Text,
+        reason: "device_bound",
+    },
+    PreferenceField {
+        rust_name: "qwen_asr_preload",
+        key: "qwenAsrPreload",
+        class: PreferenceClass::DeviceProfile,
+        shape: PreferenceShape::Boolean,
+        reason: "device_bound",
+    },
+    PreferenceField {
         rust_name: "foundry_local_asr_model",
         key: "foundryLocalAsrModel",
         class: PreferenceClass::DeviceProfile,

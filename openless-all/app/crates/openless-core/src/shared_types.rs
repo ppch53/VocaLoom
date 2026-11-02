@@ -713,6 +713,16 @@ pub struct UserPreferences {
     /// OpenLess model files in any ordinary disk directory.
     #[serde(default)]
     pub local_asr_models_base_dir: String,
+    /// External Qwen3-ASR 1.7B GGUF adopted (hard-linked) into the local
+    /// model library at startup. Empty = the built-in default (the Voltip
+    /// install directory). Used by the macOS Qwen3-ASR experimental variant.
+    #[serde(default)]
+    pub qwen_asr_external_model_path: String,
+    /// Preload the Qwen3-ASR GGUF experiment when it is enabled: load the
+    /// model and run one silent decode at startup, compiling the Metal
+    /// pipeline off the recording path. Off = load on first recording only.
+    #[serde(default = "default_qwen_asr_preload")]
+    pub qwen_asr_preload: bool,
     /// Currently active Windows Foundry Local Whisper model alias.
     #[serde(default = "default_foundry_local_asr_model")]
     pub foundry_local_asr_model: String,
@@ -991,6 +1001,10 @@ fn default_local_asr_keep_loaded_secs() -> u32 {
     300
 }
 
+fn default_qwen_asr_preload() -> bool {
+    true
+}
+
 fn default_foundry_local_asr_model() -> String {
     crate::local_asr_catalog::FOUNDRY_DEFAULT_MODEL_ALIAS.into()
 }
@@ -1184,6 +1198,10 @@ struct UserPreferencesWire {
     local_asr_keep_loaded_secs: u32,
     #[serde(default)]
     local_asr_models_base_dir: String,
+    #[serde(default)]
+    qwen_asr_external_model_path: String,
+    #[serde(default = "default_qwen_asr_preload")]
+    qwen_asr_preload: bool,
     #[serde(default = "default_foundry_local_asr_model")]
     foundry_local_asr_model: String,
     #[serde(default = "default_foundry_local_runtime_source")]
@@ -1409,6 +1427,8 @@ impl Default for UserPreferencesWire {
             local_asr_mirror: prefs.local_asr_mirror,
             local_asr_keep_loaded_secs: prefs.local_asr_keep_loaded_secs,
             local_asr_models_base_dir: prefs.local_asr_models_base_dir,
+            qwen_asr_external_model_path: prefs.qwen_asr_external_model_path,
+            qwen_asr_preload: prefs.qwen_asr_preload,
             foundry_local_asr_model: prefs.foundry_local_asr_model,
             foundry_local_runtime_source: prefs.foundry_local_runtime_source,
             foundry_local_asr_language_hint: prefs.foundry_local_asr_language_hint,
@@ -1647,6 +1667,8 @@ impl<'de> Deserialize<'de> for UserPreferences {
             local_asr_mirror: wire.local_asr_mirror,
             local_asr_keep_loaded_secs: wire.local_asr_keep_loaded_secs,
             local_asr_models_base_dir: wire.local_asr_models_base_dir,
+            qwen_asr_external_model_path: wire.qwen_asr_external_model_path,
+            qwen_asr_preload: wire.qwen_asr_preload,
             foundry_local_asr_model: wire.foundry_local_asr_model,
             foundry_local_runtime_source:
                 crate::local_asr_catalog::normalize_foundry_runtime_source(
@@ -2033,6 +2055,8 @@ impl Default for UserPreferences {
             local_asr_mirror: default_local_asr_mirror(),
             local_asr_keep_loaded_secs: default_local_asr_keep_loaded_secs(),
             local_asr_models_base_dir: String::new(),
+            qwen_asr_external_model_path: String::new(),
+            qwen_asr_preload: default_qwen_asr_preload(),
             foundry_local_asr_model: default_foundry_local_asr_model(),
             foundry_local_runtime_source: default_foundry_local_runtime_source(),
             foundry_local_asr_language_hint: String::new(),

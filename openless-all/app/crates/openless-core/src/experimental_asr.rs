@@ -18,14 +18,16 @@ pub enum ExperimentalAsrModel {
     SenseVoice,
     EmbeddingGemma,
     TextStream,
+    Qwen3AsrGguf,
 }
 impl ExperimentalAsrModel {
-    pub const ALL: [Self; 3] = [Self::SenseVoice, Self::EmbeddingGemma, Self::TextStream];
+    pub const ALL: [Self; 4] = [Self::SenseVoice, Self::EmbeddingGemma, Self::TextStream, Self::Qwen3AsrGguf];
     fn index(self) -> usize {
         match self {
             Self::SenseVoice => 0,
             Self::EmbeddingGemma => 1,
             Self::TextStream => 2,
+            Self::Qwen3AsrGguf => 3,
         }
     }
     pub fn model_id(self) -> &'static str {
@@ -33,6 +35,7 @@ impl ExperimentalAsrModel {
             Self::SenseVoice => "experimental-sensevoice-small",
             Self::EmbeddingGemma => "experimental-embedding-gemma-en",
             Self::TextStream => "experimental-textstream-qwen3",
+            Self::Qwen3AsrGguf => "experimental-qwen3-asr-1.7b-gguf",
         }
     }
     pub fn provider_type(self) -> &'static str {
@@ -40,6 +43,7 @@ impl ExperimentalAsrModel {
             Self::SenseVoice => "experimental-sensevoice",
             Self::EmbeddingGemma => "experimental-embedding-gemma",
             Self::TextStream => "experimental-textstream",
+            Self::Qwen3AsrGguf => "experimental-qwen3-gguf",
         }
     }
     pub fn channel_id(self) -> &'static str {
@@ -50,6 +54,7 @@ impl ExperimentalAsrModel {
             Self::SenseVoice => "SenseVoice Small (Local)",
             Self::EmbeddingGemma => "Embedding Gemma (Local · English)",
             Self::TextStream => "TextStream (Local · Streaming)",
+            Self::Qwen3AsrGguf => "Qwen3-ASR 1.7B (Local · Metal)",
         }
     }
     pub fn from_model_id(id: &str) -> Option<Self> {
@@ -71,6 +76,10 @@ impl ExperimentalAsrModel {
             Self::EmbeddingGemma => {
                 serde_json::from_str(include_str!("experimental-gemma-manifest.json"))
                     .expect("bundled Gemma file manifest")
+            }
+            Self::Qwen3AsrGguf => {
+                serde_json::from_str(include_str!("experimental-qwen3-gguf-manifest.json"))
+                    .expect("bundled Qwen3-ASR GGUF manifest")
             }
             Self::SenseVoice => {
                 let base = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07";
@@ -118,6 +127,7 @@ pub(crate) fn catalog_entries() -> Vec<ModelCatalogEntry> {
                 ExperimentalAsrModel::SenseVoice => vec!["zh", "en", "yue", "ja", "ko"],
                 ExperimentalAsrModel::EmbeddingGemma => vec!["en"],
                 ExperimentalAsrModel::TextStream => vec!["multi"],
+                ExperimentalAsrModel::Qwen3AsrGguf => vec!["multi"],
             }
             .into_iter()
             .map(String::from)

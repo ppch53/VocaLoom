@@ -30,6 +30,7 @@ assert(isRetiredMacAsrProvider('apple-whisper'), 'retired models stay retired');
 assert(isExperimentalAsrProvider('experimental-textstream'));
 assert(isExperimentalAsrProvider('experimental-sensevoice'));
 assert(isExperimentalAsrProvider('experimental-embedding-gemma'));
+assert(isExperimentalAsrProvider('experimental-qwen3-gguf'));
 assert(!isExperimentalAsrProvider('sherpa-onnx-local'), 'legacy models must stay separate');
 const before = (await listChannels('asr')).map((channel) => ({ ...channel }));
 const primary = before.find((c) => c.enabled)!.id;
@@ -41,6 +42,7 @@ try {
     setExperimentalAsrEnabled('text-stream', true),
     setExperimentalAsrEnabled('sense-voice', true),
     setExperimentalAsrEnabled('embedding-gemma', true),
+    setExperimentalAsrEnabled('qwen3-asr-gguf', true),
   ]);
   let status = await getExperimentalAsrStatus();
   assert.equal(status[0].model, 'text-stream', 'streaming recommendation is first');
@@ -53,7 +55,7 @@ try {
   status = await getExperimentalAsrStatus();
   assert(status.every(needsModelGuidance));
   const channels = await listChannels('asr');
-  assert.equal(channels.length, before.length + 3);
+  assert.equal(channels.length, before.length + 4);
   assert.equal(channels.find((c) => c.enabled)!.id, primary, 'download does not switch providers');
   assert.equal(downloadPercent({ ...status[0], downloadedBytes: -5 }), 0);
   assert.equal(downloadPercent({ ...status[0], downloadedBytes: status[0].totalBytes + 1e9 }), 100);
@@ -72,7 +74,8 @@ try {
     0,
   );
   assert.equal(status[0].phase, 'ready', 'switch-off must not delete the TextStream package');
-  assert.equal((await listChannels('asr')).length, before.length + 2);
+  assert.equal((await listChannels('asr')).length, before.length + 3);
+  await setExperimentalAsrEnabled('qwen3-asr-gguf', false);
   await setExperimentalAsrEnabled('embedding-gemma', false);
   await setExperimentalAsrEnabled('text-stream', false);
   assert.deepEqual(await listChannels('asr'), before);

@@ -713,6 +713,18 @@
   },
   {
     "kind": "asr",
+    "providerType": "experimental-qwen3-gguf",
+    "labelKey": "asrExperimentalQwen3Gguf",
+    "defaultEndpoint": null,
+    "defaultModel": "experimental-qwen3-asr-1.7b-gguf",
+    "authRequirement": "none",
+    "validationProbe": "unsupported",
+    "staticModels": [],
+    "defaultRequestFormat": null,
+    "supportedRequestFormats": []
+  },
+  {
+    "kind": "asr",
     "providerType": "local-qwen3-mlx",
     "labelKey": "asrLocalQwen3Mlx",
     "defaultEndpoint": null,

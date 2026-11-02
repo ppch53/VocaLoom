@@ -156,6 +156,15 @@ pub(crate) fn backend_dependencies(
     }
     let local_asr_runtime = Arc::new(TauriLocalAsrRuntimeAdapter::new(native_asr_dependencies.clone()));
     let transcription = Arc::new(openless_core::TranscriptionRouter::default());
+    #[cfg(target_os = "macos")]
+    let qwen_prefs = preferences.get();
+    #[cfg(target_os = "macos")]
+    if let Some(store) = model_store.as_ref() {
+        crate::asr::local::experimental::adopt_external_qwen_model(
+            store,
+            &qwen_prefs.qwen_asr_external_model_path,
+        );
+    }
     let experimental_asr = model_store.as_ref().filter(|_| cfg!(target_os = "macos")).and_then(|store| {
         let runtime = crate::asr::local::experimental::ExperimentalNativeRuntime::new();
         let path = crate::persistence::data_dir()
@@ -174,6 +183,8 @@ pub(crate) fn backend_dependencies(
                 return None;
             }
         };
+        #[cfg(target_os = "macos")]
+        let warm_runtime = Arc::clone(&runtime);
         let engine: Arc<dyn TranscriptionEngine> = Arc::new(
             crate::asr::local::experimental::ExperimentalTranscriptionEngine {
                 models: Arc::clone(&service),
@@ -200,6 +211,14 @@ pub(crate) fn backend_dependencies(
             })
         }));
         service.resume();
+        #[cfg(target_os = "macos")]
+        if qwen_prefs.qwen_asr_preload {
+            warm_runtime.preload(
+                Arc::clone(&task_spawner),
+                Arc::clone(&service),
+                openless_core::experimental_asr::ExperimentalAsrModel::Qwen3AsrGguf,
+            );
+        }
         Some(service)
     });
     let production_asr: Arc<dyn TranscriptionEngine> = Arc::new(

@@ -73,7 +73,9 @@ export function ExperimentalAsrSection({
                         ? 'experimentalAsr.textStreamDescription'
                         : status.model === 'sense-voice'
                           ? 'experimentalAsr.senseVoiceDescription'
-                          : 'experimentalAsr.gemmaDescription',
+                          : status.model === 'qwen3-asr-gguf'
+                            ? 'experimentalAsr.qwen3Description'
+                            : 'experimentalAsr.gemmaDescription',
                     )}
                   </p>
                   <p>{t('experimentalAsr.description')}</p>
