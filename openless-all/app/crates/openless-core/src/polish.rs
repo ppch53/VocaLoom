@@ -2505,6 +2505,123 @@ mod tests {
         assert!(err.to_string().contains("middle of a UTF-8 codepoint"));
     }
 
+    /// 润色 A/B 台架（Step 3 验收）：同一批 ASR 原稿，分别用不同风格包提示词跑同一个网关，
+    /// 打印逐句结果，用来决定默认风格包（`builtin.structured` 还是蓝图那套 `builtin.local-typeless`），
+    /// 并预览"词典热词进解码/润色"的效果。
+    ///
+    /// 环境变量：`OPENLESS_AB_BASE_URL` / `OPENLESS_AB_API_KEY` / `OPENLESS_AB_MODEL` /
+    /// `OPENLESS_AB_TRANSCRIPTS`（JSON 数组，元素 `{"id": "...", "text": "..."}`，见
+    /// `logs/step3-ab-transcripts.json`）。任何一个缺失就跳过，普通测试套件绝不联网。
+    #[tokio::test]
+    async fn bench_polish_ab() {
+        let (Ok(base_url), Ok(api_key), Ok(model), Ok(transcripts_path)) = (
+            std::env::var("OPENLESS_AB_BASE_URL"),
+            std::env::var("OPENLESS_AB_API_KEY"),
+            std::env::var("OPENLESS_AB_MODEL"),
+            std::env::var("OPENLESS_AB_TRANSCRIPTS"),
+        ) else {
+            eprintln!("polish A/B env unset; skipping the network bench");
+            return;
+        };
+        let raw = std::fs::read_to_string(&transcripts_path).expect("transcripts file reads");
+        let transcripts: Vec<serde_json::Value> =
+            serde_json::from_str(&raw).expect("transcripts parse");
+        let hotwords: Vec<String> = [
+            "语音输入",
+            "语音识别",
+            "Codex",
+            "CI",
+            "PR",
+            "beta",
+            "Typeless",
+            "VS Code",
+            "Cursor",
+            "New API",
+            "issue",
+            "优先级",
+            "网关",
+            "api.ppch.qzz.io",
+        ]
+        .iter()
+        .map(|word| (*word).to_string())
+        .collect();
+
+        let structured = crate::style_packs::builtin_style_pack_for_mode(PolishMode::Structured);
+        let local_typeless = crate::style_packs::builtin_style_packs()
+            .into_iter()
+            .find(|pack| pack.id == crate::style_packs::BUILTIN_STYLE_PACK_LOCAL_TYPELESS_ID)
+            .expect("the local-typeless pack ships with this build");
+        let variants: [(&str, &str, &[String]); 3] = [
+            ("structured", &structured.prompt, &[]),
+            ("local-typeless", &local_typeless.prompt, &[]),
+            ("local-typeless+hotwords", &local_typeless.prompt, &hotwords),
+        ];
+        let provider = OpenAICompatibleLLMProvider::new(
+            OpenAICompatibleConfig::new("ab-bench", "A/B bench", &base_url, &api_key, &model)
+                .with_protocol(LlmProtocolConfig {
+                    format: LlmRequestFormat::Responses,
+                    ..Default::default()
+                }),
+        );
+        let started = std::time::Instant::now();
+        let mut failures = 0usize;
+        for (name, system_prompt, hotwords) in variants {
+            println!(
+                "AB variant={name} prompt_chars={} hotwords={}",
+                system_prompt.chars().count(),
+                hotwords.len()
+            );
+            for entry in &transcripts {
+                let id = entry["id"].as_str().unwrap_or("?");
+                let text = entry["text"].as_str().unwrap_or("");
+                // 与真实链路一致：最近两轮的 (ASR 原稿, 润色稿) 作为对话历史，最新的一轮在前。
+                let prior: Vec<(String, String)> = entry["prior"]
+                    .as_array()
+                    .map(|turns| {
+                        turns
+                            .iter()
+                            .filter_map(|turn| {
+                                let pair = turn.as_array()?;
+                                Some((
+                                    pair.first()?.as_str()?.to_string(),
+                                    pair.get(1)?.as_str()?.to_string(),
+                                ))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                match provider
+                    .polish(
+                        text,
+                        PolishMode::Light,
+                        hotwords,
+                        system_prompt,
+                        &[],
+                        ChineseScriptPreference::Auto,
+                        OutputLanguagePreference::Auto,
+                        None,
+                        None,
+                        &prior,
+                        false,
+                    )
+                    .await
+                {
+                    Ok(output) => println!("AB variant={name} id={id} out={output}"),
+                    Err(error) => {
+                        failures += 1;
+                        println!("AB variant={name} id={id} error={error}");
+                    }
+                }
+            }
+        }
+        println!(
+            "AB summary requests={} failures={failures} elapsed_ms={}",
+            transcripts.len() * 3,
+            started.elapsed().as_millis()
+        );
+        assert_eq!(failures, 0, "every A/B request must reach the gateway");
+    }
+
     #[tokio::test]
     async fn polish_streaming_handles_multibyte_split_in_http_chunk() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
