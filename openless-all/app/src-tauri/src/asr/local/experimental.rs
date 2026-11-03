@@ -384,6 +384,47 @@ impl ExperimentalAsrRuntime for ExperimentalNativeRuntime {
     }
 }
 
+impl ExperimentalNativeRuntime {
+    /// 进程退出路径专用的同步释放：把每个槽位里已加载的引擎取出来丢掉。
+    ///
+    /// ggml 的 Metal 设备是**进程级全局**，它由 `__cxa_finalize` 在 `exit()` 里销毁；如果那时还有
+    /// 会话活着，`ggml_metal_rsets_free` 会撞上 `GGML_ASSERT([rsets->data count] == 0)` 并
+    /// `abort()`——实测就是 `NSApplication terminate:` → `exit` → `~vector<ggml_metal_device>`
+    /// 这条崩溃栈（`openless-2026-11-03-193745.ips`，每次正常退出都崩一次）。所以退出前必须在
+    /// 进程还健康时把模型放掉；`RunEvent::Exit` 里那个 spawn 的异步 shutdown 等不到，必须同步做。
+    pub(crate) fn release_all_blocking(&self) {
+        for model in Model::ALL {
+            let slot_index = index(model);
+            self.generation[slot_index].fetch_add(1, Ordering::AcqRel);
+            let mut slot = match self.loaded[slot_index].lock() {
+                Ok(slot) => slot,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            let Some(loaded) = slot.take() else { continue };
+            let started = std::time::Instant::now();
+            drop(loaded);
+            log::info!(
+                "[experimental-asr] model={model:?} stage=release-on-exit elapsed_ms={}",
+                started.elapsed().as_millis()
+            );
+        }
+    }
+}
+
+/// 进程里唯一那个实验运行时，供退出路径做同步释放（见 [`release_all_blocking`]）。
+static RUNTIME: std::sync::OnceLock<Arc<ExperimentalNativeRuntime>> = std::sync::OnceLock::new();
+
+/// 记录运行时。构造点调用一次；重复调用无副作用。
+pub(crate) fn register_runtime(runtime: &Arc<ExperimentalNativeRuntime>) {
+    let _ = RUNTIME.set(Arc::clone(runtime));
+}
+
+/// 退出路径：同步丢掉所有已加载的实验引擎，让 ggml 在进程仍健康时释放 Metal 资源。
+pub(crate) fn release_all_blocking() {
+    let Some(runtime) = RUNTIME.get() else { return };
+    runtime.release_all_blocking();
+}
+
 pub struct ExperimentalTranscriptionEngine {
     pub models: Arc<ExperimentalAsrService>,
     pub runtime: Arc<ExperimentalNativeRuntime>,

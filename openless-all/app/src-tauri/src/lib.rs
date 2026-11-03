@@ -1136,6 +1136,10 @@ fn run_desktop() {
             RunEvent::Exit => {
                 TRAY_MICROPHONE_WATCHER_STOPPING.store(true, Ordering::Relaxed);
                 crate::recorder::warm_capture_hub().stop();
+                // 同步丢掉进程内的实验引擎（本地 Qwen3-ASR）。必须同步：ggml 的 Metal 设备是进程级
+                // 全局，`exit()` 里的 `__cxa_finalize` 会在还有会话活着时断言失败并 `abort()`；
+                // 下面那个 spawn 出来的异步 shutdown 进程等不到（实测崩溃栈见步骤 1 审查报告）。
+                crate::asr::local::experimental::release_all_blocking();
                 let coordinator = app.state::<Arc<coordinator::Coordinator>>();
                 coordinator.tauri_host().stop_native_capsule();
                 coordinator.stop_hotkey_listener();

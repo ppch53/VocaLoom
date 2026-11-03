@@ -167,6 +167,8 @@ pub(crate) fn backend_dependencies(
     }
     let experimental_asr = model_store.as_ref().filter(|_| cfg!(target_os = "macos")).and_then(|store| {
         let runtime = crate::asr::local::experimental::ExperimentalNativeRuntime::new();
+        // 退出路径要能同步丢掉已加载的引擎，否则 ggml 的全局 Metal 设备先被拆 → abort。
+        crate::asr::local::experimental::register_runtime(&runtime);
         let path = crate::persistence::data_dir()
             .ok()?
             .join("experimental-asr.json");
