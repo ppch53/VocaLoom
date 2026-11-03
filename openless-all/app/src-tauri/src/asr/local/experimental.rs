@@ -46,6 +46,16 @@ enum Engine {
     #[cfg(target_os = "macos")]
     Qwen(qwen_gguf::QwenGguf),
 }
+/// Decode-time hints handed to the model: the user's dictionary terms plus the ASR
+/// context prompt the core builds from them (`DictationContext::asr::prompt`).
+#[derive(Debug, Clone, Default)]
+pub struct DecodeHints {
+    pub vocabulary: Vec<String>,
+    pub prompt: Option<String>,
+}
+
+/// 解码期提示由 core 的 `DictationContext` 带下来（词典热词 + ASR 上下文提示词）；
+/// 只有声明支持这些能力的模型族会真正使用它们。
 pub struct ExperimentalNativeRuntime {
     work: Arc<Mutex<()>>,
     loaded: [Arc<Mutex<Option<Loaded>>>; Model::ALL.len()],
@@ -127,7 +137,13 @@ impl ExperimentalNativeRuntime {
                 let started = std::time::Instant::now();
                 let silence = vec![0u8; 40_000]; // 1.25 s of 16 kHz mono i16
                 match runtime
-                    .transcribe(model, directory, silence, Arc::new(AtomicBool::new(false)))
+                    .transcribe(
+                        model,
+                        directory,
+                        silence,
+                        Arc::new(AtomicBool::new(false)),
+                        DecodeHints::default(),
+                    )
                     .await
                 {
                     Ok(_) => log::info!(
@@ -147,6 +163,7 @@ impl ExperimentalNativeRuntime {
         directory: PathBuf,
         pcm: Vec<u8>,
         cancelled: Arc<AtomicBool>,
+        hints: DecodeHints,
     ) -> BoxFuture<'static, Result<String, BackendError>> {
         let loaded = Arc::clone(&self.loaded[index(model)]);
         let generation = Arc::clone(&self.generation[index(model)]);
@@ -216,7 +233,7 @@ impl ExperimentalNativeRuntime {
                     }
                     #[cfg(target_os = "macos")]
                     Engine::Qwen(glue) => glue
-                        .transcribe(&samples, &|| check().is_err())
+                        .transcribe_with(&samples, &|| check().is_err(), &hints)
                         .map_err(failure)?,
                     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
                     Engine::Gemma(handle) => {
@@ -451,12 +468,25 @@ impl TranscriptionEngine for ExperimentalTranscriptionEngine {
             }
             runtime.prepare(model, directory.clone()).await?;
             models.check_lease(model, generation)?;
+            // 词典热词与 ASR 上下文提示词在录音开始时就冻结（与 provider 选择同一时刻），
+            // 解码时直接交给模型；模型族不支持这两项时会被忽略。
+            let hints = DecodeHints {
+                vocabulary: context.polish.hotwords.clone(),
+                prompt: context.asr.prompt.clone(),
+            };
+            // 每次录音开始时打一行：解码期到底拿到多少热词、提示词多长（不含内容）。
+            log::info!(
+                "[experimental-asr] model={model:?} stage=decode-hints vocabulary={} prompt_chars={}",
+                hints.vocabulary.len(),
+                hints.prompt.as_deref().map(str::chars).map(Iterator::count).unwrap_or(0)
+            );
             Ok(Arc::new(ExperimentalSession {
                 model,
                 generation,
                 directory,
                 models,
                 runtime,
+                hints,
                 pcm: Mutex::new(Vec::new()),
                 cancelled: Arc::new(AtomicBool::new(false)),
                 overflowed: AtomicBool::new(false),
@@ -471,6 +501,8 @@ struct ExperimentalSession {
     directory: PathBuf,
     models: Arc<ExperimentalAsrService>,
     runtime: Arc<ExperimentalNativeRuntime>,
+    /// 解码期提示：录音开始时从 `DictationContext` 取一次，整个会话不变。
+    hints: DecodeHints,
     pcm: Mutex<Vec<u8>>,
     cancelled: Arc<AtomicBool>,
     overflowed: AtomicBool,
@@ -500,6 +532,7 @@ impl TranscriptionSession for ExperimentalSession {
         let invalid =
             self.finished.swap(true, Ordering::AcqRel) || self.overflowed.load(Ordering::Acquire);
         let pcm = std::mem::take(&mut *self.pcm.lock().unwrap());
+        let hints = self.hints.clone();
         let cancelled = Arc::clone(&self.cancelled);
         let models = Arc::clone(&self.models);
         let runtime = Arc::clone(&self.runtime);
@@ -524,7 +557,7 @@ impl TranscriptionSession for ExperimentalSession {
                 });
             }
             let text = runtime
-                .transcribe(model, directory, pcm, Arc::clone(&cancelled))
+                .transcribe(model, directory, pcm, Arc::clone(&cancelled), hints)
                 .await?;
             if cancelled.load(Ordering::Acquire) {
                 return Err(BackendError::new(
@@ -570,7 +603,13 @@ mod tests {
             .collect();
         let inference = std::time::Instant::now();
         let text = runtime
-            .transcribe(model, directory, pcm, Arc::new(AtomicBool::new(false)))
+            .transcribe(
+                model,
+                directory,
+                pcm,
+                Arc::new(AtomicBool::new(false)),
+                DecodeHints::default(),
+            )
             .await
             .unwrap();
         println!(
@@ -618,6 +657,7 @@ mod tests {
                 directory,
                 pcm,
                 Arc::new(AtomicBool::new(false)),
+                DecodeHints::default(),
             )
             .await
             .unwrap();

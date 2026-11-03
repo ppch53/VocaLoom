@@ -7252,6 +7252,35 @@ impl OpenLessBackend {
 
     /// Return enabled vocabulary phrases in persisted order. Hosts reuse this
     /// owned projection instead of duplicating the filtering rule.
+    /// 词典词条 + 纠错规则的正确写法，按"词典优先、规则其次"排序并去重。
+    ///
+    /// 这份列表同时喂给两处：ASR 的解码提示（`DictationContext::asr::prompt` 与实验模型的
+    /// `RunOptions::vocabulary`）与润色的热词块。Step 4 的 A/B 台架测出字母缩写与专有名词
+    /// 只有靠它才能在解码阶段就被纠回来，所以规则的正确写法也一并算作热词。
+    pub fn decoder_hint_phrases(&self) -> Vec<String> {
+        let mut phrases: Vec<String> = self
+            .vocabulary
+            .list()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|entry| entry.enabled)
+            .map(|entry| entry.phrase)
+            .collect();
+        if let Ok(rules) = self.correction_rules.list() {
+            for rule in rules.into_iter().filter(|rule| rule.enabled) {
+                let replacement = rule.replacement.trim();
+                // `{num}` 规则的替换里带占位符，不是可用的热词。
+                if replacement.is_empty() || replacement.contains("{num}") {
+                    continue;
+                }
+                phrases.push(replacement.to_string());
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        phrases.retain(|phrase| !phrase.trim().is_empty() && seen.insert(phrase.clone()));
+        phrases
+    }
+
     pub fn enabled_vocabulary_phrases(&self) -> Vec<String> {
         self.list_vocabulary()
             .unwrap_or_default()
@@ -9240,13 +9269,9 @@ impl OpenLessBackend {
             .filter(|value| !value.trim().is_empty())
             .unwrap_or(&preferences.active_style_pack_id);
         let style_pack = self.style_packs.get_or_default_active(style_pack_id)?;
-        let hotwords = self
-            .vocabulary
-            .list()?
-            .into_iter()
-            .filter(|entry| entry.enabled)
-            .map(|entry| entry.phrase)
-            .collect();
+        // 解码期与润色期共用这份提示词列表：词典词条 + 纠错规则里的正确写法
+        // （「扣得克斯 → Codex」这类规则的正确写法同样是"用户希望的写法"）。
+        let hotwords = self.decoder_hint_phrases();
         // Auxiliary Voice (Selection / Less) and QA Voice respect multimodal
         // preferences. Skip unused traditional channels so a valid Omni route
         // is not blocked by missing ASR/LLM. QA text needs no microphone

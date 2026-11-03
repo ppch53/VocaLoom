@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, Session, SessionOptions};
 
+use super::DecodeHints;
+
 /// Voltip pads a take to at least 1.25 s before decoding; matches MIN_INPUT there.
 const MIN_INPUT_SAMPLES: usize = 20_000;
 /// Bound offline attention memory; mirrors the SenseVoice arm's 20 s chunks.
@@ -54,13 +56,35 @@ impl QwenGguf {
         &self.backend
     }
 
-    /// Decode one take (16 kHz mono f32). Takes shorter than 1.25 s are padded;
-    /// long takes are cut into 20 s chunks and joined.
+    /// Decode one take (16 kHz mono f32) without decode hints.
     pub fn transcribe(
         &mut self,
         samples: &[f32],
         cancelled: &dyn Fn() -> bool,
     ) -> Result<String, String> {
+        self.transcribe_with(samples, cancelled, &DecodeHints::default())
+    }
+
+    /// Decode one take with the dictionary's hotwords and the ASR context prompt.
+    ///
+    /// `vocabulary` is what the Step 4 / Step 7 experiments measured as the lever for
+    /// letter-heavy terms (`T R` → `PR`, `TypePlus` → `Typeless`, `app` → `api`); `prompt`
+    /// additionally steers casing and product names (`贝 two` → `beta`, `New API`).
+    /// Both are ignored by families that do not advertise the feature, so this stays safe
+    /// for every experimental model.
+    ///
+    /// Takes shorter than 1.25 s are padded; long takes are cut into 20 s chunks and joined.
+    pub fn transcribe_with(
+        &mut self,
+        samples: &[f32],
+        cancelled: &dyn Fn() -> bool,
+        hints: &DecodeHints,
+    ) -> Result<String, String> {
+        let run_options = RunOptions {
+            vocabulary: hints.vocabulary.clone(),
+            prompt: hints.prompt.clone(),
+            ..RunOptions::default()
+        };
         let padded;
         let samples: &[f32] = if samples.len() < MIN_INPUT_SAMPLES {
             padded = {
@@ -81,13 +105,15 @@ impl QwenGguf {
             // No language hint: the model detects the language itself (Voltip §17).
             let transcript = self
                 .session
-                .run(chunk, &RunOptions::default())
+                .run(chunk, &run_options)
                 .map_err(|error| error.to_string())?;
             log::info!(
-                "[qwen-asr] stage=decode audio_ms={} elapsed_ms={} backend={}",
+                "[qwen-asr] stage=decode audio_ms={} elapsed_ms={} backend={} vocabulary={} prompt_chars={}",
                 chunk.len() / 16,
                 started.elapsed().as_millis(),
-                self.backend
+                self.backend,
+                hints.vocabulary.len(),
+                hints.prompt.as_deref().map(str::chars).map(Iterator::count).unwrap_or(0)
             );
             parts.push(transcript.text);
         }
