@@ -7,6 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use aho_corasick::{AhoCorasickBuilder, MatchKind};
+
 use chrono::Utc;
 
 use crate::errors::{BackendError, BackendErrorCode};
@@ -220,12 +222,73 @@ pub fn apply_rule(text: &str, pattern: &str, replacement: &str) -> String {
         if replacement.contains(NUM_TOKEN) {
             return text.to_string();
         }
-        return text.replace(pattern, replacement);
+        return apply_literal_rule(text, pattern, replacement);
     }
     if token_count != 1 {
         return text.to_string();
     }
     apply_num_rule(text, pattern, replacement)
+}
+
+/// 字面量规则（不含 `{num}`）：ASCII 大小写折叠 + 脚本感知的词边界。
+///
+/// - **大小写**：ASCII 字母大小写不敏感（`vscode` 也能被 `VSCode` 规则命中），替换文本按规则原样写入。
+/// - **边界**：匹配首/尾字符是 ASCII 字母数字或 `_` 时，要求相邻字符不是这一类，避免 `app` 规则
+///   命中 `pineapple` 里的一段；**汉字不设边界**——中文没有词边界，`识别车 → 识别出来` 必须能在
+///   连续汉字中间命中。
+/// - **leftmost-longest**：同一位置多个候选取最长的那个（本函数只编译一条规则，语义与
+///   `str::replace` 的"全部替换"一致，只是多了大小写与边界两道判断）。
+fn apply_literal_rule(text: &str, pattern: &str, replacement: &str) -> String {
+    if pattern.is_empty() || pattern == replacement {
+        return text.to_string();
+    }
+    let Ok(automaton) = AhoCorasickBuilder::new()
+        .ascii_case_insensitive(true)
+        .match_kind(MatchKind::LeftmostLongest)
+        .build([pattern])
+    else {
+        return text.to_string();
+    };
+    let mut output = String::with_capacity(text.len());
+    let mut copied = 0usize;
+    let mut search = 0usize;
+    while search < text.len() {
+        let Some(found) = automaton.find(&text[search..]) else {
+            break;
+        };
+        let start = search + found.start();
+        let end = search + found.end();
+        if boundary_allows(text, start, end) {
+            output.push_str(&text[copied..start]);
+            output.push_str(replacement);
+            copied = end;
+            search = end;
+        } else {
+            // 边界不符：从这一处往后挪一个字符，继续找下一个候选。
+            search = start
+                + text[start..]
+                    .chars()
+                    .next()
+                    .map(char::len_utf8)
+                    .unwrap_or(1);
+        }
+    }
+    output.push_str(&text[copied..]);
+    output
+}
+
+/// 匹配的两端若落在 ASCII 单词字符上，就要求外面不再粘着单词字符；汉字（非 ASCII）不设边界。
+fn boundary_allows(text: &str, start: usize, end: usize) -> bool {
+    fn word_char(c: Option<char>) -> bool {
+        matches!(c, Some(c) if c.is_ascii_alphanumeric() || c == '_')
+    }
+    if word_char(text[start..].chars().next()) && word_char(text[..start].chars().next_back()) {
+        return false;
+    }
+    if word_char(text[..end].chars().next_back()) && word_char(text[end..].chars().next()) {
+        return false;
+    }
+    true
 }
 
 fn apply_num_rule(text: &str, pattern: &str, replacement: &str) -> String {
@@ -351,6 +414,51 @@ mod tests {
             apply_correction_rules("这里有几粒样品", &rules),
             "这里有几例样品"
         );
+    }
+
+    /// 字面量规则现在是 ASCII 大小写不敏感的：`vscode` 会被 `VSCode` 规则命中，
+    /// 替换文本按规则原样写入（保留规则里的大小写）。
+    #[test]
+    fn literal_rule_folds_ascii_case() {
+        let rules = vec![rule("VSCode", "VS Code"), rule("codex", "Codex")];
+        assert_eq!(
+            apply_correction_rules("我用vscode写，也用过 CODE X", &rules),
+            "我用VS Code写，也用过 CODE X"
+        );
+        assert_eq!(
+            apply_correction_rules("让CODEX重构", &rules),
+            "让Codex重构"
+        );
+    }
+
+    /// 词边界：ASCII 词不能命中更长的单词内部；中文没有词边界，必须能在连续汉字里命中。
+    #[test]
+    fn literal_rule_respects_ascii_word_boundaries_but_not_cjk() {
+        let apple = vec![rule("app", "App")];
+        assert_eq!(
+            apply_correction_rules("pineapple 和 app 都在", &apple),
+            "pineapple 和 App 都在"
+        );
+        assert_eq!(apply_correction_rules("app_store", &apple), "app_store");
+        assert_eq!(apply_correction_rules("(app)", &apple), "(App)");
+
+        let cjk = vec![rule("识别车", "识别出来")];
+        assert_eq!(
+            apply_correction_rules("用语音识别车的结果看一下", &cjk),
+            "用语音识别出来的结果看一下"
+        );
+    }
+
+    /// 多处出现全部替换，且不因为替换文本里含有规则模式而反复自替换。
+    #[test]
+    fn literal_rule_replaces_every_occurrence_once_per_position() {
+        let rules = vec![rule("扣得克斯", "Codex")];
+        assert_eq!(
+            apply_correction_rules("扣得克斯和扣得克斯都行", &rules),
+            "Codex和Codex都行"
+        );
+        let identity = vec![rule("Codex", "Codex")];
+        assert_eq!(apply_correction_rules("Codex", &identity), "Codex");
     }
 
     #[test]

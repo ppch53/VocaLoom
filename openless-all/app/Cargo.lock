@@ -3901,6 +3901,7 @@ dependencies = [
 name = "openless-core"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "argon2",
  "base64 0.23.1",
