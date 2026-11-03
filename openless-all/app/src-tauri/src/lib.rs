@@ -38,6 +38,7 @@ mod combo_hotkey;
 mod combo_hotkey;
 mod commands;
 mod coordinator;
+mod credentials_seed;
 mod coordinator_state;
 mod core_adapters;
 mod correction;
@@ -851,6 +852,9 @@ fn permission_requires_visible_start(
 fn run_desktop() {
     // Credential authorization can precede Tauri setup. Keep its diagnostics visible.
     init_file_logger();
+    // `.env` must reach the process environment before anything reads credentials:
+    // OPENLESS_SECURE_STORE decides which credential backend the vault opens with.
+    credentials_seed::log_env_file();
     let foundry_local_runtime = Arc::new(asr::local::FoundryLocalRuntime::new());
     let sherpa_onnx_runtime = Arc::new(asr::local::SherpaOnnxRuntime::new());
     #[cfg(target_os = "windows")]
@@ -861,6 +865,16 @@ fn run_desktop() {
     #[cfg(not(target_os = "windows"))]
     let coordinator = Arc::new(coordinator::Coordinator::new());
     let core_backend = coordinator.backend();
+    // Step 3: idempotently make sure the `.env` gateway exists in the credential vault.
+    // Spawned, so a slow or failing seeding never delays startup; it republishes the
+    // credential snapshot when it does create or update a channel.
+    {
+        let backend = Arc::clone(&core_backend);
+        tauri::async_runtime::spawn(async move {
+            let action = credentials_seed::seed_llm_channel(&backend).await;
+            log::info!("[credentials-seed] outcome={action:?}");
+        });
+    }
     // Runtime effects follow Core startup/recovery
     // in tauri_events::start; pending restore must not mutate the old vault here.
     let mut context = tauri::generate_context!();
