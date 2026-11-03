@@ -167,6 +167,44 @@ impl TextInserter {
             InsertStatus::Failed
         }
     }
+
+    /// 写入「同步到剪贴板」的最终文本（流式上屏之后那次便利性写入）。
+    ///
+    /// 与 [`Self::copy_fallback`] 的区别是意图：兜底路径的文本必须留在剪贴板等用户手动粘贴，
+    /// 而这次写入只是方便 Cmd+V 到别处。所以开启 `restore_clipboard_after_paste` 时先对整块
+    /// 剪贴板做快照，再在 [`CLIPBOARD_RESTORE_DELAY`] 之后把它还原——听写不再破坏用户复制的
+    /// 图片 / 富文本 / 文件。`changeCount` 与「文本仍是我们的」两道守卫照旧：窗口期内用户自己
+    /// 复制的新内容优先，绝不被覆盖。
+    #[cfg(target_os = "macos")]
+    pub fn copy_transcript(
+        &self,
+        text: &str,
+        restore_clipboard_after_paste: bool,
+    ) -> Result<(), String> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        if !restore_clipboard_after_paste {
+            return copy_text_to_clipboard(text);
+        }
+        let plan = copy_to_clipboard_with_restore_plan(text)?;
+        schedule_clipboard_restore(plan);
+        Ok(())
+    }
+
+    /// 非 macOS 平台保持上游行为：只写剪贴板（Windows / Linux 的插入路径本来就带自己的恢复逻辑）。
+    #[cfg(not(target_os = "macos"))]
+    pub fn copy_transcript(
+        &self,
+        text: &str,
+        restore_clipboard_after_paste: bool,
+    ) -> Result<(), String> {
+        let _ = restore_clipboard_after_paste;
+        if text.is_empty() {
+            return Ok(());
+        }
+        copy_text_to_clipboard(text)
+    }
 }
 
 impl Default for TextInserter {
@@ -904,6 +942,57 @@ mod tests {
                 "the probe items were refused"
             );
         });
+    }
+
+    /// 「同步到剪贴板」的写入（流式上屏之后那次）也要连整块剪贴板一起还原：
+    /// 剪贴板里是图片时，听写结束后图片必须原样回来，而不是被转写文本顶掉。
+    /// 断言全部放在把用户原内容写回之后。
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn copy_transcript_puts_the_previous_pasteboard_back() {
+        let _serialized = pasteboard_test_lock();
+        let captured = macos_pasteboard::snapshot();
+        let image = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/icon.png"))
+            .expect("the app icon is a real PNG on disk");
+        write_probe_items(&[("public.png", &image)]);
+
+        TextInserter::new()
+            .copy_transcript("openless-synced-transcript", true)
+            .expect("the transcript write succeeds");
+        let during = macos_pasteboard::current_text();
+        // 还原在后台线程里按 CLIPBOARD_RESTORE_DELAY 进行。
+        std::thread::sleep(CLIPBOARD_RESTORE_DELAY + Duration::from_millis(300));
+        let after = macos_pasteboard::snapshot();
+        let put_back = macos_pasteboard::restore(&captured);
+
+        assert_eq!(during.as_deref(), Some("openless-synced-transcript"));
+        assert!(put_back.is_ok(), "{put_back:?}");
+        let image_back = after
+            .items
+            .iter()
+            .flatten()
+            .any(|format| format.name == "public.png" && format.bytes == image);
+        assert!(image_back, "the copied image did not come back after the sync");
+    }
+
+    /// 关掉恢复开关时保持上游行为：转写文本留在剪贴板，且不排任何还原（否则用户会莫名其妙
+    /// 丢掉刚「同步」过来的文本）。
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn copy_transcript_without_the_restore_switch_keeps_the_transcript() {
+        let _serialized = pasteboard_test_lock();
+        let captured = macos_pasteboard::snapshot();
+
+        TextInserter::new()
+            .copy_transcript("openless-synced-transcript-kept", false)
+            .expect("the transcript write succeeds");
+        let text = macos_pasteboard::current_text();
+        let pending = PENDING_CLIPBOARD_RESTORE.lock().is_some();
+        let put_back = macos_pasteboard::restore(&captured);
+
+        assert_eq!(text.as_deref(), Some("openless-synced-transcript-kept"));
+        assert!(!pending, "the restore switch is off, nothing may be scheduled");
+        assert!(put_back.is_ok(), "{put_back:?}");
     }
 
     /// 用户在我们等待还原的 750 ms 里复制了新内容：守卫必须拦下还原。

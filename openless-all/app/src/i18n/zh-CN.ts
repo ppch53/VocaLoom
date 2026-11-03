@@ -1555,7 +1555,7 @@ export const zhCN = {
       audioCuePreview: '试听',
       insertGroupTitle: '插入与剪贴板',
       restoreClipboardLabel: '插入后恢复剪贴板',
-      restoreClipboardDesc: '粘贴成功后恢复你原来的剪贴板内容（仅 Windows / Linux）。',
+      restoreClipboardDesc: '粘贴成功后恢复你原来的剪贴板内容；macOS 上还用它决定「同步到剪贴板」写入的文本是否在约 0.75 秒后被放回。',
       pasteShortcutLabel: '模拟粘贴快捷键',
       pasteShortcutDesc:
         '插入时模拟按下的粘贴键，部分终端类应用需要 Ctrl+Shift+V（仅 Windows / Linux）。',
@@ -2191,7 +2191,7 @@ export const zhCN = {
         '录音时把识别到的文字以带下划线的组合文本显示在输入框中，结束后替换为最终结果。需要启用 OpenLess 的 TSF 输入法组件，且目标应用支持文本服务框架（TSF）。',
       streamingInsertSaveClipboardLabel: '同步到剪贴板',
       streamingInsertSaveClipboardHint:
-        '插入成功后把最终文本写入剪贴板，方便 Cmd+V 再次粘贴；关闭后流式过程不动剪贴板。',
+        '插入成功后把最终文本写入剪贴板，方便 Cmd+V 再次粘贴。若开了「插入后恢复剪贴板」，约 0.75 秒后你的原剪贴板会被放回；关闭本项则流式过程不动剪贴板。',
       localAsrTitle: '本地 ASR 模型',
       localAsrDesc: '把转写从云端切到本机推理。仅推荐离线 / 隐私敏感场景。',
       localAsrWarningShort: '本地推理较慢，配置不足时可能吞字。',

@@ -1543,7 +1543,7 @@ export const zhTW: typeof zhCN = {
       audioCuePreview: '試聽',
       insertGroupTitle: '插入與剪貼簿',
       restoreClipboardLabel: '插入後還原剪貼簿',
-      restoreClipboardDesc: '貼上成功後還原你原來的剪貼簿內容（僅 Windows / Linux）。',
+      restoreClipboardDesc: '貼上成功後還原你原來的剪貼簿內容；macOS 上還用它決定「同步到剪貼簿」寫入的文字是否在約 0.75 秒後被放回。',
       pasteShortcutLabel: '模擬貼上快捷鍵',
       pasteShortcutDesc:
         '插入時模擬按下的貼上鍵，部分終端類應用需要 Ctrl+Shift+V（僅 Windows / Linux）。',
@@ -2191,7 +2191,7 @@ export const zhTW: typeof zhCN = {
         '錄音時把辨識到的文字以帶底線的組合文字顯示在輸入框中，結束後替換為最終結果。需要啟用 OpenLess 的 TSF 輸入法元件，且目標應用支援文字服務框架（TSF）。',
       streamingInsertSaveClipboardLabel: '同步到剪貼簿',
       streamingInsertSaveClipboardHint:
-        '插入成功後把最終文字寫入剪貼簿，方便 Cmd+V 再次貼上；關閉後流式過程不動剪貼簿。',
+        '插入成功後把最終文字寫入剪貼簿，方便 Cmd+V 再次貼上。若開了「插入後還原剪貼簿」，約 0.75 秒後你原本的剪貼簿會被放回；關閉本項則流式過程不動剪貼簿。',
       localAsrTitle: '本地 ASR 模型',
       localAsrDesc: '把轉寫從雲端切到本機推理。僅推薦離線 / 隱私敏感場景。',
       localAsrWarningShort: '本地推理較慢，配置不足時可能吞字。',

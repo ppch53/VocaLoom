@@ -829,6 +829,14 @@ pub trait TextInsertionSession: Send + Sync {
         })
     }
     fn copy(&self, text: String) -> BoxFuture<'static, Result<(), BackendError>>;
+    /// Writes the finished transcript for the "sync to clipboard" preference: a convenience copy
+    /// the user may paste somewhere else. This is deliberately separate from [`Self::copy`], which
+    /// serves the insertion-failure fallback and must leave the text on the clipboard for a manual
+    /// paste. An adapter that also puts the user's previous clipboard back overrides this one and
+    /// leaves [`Self::copy`] alone.
+    fn copy_transcript(&self, text: String) -> BoxFuture<'static, Result<(), BackendError>> {
+        self.copy(text)
+    }
     fn finish(&self, final_text: String)
         -> BoxFuture<'static, Result<InsertOutcome, BackendError>>;
     fn cancel(&self) -> BoxFuture<'static, Result<(), BackendError>>;

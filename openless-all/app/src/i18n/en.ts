@@ -1624,7 +1624,7 @@ export const en: typeof zhCN = {
       insertGroupTitle: 'Insertion & clipboard',
       restoreClipboardLabel: 'Restore clipboard after insert',
       restoreClipboardDesc:
-        'Restore your original clipboard after a successful paste (Windows / Linux only).',
+        'Restore your original clipboard after a successful paste; on macOS it also decides whether the text written by \"sync to clipboard\" is put back after ~0.75 s.',
       pasteShortcutLabel: 'Simulated paste shortcut',
       pasteShortcutDesc:
         'Which paste combo to simulate when inserting; some terminals need Ctrl+Shift+V (Windows / Linux only).',
@@ -2328,7 +2328,7 @@ export const en: typeof zhCN = {
         'While you speak, the recognized text appears underlined in the input box and is replaced by the final result when you finish. Requires the OpenLess TSF input component and a target app that supports the Text Services Framework (TSF).',
       streamingInsertSaveClipboardLabel: 'Copy to clipboard',
       streamingInsertSaveClipboardHint:
-        'After a successful insert, write the final text to the clipboard so Cmd+V can paste it again. Off = clipboard is never touched.',
+        'After a successful insert, write the final text to the clipboard so Cmd+V can paste it again. With \"restore the clipboard after inserting\" on, your previous clipboard comes back after ~0.75 s. Off = clipboard is never touched.',
       localAsrTitle: 'Local ASR models',
       localAsrDesc:
         'Move transcription from cloud ASR to on-device inference. Offline / privacy-sensitive use only.',

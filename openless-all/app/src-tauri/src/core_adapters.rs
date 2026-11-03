@@ -4982,6 +4982,27 @@ impl TextInsertionSession for TauriTextInsertionSession {
         Box::pin(async move { session.copy_fallback(text).await.map(|_| ()) })
     }
 
+    /// 「同步到剪贴板」的便利写入：与上面的兜底写入不同，这里允许平台把用户原来的剪贴板放
+    /// 回去。macOS 上 `restore_clipboard_after_paste` 打开时先快照整块剪贴板、写完
+    /// 750 ms（CLIPBOARD_RESTORE_DELAY）之后再还原，否则听写会顶掉用户复制的
+    /// 图片 / 富文本 / 文件（[`Self::copy`] 那条兜底路径必须保持原样：文本要留给用户手动粘贴）。
+    fn copy_transcript(&self, text: String) -> BoxFuture<'static, Result<(), BackendError>> {
+        let restore = self.context.insertion.restore_clipboard_after_paste;
+        Box::pin(async move {
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::insertion::TextInserter::new().copy_transcript(&text, restore)
+            })
+            .await
+            .map_err(|error| {
+                BackendError::new(
+                    BackendErrorCode::Internal,
+                    format!("join Tauri transcript copy task: {error}"),
+                )
+            })?
+            .map_err(|error| BackendError::new(BackendErrorCode::Platform, error))
+        })
+    }
+
     fn finish(
         &self,
         final_text: String,
