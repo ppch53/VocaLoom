@@ -313,6 +313,89 @@ mod tests {
         println!("CAP vocabulary text={}", hinted.text);
     }
 
+    /// 热词与上下文实验（Step 4 / Step 7 的前置验证）：同一批语料跑三遍——基线、加
+    /// `vocabulary`（热词）、再加 `prompt`（上下文）——逐句对照，看热词能不能把
+    /// 「运输 / 实验 / 实验室里实验 / Visio / 牛皮API / 一休」这类错误拉回来。
+    /// Gate 与 `bench_qwen_corpus` 相同（`OPENLESS_QWEN_BENCH_MODEL_DIR` +
+    /// `OPENLESS_QWEN_BENCH_WAV_DIR`，见 `logs/step1-tts`）。
+    #[test]
+    fn bench_qwen_hotwords() {
+        let (Ok(model_directory), Ok(wav_directory)) = (
+            std::env::var("OPENLESS_QWEN_BENCH_MODEL_DIR"),
+            std::env::var("OPENLESS_QWEN_BENCH_WAV_DIR"),
+        ) else {
+            eprintln!("bench env unset; skipping the hotword bench");
+            return;
+        };
+        // 语料里真正会错的词：中文同音（语音输入 / 语音识别）、英文缩写（CI / PR / beta）、
+        // 专有名词（Typeless / VS Code / Cursor / Codex / New API）、域名。
+        let hotwords: Vec<String> = [
+            "语音输入",
+            "语音输入法",
+            "语音识别",
+            "Codex",
+            "CI",
+            "PR",
+            "beta",
+            "Typeless",
+            "VS Code",
+            "Cursor",
+            "New API",
+            "issue",
+            "优先级",
+            "渠道",
+            "网关",
+            "api.ppch.qzz.io",
+        ]
+        .iter()
+        .map(|word| (*word).to_string())
+        .collect();
+        let context = "下面是一段语音输入法的听写：内容涉及 PR、CI、beta 分支、Typeless 的上下文采集、\
+                       VS Code、Cursor、Codex、New API 的渠道配置、issue 优先级，以及 api.ppch.qzz.io 网关。";
+        let path = Path::new(&model_directory).join("Qwen3-ASR-1.7B-Q6_K.gguf");
+        let options = ModelOptions { backend: Backend::Auto, device: None, no_mmap: true };
+        let model = Model::load_with(&path, &options).expect("the model loads");
+        let mut session = model
+            .session_with(&SessionOptions { n_threads: 0, ..SessionOptions::default() })
+            .expect("a session opens");
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&wav_directory)
+            .expect("bench wav directory is readable")
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "wav"))
+            .collect();
+        files.sort();
+        assert!(!files.is_empty(), "no .wav files in {wav_directory}");
+        for wav in &files {
+            let name = wav.file_name().unwrap().to_string_lossy().to_string();
+            let samples = read_wav_16k_mono(wav).expect("the wav parses");
+            let baseline = session
+                .run(&samples, &RunOptions::default())
+                .expect("the baseline run succeeds");
+            let hot = session
+                .run(
+                    &samples,
+                    &RunOptions {
+                        vocabulary: hotwords.clone(),
+                        ..RunOptions::default()
+                    },
+                )
+                .expect("the vocabulary run succeeds");
+            let hot_context = session
+                .run(
+                    &samples,
+                    &RunOptions {
+                        vocabulary: hotwords.clone(),
+                        prompt: Some(context.to_string()),
+                        ..RunOptions::default()
+                    },
+                )
+                .expect("the context run succeeds");
+            println!("HOT file={name} mode=baseline text={}", baseline.text);
+            println!("HOT file={name} mode=vocabulary text={}", hot.text);
+            println!("HOT file={name} mode=vocabulary+prompt text={}", hot_context.text);
+        }
+    }
+
     /// Minimal RIFF reader for the bench: 16-bit PCM or 32-bit float, mono 16 kHz.
     fn read_wav_16k_mono(path: &Path) -> Result<Vec<f32>, String> {
         let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
