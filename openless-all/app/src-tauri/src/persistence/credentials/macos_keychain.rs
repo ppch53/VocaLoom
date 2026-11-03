@@ -11,7 +11,7 @@ use security_framework::os::macos::{
     passwords::find_generic_password,
 };
 
-use super::{CredentialsVault, KEYRING_SINGLE_CREDENTIALS_ACCOUNT};
+use super::{secure_store, CredentialsVault, KEYRING_SINGLE_CREDENTIALS_ACCOUNT};
 
 #[derive(Default)]
 enum PrimaryReference {
@@ -43,12 +43,35 @@ fn user_keychain() -> Result<SecKeychain> {
         .context("open macOS user keychain")
 }
 
+/// The file backend, when this machine uses it (see [`secure_store`]).
+fn file_backend() -> Result<Option<std::path::PathBuf>> {
+    Ok(secure_store::active_file_backend(&crate::persistence::data_dir()?))
+}
+
 pub(super) fn read_primary() -> Result<Option<String>> {
+    if let Some(path) = file_backend()? {
+        if !path.exists() {
+            // Explicit `OPENLESS_SECURE_STORE=file` on a machine that has not migrated:
+            // copy the keychain envelope over once (this is the only keychain access the
+            // file backend ever makes), then never look at the keychain again.
+            let migrated = secure_store::migrate_from_keychain(
+                &path,
+                &[KEYRING_SINGLE_CREDENTIALS_ACCOUNT],
+                |account| read_primary_from_keychain(account),
+            );
+            log::info!("[secure-store] migrated accounts={migrated:?} path={}", path.display());
+        }
+        return secure_store::read(&path, KEYRING_SINGLE_CREDENTIALS_ACCOUNT);
+    }
+    read_primary_from_keychain(KEYRING_SINGLE_CREDENTIALS_ACCOUNT)
+}
+
+fn read_primary_from_keychain(account: &str) -> Result<Option<String>> {
     let keychain = user_keychain()?;
     match find_generic_password(
         Some(&[keychain]),
         CredentialsVault::SERVICE_NAME,
-        KEYRING_SINGLE_CREDENTIALS_ACCOUNT,
+        account,
     ) {
         Ok((bytes, item)) => {
             let bytes = zeroize::Zeroizing::new(bytes.to_owned());
@@ -70,11 +93,18 @@ pub(super) fn read_primary() -> Result<Option<String>> {
 }
 
 pub(super) fn write_primary(raw: &str) -> Result<()> {
+    if let Some(path) = file_backend()? {
+        return secure_store::write(&path, KEYRING_SINGLE_CREDENTIALS_ACCOUNT, raw);
+    }
+    write_primary_to_keychain(raw)
+}
+
+fn write_primary_to_keychain(raw: &str) -> Result<()> {
     let unloaded = matches!(*reference().lock(), PrimaryReference::Unloaded);
     if unloaded {
         // Only a newly created item lacks a reference after its first successful save.
         // Do not create over a denied or unreadable existing item.
-        read_primary()?;
+        read_primary_from_keychain(KEYRING_SINGLE_CREDENTIALS_ACCOUNT)?;
     }
     let mut item = match &*reference().lock() {
         PrimaryReference::Known(item) => Some(item.clone()),

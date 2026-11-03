@@ -38,6 +38,7 @@ mod macos_vault;
 
 #[cfg(target_os = "macos")]
 mod macos_keychain;
+mod secure_store;
 
 #[cfg(target_os = "macos")]
 static MACOS_SINGLE_ITEM_VAULT: OnceLock<Mutex<macos_vault::SingleItemVault>> = OnceLock::new();
@@ -2038,6 +2039,12 @@ fn get_keyring_password_native(account: &str) -> Result<Option<String>> {
     if account == KEYRING_SINGLE_CREDENTIALS_ACCOUNT {
         return macos_keychain::read_primary();
     }
+    // File backend (this fork): the same envelope, kept in a 0600 file instead of the
+    // keychain, so a dev-signed rebuild cannot prompt for it (see `secure_store`).
+    #[cfg(not(target_os = "windows"))]
+    if let Some(path) = secure_store::active_file_backend(&crate::persistence::data_dir()?) {
+        return secure_store::read(&path, account);
+    }
     #[cfg(target_os = "windows")]
     {
         let mut attempt = 0usize;
@@ -2079,6 +2086,15 @@ fn get_keyring_password_native(account: &str) -> Result<Option<String>> {
 
 #[cfg(not(target_os = "android"))]
 fn delete_keyring_password(account: &str) {
+    #[cfg(not(target_os = "windows"))]
+    if let Ok(directory) = crate::persistence::data_dir() {
+        if let Some(path) = secure_store::active_file_backend(&directory) {
+            if let Err(error) = secure_store::delete(&path, account) {
+                log::warn!("[secure-store] delete {account} failed: {error}");
+            }
+            return;
+        }
+    }
     match keyring_entry_for(account).and_then(|entry| {
         entry
             .delete_credential()
@@ -2133,6 +2149,10 @@ fn set_keyring_password_native(account: &str, value: &str) -> Result<()> {
     #[cfg(target_os = "macos")]
     if account == KEYRING_SINGLE_CREDENTIALS_ACCOUNT {
         return macos_keychain::write_primary(value);
+    }
+    #[cfg(not(target_os = "windows"))]
+    if let Some(path) = secure_store::active_file_backend(&crate::persistence::data_dir()?) {
+        return secure_store::write(&path, account, value);
     }
     keyring_entry_for(account)?
         .set_password(value)
