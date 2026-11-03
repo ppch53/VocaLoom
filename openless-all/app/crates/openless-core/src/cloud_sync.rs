@@ -466,7 +466,7 @@ fn validated_native_packs(payload: &CloudSyncPayload) -> Result<Vec<StylePack>, 
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
                 || (pack.kind == StylePackKind::Builtin
-                    && pack.id != crate::builtin_style_pack_id(pack.base_mode))
+                    && !crate::is_shipped_builtin_style_pack_id(&pack.id))
                 || (pack.kind == StylePackKind::Imported && pack.id.starts_with("builtin."))
             {
                 return Err(invalid_remote());

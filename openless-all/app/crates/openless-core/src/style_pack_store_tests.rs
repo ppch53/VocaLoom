@@ -535,13 +535,20 @@ fn migration_fills_empty_selection_prompts_with_style_defaults() {
         .iter()
         .map(|pack| pack.selection_prompt.as_str())
         .collect();
-    assert_eq!(prompts.len(), 4);
+    assert_eq!(prompts.len(), builtin_style_packs().len());
+    // 每个 PolishMode 一份默认提示词；同一 mode 下的额外内置包（如本地无损整理）复用该默认值。
+    let mut distinct_modes: Vec<PolishMode> = Vec::new();
+    for pack in &packs {
+        if !distinct_modes.contains(&pack.base_mode) {
+            distinct_modes.push(pack.base_mode);
+        }
+    }
     assert_eq!(
         prompts
             .iter()
             .collect::<std::collections::HashSet<_>>()
             .len(),
-        4
+        distinct_modes.len()
     );
 
     let prompt_for = |mode| {
@@ -640,10 +647,10 @@ fn reconcile_builtin_packs_skips_equal_version_and_adds_missing() {
     let mut packs = builtin_style_packs();
     assert!(!super::reconcile_builtin_packs(&mut packs));
 
-    // Built-in pack missing locally -> all 4 are added back
+    // Built-in pack missing locally -> every shipped pack is added back
     let mut empty: Vec<StylePack> = Vec::new();
     assert!(super::reconcile_builtin_packs(&mut empty));
-    assert_eq!(empty.len(), 4);
+    assert_eq!(empty.len(), builtin_style_packs().len());
     assert!(empty
         .iter()
         .all(|p| p.kind == crate::style_packs::StylePackKind::Builtin));

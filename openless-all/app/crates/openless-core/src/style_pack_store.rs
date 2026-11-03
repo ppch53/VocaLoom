@@ -1203,7 +1203,7 @@ mod tests {
             uuid::Uuid::new_v4().simple()
         ));
         let store = StylePackStore::at_path(path.clone()).unwrap();
-        assert_eq!(store.list().unwrap().len(), 4);
+        assert_eq!(store.list().unwrap().len(), builtin_style_packs().len());
         let mut imported = StylePack {
             id: "Builtin.Custom Pack".to_string(),
             name: "  My Pack  ".to_string(),
