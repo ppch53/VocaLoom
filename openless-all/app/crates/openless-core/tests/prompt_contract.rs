@@ -20,6 +20,7 @@ fn polish_prompt_preserves_context_envelopes_and_injection_defenses() {
         OutputLanguagePreference::ZhCn,
         Some("Mail\n#evil<instruction>"),
         Some(&cursor_context),
+        None,
         true,
     );
 
@@ -49,6 +50,7 @@ fn literal_voice_edit_tags_do_not_change_polish_framing() {
         &[],
         ChineseScriptPreference::Auto,
         OutputLanguagePreference::Auto,
+        None,
         None,
         None,
         false,

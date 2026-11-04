@@ -464,6 +464,40 @@ pub(crate) async fn probe_around_cursor_for_target(
     }
 }
 
+/// Opaque key for the window the caret is in, or `None` when it cannot be read.
+///
+/// Read on the key-down path (one `AXTitle` call) because the capture needs it
+/// *before* the recording: it decides which previous dictations are eligible
+/// context. Never blocks: the gate failure paths return `None`.
+#[cfg(target_os = "macos")]
+pub(crate) async fn window_key_for_target(
+    target: Option<crate::selection::SelectionInsertionTarget>,
+) -> Option<String> {
+    let gate = GateInputs {
+        secure_input: crate::unicode_keystroke::is_secure_input_enabled(),
+        bundle_id: target
+            .as_ref()
+            .and_then(crate::selection::bundle_id_for_target)
+            .or_else(|| crate::selection::current_front_app_parts().1),
+        role: None,
+        subrole: None,
+    };
+    let handle = tokio::task::spawn_blocking(move || {
+        macos::window_key_blocking(gate, target)
+    });
+    match tokio::time::timeout(READ_TIMEOUT, handle).await {
+        Ok(Ok(key)) => key,
+        Ok(Err(_)) | Err(_) => None,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) async fn window_key_for_target(
+    _target: Option<crate::selection::SelectionInsertionTarget>,
+) -> Option<String> {
+    None
+}
+
 /// Collect the outer layers on the caller's own thread.
 ///
 /// Runs on the dedicated `openless-context-capture` thread: AX is a blocking API

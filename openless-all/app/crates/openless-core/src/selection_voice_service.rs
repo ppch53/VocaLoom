@@ -716,6 +716,7 @@ impl SelectionVoicePersistence {
             polish_source: ticket.summary,
             app_bundle_id: front.bundle_id,
             app_name: front.name,
+            window_key: None,
             insert_status,
             error_code: None,
             duration_ms,

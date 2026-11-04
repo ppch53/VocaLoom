@@ -286,6 +286,7 @@ impl ActiveLLMProvider {
         output_language_preference: OutputLanguagePreference,
         front_app: Option<&str>,
         cursor_context: Option<&str>,
+        envelope: Option<&crate::prompt_compose::ContextEnvelope>,
         prior_turns: &[(String, String)],
         edit_plan_input: bool,
         on_delta: F,
@@ -308,6 +309,7 @@ impl ActiveLLMProvider {
                         output_language_preference,
                         front_app,
                         cursor_context,
+                        envelope,
                         prior_turns,
                         edit_plan_input,
                         on_delta,
@@ -327,6 +329,7 @@ impl ActiveLLMProvider {
                         output_language_preference,
                         front_app,
                         cursor_context,
+                        envelope,
                         prior_turns,
                         edit_plan_input,
                         on_delta,
@@ -348,6 +351,7 @@ impl ActiveLLMProvider {
         output_language_preference: OutputLanguagePreference,
         front_app: Option<&str>,
         cursor_context: Option<&str>,
+        envelope: Option<&crate::prompt_compose::ContextEnvelope>,
         prior_turns: &[(String, String)],
         edit_plan_input: bool,
     ) -> Result<String, LLMError> {
@@ -364,6 +368,7 @@ impl ActiveLLMProvider {
                         output_language_preference,
                         front_app,
                         cursor_context,
+                        envelope,
                         prior_turns,
                         edit_plan_input,
                     )
@@ -381,6 +386,7 @@ impl ActiveLLMProvider {
                         output_language_preference,
                         front_app,
                         cursor_context,
+                        envelope,
                         prior_turns,
                         edit_plan_input,
                     )
@@ -576,6 +582,7 @@ impl OpenAICompatibleLLMProvider {
         output_language_preference: OutputLanguagePreference,
         front_app: Option<&str>,
         cursor_context: Option<&str>,
+        envelope: Option<&crate::prompt_compose::ContextEnvelope>,
         prior_turns: &[(String, String)],
         edit_plan_input: bool,
     ) -> Result<String, LLMError> {
@@ -589,6 +596,7 @@ impl OpenAICompatibleLLMProvider {
             output_language_preference,
             front_app,
             cursor_context,
+            envelope,
             !prior_turns.is_empty(),
             edit_plan_input,
         );
@@ -640,6 +648,7 @@ impl OpenAICompatibleLLMProvider {
         output_language_preference: OutputLanguagePreference,
         front_app: Option<&str>,
         cursor_context: Option<&str>,
+        envelope: Option<&crate::prompt_compose::ContextEnvelope>,
         prior_turns: &[(String, String)],
         edit_plan_input: bool,
         on_delta: F,
@@ -659,6 +668,7 @@ impl OpenAICompatibleLLMProvider {
             output_language_preference,
             front_app,
             cursor_context,
+            envelope,
             !prior_turns.is_empty(),
             edit_plan_input,
         );
@@ -1295,6 +1305,7 @@ impl CodexOAuthLLMProvider {
         output_language_preference: OutputLanguagePreference,
         front_app: Option<&str>,
         cursor_context: Option<&str>,
+        envelope: Option<&crate::prompt_compose::ContextEnvelope>,
         prior_turns: &[(String, String)],
         edit_plan_input: bool,
     ) -> Result<String, LLMError> {
@@ -1308,6 +1319,7 @@ impl CodexOAuthLLMProvider {
             output_language_preference,
             front_app,
             cursor_context,
+            envelope,
             prior_turns,
             edit_plan_input,
             |_| {},
@@ -1382,6 +1394,7 @@ impl CodexOAuthLLMProvider {
         output_language_preference: OutputLanguagePreference,
         front_app: Option<&str>,
         cursor_context: Option<&str>,
+        envelope: Option<&crate::prompt_compose::ContextEnvelope>,
         prior_turns: &[(String, String)],
         edit_plan_input: bool,
         on_delta: F,
@@ -1401,6 +1414,7 @@ impl CodexOAuthLLMProvider {
             output_language_preference,
             front_app,
             cursor_context,
+            envelope,
             !prior_turns.is_empty(),
             edit_plan_input,
         );
@@ -2601,6 +2615,7 @@ mod tests {
                         OutputLanguagePreference::Auto,
                         None,
                         None,
+                        None,
                         &prior,
                         false,
                     )
@@ -2656,6 +2671,7 @@ mod tests {
                 &[],
                 ChineseScriptPreference::Auto,
                 OutputLanguagePreference::Auto,
+                None,
                 None,
                 None,
                 &[],
@@ -2918,6 +2934,7 @@ mod tests {
                             OutputLanguagePreference::Auto,
                             None,
                             None,
+                            None,
                             &history,
                             false,
                         )
@@ -2974,6 +2991,7 @@ mod tests {
                         &[],
                         ChineseScriptPreference::Auto,
                         OutputLanguagePreference::Auto,
+                        None,
                         None,
                         None,
                         &[],
@@ -3494,6 +3512,7 @@ mod tests {
                     &[],
                     ChineseScriptPreference::Auto,
                     OutputLanguagePreference::Auto,
+                    None,
                     None,
                     None,
                     &[],
@@ -4562,6 +4581,7 @@ mod tests {
             OutputLanguagePreference::Auto,
             None,
             None,
+            None,
             false,
         );
         assert!(
@@ -4592,6 +4612,7 @@ mod tests {
             // This case only checks that question-shaped source text is not answered as
             // a question; cursor context is irrelevant here.
             None,
+            None,
             false,
         );
 
@@ -4612,10 +4633,12 @@ mod tests {
             OutputLanguagePreference::Auto,
             Some("Notes (com.apple.Notes)"),
             cursor_context,
+            None,
             false,
         )
         .0
     }
+
 
     /// First acceptance criterion of this feature: with the toggle off, the prompt is
     /// byte-identical to before the feature existed. The point is not merely that None
@@ -5024,6 +5047,7 @@ mod tests {
                 OutputLanguagePreference::Auto,
                 None,
                 None,
+                None,
                 &[],
                 false,
                 |delta| deltas.lock().unwrap().push_str(delta),
@@ -5086,6 +5110,7 @@ mod tests {
                 &[],
                 ChineseScriptPreference::Auto,
                 OutputLanguagePreference::Auto,
+                None,
                 None,
                 None,
                 &[],

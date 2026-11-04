@@ -576,6 +576,7 @@ impl QaService {
             polish_source: None,
             app_bundle_id: front.bundle_id,
             app_name: front.name,
+            window_key: None,
             insert_status: HistoryInsertStatus::CopiedFallback,
             error_code: Some("qaSession".to_string()),
             duration_ms: completion.duration_ms,

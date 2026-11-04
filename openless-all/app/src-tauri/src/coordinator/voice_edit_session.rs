@@ -611,6 +611,7 @@ fn persist_history(
         polish_source: Some("voice_edit_session".to_string()),
         app_bundle_id: None,
         app_name: None,
+        window_key: None,
         insert_status: HistoryInsertStatus::Inserted,
         error_code: None,
         duration_ms: Some(duration_ms),

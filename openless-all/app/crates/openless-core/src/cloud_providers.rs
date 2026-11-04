@@ -1231,6 +1231,9 @@ async fn run_cloud_polish(
     );
     let on_delta = |delta: &str| stream.publish(delta);
     let should_cancel = || stream.should_cancel();
+    // The envelope is assembled once here; every transport below shares it, so the
+    // blocks and their budgets cannot drift between providers.
+    let envelope = context.context_envelope(&raw_text);
     let result = match &provider {
         CloudPolisherProvider::OpenAi(provider @ crate::polish::ActiveLLMProvider::Codex(_))
             if !context.polish.translation_active =>
@@ -1246,6 +1249,7 @@ async fn run_cloud_polish(
                     context.polish.output_language_preference,
                     context.polish.front_app.as_deref(),
                     context.polish.cursor_context.as_deref(),
+                    envelope.as_ref(),
                     &prior_turns,
                     context.polish.edit_plan_input,
                 )
@@ -1263,6 +1267,7 @@ async fn run_cloud_polish(
                     context.polish.output_language_preference,
                     context.polish.front_app.as_deref(),
                     context.polish.cursor_context.as_deref(),
+                    envelope.as_ref(),
                     &prior_turns,
                     context.polish.edit_plan_input,
                     on_delta,
@@ -1282,6 +1287,7 @@ async fn run_cloud_polish(
                     context.polish.output_language_preference,
                     context.polish.front_app.as_deref(),
                     context.polish.cursor_context.as_deref(),
+                    envelope.as_ref(),
                     &prior_turns,
                     context.polish.edit_plan_input,
                 )
@@ -1299,6 +1305,7 @@ async fn run_cloud_polish(
                     context.polish.output_language_preference,
                     context.polish.front_app.as_deref(),
                     context.polish.cursor_context.as_deref(),
+                    envelope.as_ref(),
                     &prior_turns,
                     context.polish.edit_plan_input,
                     on_delta,

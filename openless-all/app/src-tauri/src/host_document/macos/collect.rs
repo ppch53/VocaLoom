@@ -543,6 +543,61 @@ unsafe fn enable_enhanced_ui(element: AxUiElementRef) {
     }
 }
 
+/// Opaque key for "the window the caret is in".
+///
+/// Used to decide which recent dictations are worth sending as context: turns from
+/// another window are noise, and worse, they can pull the polish towards a
+/// different subject.
+///
+/// The key is a hash rather than `bundle · title` so that a document's **title
+/// never leaves the host**: titles are file paths, customer names and page titles,
+/// and the history file is plain JSON on disk. Two windows of the same app
+/// collide only if their titles match, which is the intended meaning.
+pub(crate) fn window_key_blocking(
+    gate: GateInputs,
+    target: Option<crate::selection::SelectionInsertionTarget>,
+) -> Option<String> {
+    unsafe {
+        if let Some(target) = target.as_ref() {
+            if !crate::selection::selection_insertion_target_is_current(target) {
+                return None;
+            }
+        }
+        let focused = match focused_element_passing_the_gate(gate) {
+            GatedElement::Ready(element) => element,
+            GatedElement::Blocked(_) | GatedElement::Unavailable(_) => return None,
+        };
+        let key = (|| {
+            let bundle = owner_bundle(focused)?;
+            let window = copy_element_attr(focused, b"AXWindow\0")?;
+            let title = copy_string_attr(window, b"AXTitle\0").unwrap_or_default();
+            CFRelease(window as CFTypeRef);
+            Some(stable_key(&[&bundle, &title]))
+        })();
+        CFRelease(focused as CFTypeRef);
+        key
+    }
+}
+
+/// FNV-1a over UTF-8, rendered as 16 hex characters.
+///
+/// A fixed, dependency-free hash on purpose: the value is written to
+/// `history.json` and read back on later runs, so it must not change between
+/// builds. `DefaultHasher` gives no such guarantee.
+fn stable_key(parts: &[&str]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in parts {
+        for byte in part.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        // Separator so ["ab","c"] and ["a","bc"] cannot collide.
+        hash ^= 0x1f;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    format!("{hash:016x}")
+}
+
 /// The AX-backed [`VisibleNode`].
 pub(super) struct AxNode {
     element: AxUiElementRef,

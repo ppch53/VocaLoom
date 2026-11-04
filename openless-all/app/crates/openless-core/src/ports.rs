@@ -35,6 +35,11 @@ pub trait HostActions: Send + Sync {
 pub struct HostContextCapture {
     pub front_app: Option<String>,
     pub cursor_context: Option<String>,
+    /// Opaque key for the window the caret is in (blueprint: the same-window
+    /// filter over recent dictations). `None` when the host cannot read it —
+    /// which must degrade to the previous, key-less behaviour rather than to an
+    /// empty history.
+    pub window_key: Option<String>,
 }
 
 /// The native destination and host-context reader captured from one foreground-target snapshot.

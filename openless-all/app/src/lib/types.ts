@@ -64,6 +64,9 @@ export interface DictationSession {
   polishSource: string | null;
   appBundleId: string | null;
   appName: string | null;
+  /** Opaque key of the input window, used to keep polish context to the same window.
+   *  Hashed on the host so no window title ever reaches history. Absent on older rows. */
+  windowKey?: string | null;
   insertStatus: InsertStatus;
   errorCode: string | null;
   durationMs: number | null;

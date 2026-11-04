@@ -92,6 +92,10 @@ pub struct DictationSession {
     pub polish_source: Option<String>,
     pub app_bundle_id: Option<String>,
     pub app_name: Option<String>,
+    /// Opaque key of the input window (see `DictationPolishContext::window_key`).
+    /// Absent on rows written before Step 7, and on hosts that cannot read it.
+    #[serde(default)]
+    pub window_key: Option<String>,
     pub insert_status: HistoryInsertStatus,
     pub error_code: Option<String>,
     pub duration_ms: Option<u64>,

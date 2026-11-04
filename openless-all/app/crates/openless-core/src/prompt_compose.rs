@@ -224,6 +224,130 @@ pub fn context_premise(
     Some(lines.join("\n"))
 }
 
+/// The context envelope (blueprint §3): what the three collection layers found,
+/// assembled for the **user** message rather than the system prompt.
+///
+/// ## Why a struct instead of one long string
+///
+/// Every block has its own budget and its own wording, and the caller must be able
+/// to tell "no context at all" (`None`) from "context that turned out to be blank".
+/// Only the first may leave the prompt untouched.
+///
+/// ## Why `<recent_dictations>` is absent
+///
+/// The blueprint puts the recent turns in this envelope because Typeless sends a
+/// single prompt. OpenLess already sends them as real chat turns (`prior_turns`),
+/// which is strictly better: the model sees its own previous answers as assistant
+/// turns and the "do not repeat yourself" instruction has something to bind to.
+/// Rendering the same text twice would read as two separate histories, so the chat
+/// channel stays the only one — the envelope's contribution to that layer is the
+/// **window filter** over which turns are eligible.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContextEnvelope {
+    /// Foreground application name, for tone and proper-noun spelling.
+    pub front_app: Option<String>,
+    /// Browser page identity (`domain` plus path when available).
+    pub browser: Option<String>,
+    /// `(what the transcript says, what the user wants)` — Step 4 rule hits only.
+    pub personal_dictionary: Vec<(String, String)>,
+    /// Visible text of the window the caret is in.
+    pub window_visible: Option<String>,
+    /// The caret surroundings, already carrying [`crate::prompts::CURSOR_MARKER`].
+    pub input_box_surrounding: Option<String>,
+}
+
+/// A rendered envelope plus what it cost, for the log line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedEnvelope {
+    pub text: String,
+    pub tokens: usize,
+    /// A block was cut to fit its budget; the model sees less than the collector found.
+    pub truncated: bool,
+}
+
+/// Token budget for the whole envelope. The plan's ceiling: the envelope rides in
+/// the user message, so it shares the model's context window with the style pack
+/// and the chat history.
+pub const ENVELOPE_TOKEN_BUDGET: usize = 5_000;
+/// The caret layer is the most valuable block: it is the one that resolves
+/// homophones, so it gets the largest share.
+const SURROUNDING_TOKEN_BUDGET: usize = 2_500;
+/// Visible window text is supporting material; it is also the block that can be
+/// tens of thousands of characters, so it is capped well below its share.
+const WINDOW_VISIBLE_TOKEN_BUDGET: usize = 1_500;
+
+/// Render the envelope, or `None` when there is nothing worth sending.
+///
+/// A blank or missing block is omitted entirely rather than rendered as an empty
+/// tag: an empty envelope only burns tokens and invites the model to wonder what
+/// went missing.
+///
+/// Truncation is per block, so each block keeps its own head and tail. The final
+/// whole-envelope check is a hard ceiling that in practice never fires — it exists
+/// so the budget cannot be blown by a block whose wording grows later.
+pub fn render_context_envelope(envelope: &ContextEnvelope) -> Option<RenderedEnvelope> {
+    let mut blocks = Vec::new();
+    let mut truncated = false;
+
+    if let Some(block) = prompts::app_context_block(
+        envelope.front_app.as_deref(),
+        envelope.browser.as_deref(),
+    ) {
+        if envelope.front_app.is_some() || envelope.browser.is_some() {
+            blocks.push(block);
+        }
+    }
+    if let Some(block) = prompts::personal_dictionary_block(&envelope.personal_dictionary) {
+        blocks.push(block);
+    }
+    if let Some(text) = envelope.window_visible.as_deref() {
+        let fitted = crate::context_fit::truncate_middle(
+            text,
+            WINDOW_VISIBLE_TOKEN_BUDGET,
+            ELLIPSIS,
+        );
+        truncated |= fitted != text;
+        if let Some(block) = prompts::window_visible_block(&fitted) {
+            blocks.push(block);
+        }
+    }
+    if let Some(text) = envelope.input_box_surrounding.as_deref() {
+        let fitted = crate::context_fit::truncate_middle(
+            text,
+            SURROUNDING_TOKEN_BUDGET,
+            ELLIPSIS,
+        );
+        truncated |= fitted != text;
+        if let Some(block) = prompts::input_box_surrounding_block(&fitted) {
+            blocks.push(block);
+        }
+    }
+    if blocks.is_empty() {
+        return None;
+    }
+
+    let text = blocks.join("\n\n");
+    let mut tokens = crate::context_fit::estimate_tokens(&text);
+    if tokens > ENVELOPE_TOKEN_BUDGET {
+        let fitted = crate::context_fit::truncate_middle(&text, ENVELOPE_TOKEN_BUDGET, ELLIPSIS);
+        truncated |= fitted != text;
+        tokens = crate::context_fit::estimate_tokens(&fitted);
+        return Some(RenderedEnvelope {
+            text: fitted,
+            tokens,
+            truncated,
+        });
+    }
+    Some(RenderedEnvelope {
+        text,
+        tokens,
+        truncated,
+    })
+}
+
+/// Marker inserted where text was dropped.
+const ELLIPSIS: &str = "\n…[上下文过长，此处省略]…\n";
+
 /// Assembles the polish inputs into a `(system_prompt, user_prompt)` pair.
 ///
 /// Extracted so the OpenAI-compatible client (this file) and Google's native
@@ -242,6 +366,7 @@ pub fn compose_polish_prompts(
     output_language_preference: OutputLanguagePreference,
     front_app: Option<&str>,
     cursor_context: Option<&str>,
+    envelope: Option<&ContextEnvelope>,
     has_prior_turns: bool,
 ) -> (String, String) {
     compose_polish_prompts_for_input(
@@ -254,6 +379,7 @@ pub fn compose_polish_prompts(
         output_language_preference,
         front_app,
         cursor_context,
+        envelope,
         has_prior_turns,
         false,
     )
@@ -270,6 +396,7 @@ pub(crate) fn compose_polish_prompts_for_input(
     output_language_preference: OutputLanguagePreference,
     front_app: Option<&str>,
     cursor_context: Option<&str>,
+    envelope: Option<&ContextEnvelope>,
     has_prior_turns: bool,
     edit_plan_input: bool,
 ) -> (String, String) {
@@ -282,11 +409,19 @@ pub(crate) fn compose_polish_prompts_for_input(
     ) {
         system_prompt = format!("{}\n\n{}", premise, system_prompt);
     }
-    // Cursor context (the document the user is writing). When the switch is
-    // off the caller passes None and the prompt here is byte-identical to
-    // before the feature: off must equal nonexistent — the feature's first
-    // acceptance criterion.
-    let cursor_context_block = cursor_context.and_then(prompts::cursor_context_block);
+    // The context envelope owns the caret layer from Step 7 on: it carries the
+    // same surroundings *plus* the outer layers, in the user message, and the
+    // system prompt keeps its own `<cursor_context>` block only while there is no
+    // envelope. Two envelopes holding the same text would read as two documents.
+    let rendered_envelope = envelope.and_then(render_context_envelope);
+    let cursor_context_block = match &rendered_envelope {
+        Some(_) => None,
+        // Cursor context (the document the user is writing). When the switch is
+        // off the caller passes None and the prompt here is byte-identical to
+        // before the feature: off must equal nonexistent — the feature's first
+        // acceptance criterion.
+        None => cursor_context.and_then(prompts::cursor_context_block),
+    };
     if let Some(block) = &cursor_context_block {
         system_prompt = format!("{}\n\n{}", system_prompt, block);
     }
@@ -312,6 +447,13 @@ pub(crate) fn compose_polish_prompts_for_input(
             prompts::cursor_context_injection_defense()
         );
     }
+    if rendered_envelope.is_some() {
+        system_prompt = format!(
+            "{}\n{}",
+            system_prompt,
+            prompts::context_envelope_injection_defense()
+        );
+    }
     // Multi-turn context mode: state explicitly in the system prompt what the
     // previous instruction was and not to repeat the previous answer; with
     // the chat structure the LLM naturally avoids echoing history.
@@ -326,6 +468,12 @@ pub(crate) fn compose_polish_prompts_for_input(
         prompts::voice_edit_user_prompt(raw_text)
     } else {
         prompts::user_prompt(raw_text)
+    };
+    // The envelope goes in front of the transcript envelope: the model reads what
+    // is on screen first, then the sentence to fit into it (blueprint §3 order).
+    let user_prompt = match &rendered_envelope {
+        Some(rendered) => format!("{}\n\n{}", rendered.text, user_prompt),
+        None => user_prompt,
     };
     (system_prompt, user_prompt)
 }
@@ -355,6 +503,10 @@ pub fn assemble_polish_system_prompt(
         output_language_preference,
         front_app,
         cursor_context,
+        // The preview shows the style pack's own prompt: the envelope belongs to a
+        // specific dictation, and inventing one here would show the user a prompt
+        // that no real request ever sends.
+        None,
         has_prior_turns,
     );
     let context_premise = context_premise(
@@ -500,7 +652,10 @@ pub fn compose_hotword_block_preview(hotwords: &[String]) -> String {
 }
 
 #[cfg(test)]
-mod translation_stream_tests {
+mod tests {
+    //! Prompt assembly and the translation stream: the envelope, the injection
+    //! defenses and the streaming source/target splitter all decide what the model
+    //! is shown, so they are tested together in one place.
     use super::*;
 
     #[test]
@@ -549,6 +704,7 @@ mod translation_stream_tests {
             OutputLanguagePreference::Auto,
             None,
             None,
+            None,
             false,
             true,
         );
@@ -557,5 +713,123 @@ mod translation_stream_tests {
         assert!(user.contains("<draft>"));
         assert!(user.contains("<instruction>"));
         assert!(user.contains(prompts::voice_edit_injection_defense()));
+    }
+
+    fn sample_envelope() -> ContextEnvelope {
+        ContextEnvelope {
+            front_app: Some("Google Chrome".to_string()),
+            browser: Some("docs.example.com · 季度计划".to_string()),
+            personal_dictionary: vec![("扣得克斯".to_string(), "Codex".to_string())],
+            window_visible: Some("第一段正文".to_string()),
+            input_box_surrounding: Some(crate::prompts::cursor_context_input("上文", "下文")),
+        }
+    }
+
+    #[test]
+    fn an_empty_envelope_renders_nothing() {
+        // Every block blank: `None`, not an envelope full of empty tags.
+        assert!(render_context_envelope(&ContextEnvelope::default()).is_none());
+        let blank = ContextEnvelope {
+            window_visible: Some("   \n  ".to_string()),
+            input_box_surrounding: Some("  ".to_string()),
+            ..ContextEnvelope::default()
+        };
+        assert!(render_context_envelope(&blank).is_none());
+    }
+
+    #[test]
+    fn the_envelope_carries_every_non_empty_block() {
+        let rendered = render_context_envelope(&sample_envelope()).unwrap();
+        assert!(rendered.text.contains("<app_context>"));
+        assert!(rendered.text.contains("Google Chrome"));
+        assert!(rendered.text.contains("docs.example.com · 季度计划"));
+        assert!(rendered.text.contains("<personal_dictionary>"));
+        assert!(rendered.text.contains("扣得克斯"));
+        assert!(rendered.text.contains("<window_visible_context>"));
+        assert!(rendered.text.contains("<input_box_surrounding>"));
+        assert!(rendered.text.contains(crate::prompts::CURSOR_MARKER));
+        // Blocks the blueprint lists but OpenLess carries as chat turns instead.
+        assert!(!rendered.text.contains("<recent_dictations>"));
+        assert!(!rendered.truncated);
+        assert!(rendered.tokens < ENVELOPE_TOKEN_BUDGET);
+    }
+
+    #[test]
+    fn window_text_is_middle_truncated_and_says_so() {
+        // The two ends are distinguishable, so the test can tell "kept both ends"
+        // from "kept the first N characters".
+        let window = format!("{}{}", "头".repeat(10_000), "尾".repeat(10_000));
+        let envelope = ContextEnvelope {
+            window_visible: Some(window),
+            ..ContextEnvelope::default()
+        };
+        let rendered = render_context_envelope(&envelope).unwrap();
+        assert!(rendered.truncated);
+        assert!(rendered.text.contains("[上下文过长，此处省略]"));
+        assert!(rendered.tokens <= ENVELOPE_TOKEN_BUDGET);
+        assert!(rendered.text.contains('头'));
+        assert!(rendered.text.contains('尾'));
+        let kept = rendered.text.matches('头').count() + rendered.text.matches('尾').count();
+        assert!(kept < 4_000, "kept {kept} characters of a 20k window");
+    }
+
+    #[test]
+    fn the_envelope_lands_in_the_user_message_before_the_transcript() {
+        let envelope = sample_envelope();
+        let (system, user) = compose_polish_prompts_for_input(
+            "测试输入",
+            PolishMode::Light,
+            &[],
+            "风格",
+            &[],
+            ChineseScriptPreference::Auto,
+            OutputLanguagePreference::Auto,
+            Some("Google Chrome"),
+            Some(&crate::prompts::cursor_context_input("轻读上文", "轻读下文")),
+            Some(&envelope),
+            false,
+            false,
+        );
+        let envelope_at = user.find("<app_context>").unwrap();
+        let transcript_at = user.find("<raw_transcript>").unwrap();
+        assert!(envelope_at < transcript_at, "envelope precedes the transcript");
+        // The envelope owns the caret layer: the system prompt must not carry the
+        // other envelope with the same text, or the model sees two documents.
+        assert!(!system.contains("<cursor_context>"));
+        assert!(system.contains(crate::prompts::context_envelope_injection_defense()));
+        assert!(!system.contains(crate::prompts::cursor_context_injection_defense()));
+        assert!(user.contains(crate::prompts::CURSOR_MARKER));
+        assert!(!user.contains("轻读上文"));
+    }
+
+    #[test]
+    fn without_an_envelope_the_prompt_is_unchanged() {
+        let args = (
+            "测试输入",
+            PolishMode::Light,
+            Vec::<String>::new(),
+            "风格".to_string(),
+            Vec::<String>::new(),
+        );
+        let (before_system, before_user) = compose_polish_prompts_for_input(
+            args.0,
+            args.1,
+            &args.2,
+            &args.3,
+            &args.4,
+            ChineseScriptPreference::Auto,
+            OutputLanguagePreference::Auto,
+            Some("Google Chrome"),
+            Some(&crate::prompts::cursor_context_input("上文", "下文")),
+            None,
+            false,
+            false,
+        );
+        // The cursor-context path is what a build without Step 7 produces.
+        assert!(before_system.contains("<cursor_context>"));
+        assert!(before_system.contains(crate::prompts::cursor_context_injection_defense()));
+        assert!(!before_system.contains(crate::prompts::context_envelope_injection_defense()));
+        assert!(!before_user.contains("<app_context>"));
+        assert!(!before_user.contains("<window_visible_context>"));
     }
 }

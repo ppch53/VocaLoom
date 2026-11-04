@@ -464,6 +464,7 @@ impl SelectionServiceInner {
             polish_source: completed.polish_source,
             app_bundle_id: front_app.bundle_id,
             app_name: front_app.name,
+            window_key: None,
             insert_status,
             error_code: None,
             duration_ms,

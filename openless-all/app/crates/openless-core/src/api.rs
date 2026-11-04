@@ -8653,6 +8653,7 @@ impl OpenLessBackend {
             polish_source: None,
             app_bundle_id: front_app.bundle_id,
             app_name: front_app.name,
+            window_key: context.polish.window_key.clone(),
             insert_status: HistoryInsertStatus::NotRequested,
             error_code: Some("recording".to_string()),
             duration_ms: None,
@@ -8796,6 +8797,7 @@ impl OpenLessBackend {
             polish_source: result.polish_source.clone(),
             app_bundle_id: front_app.bundle_id,
             app_name: front_app.name,
+            window_key: context.polish.window_key.clone(),
             insert_status,
             error_code: engine_result
                 .polish_failed
@@ -8877,6 +8879,7 @@ impl OpenLessBackend {
             polish_source,
             app_bundle_id: front_app.bundle_id,
             app_name: front_app.name,
+            window_key: context.polish.window_key.clone(),
             insert_status: if context.insertion.enabled {
                 HistoryInsertStatus::Failed
             } else {
@@ -9341,6 +9344,12 @@ impl OpenLessBackend {
                     if preferences.cursor_context_enabled {
                         captured_options.cursor_context =
                             captured_options.cursor_context.or(capture.cursor_context);
+                        // Same switch as the document text: the window identity is
+                        // only used to pick which document text is eligible, so
+                        // collecting it while context is off would be pointless
+                        // bookkeeping about the user's windows.
+                        captured_options.window_key =
+                            captured_options.window_key.or(capture.window_key);
                     }
                 }
                 Err(error) => log::warn!("host context capture failed: {error}"),
@@ -9858,6 +9867,7 @@ mod tests {
                 Ok(HostContextCapture {
                     front_app: Some("Terminal (com.apple.Terminal)".into()),
                     cursor_context: include_cursor.then(|| "before <OPENLESS_CURSOR> after".into()),
+                    window_key: include_cursor.then(|| "test-window".into()),
                 })
             })
         }
@@ -11974,6 +11984,7 @@ mod tests {
             polish_source: None,
             app_bundle_id: None,
             app_name: None,
+            window_key: None,
             insert_status: crate::types::HistoryInsertStatus::Inserted,
             error_code: None,
             duration_ms: Some(1000),

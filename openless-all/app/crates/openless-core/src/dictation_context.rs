@@ -49,6 +49,10 @@ pub struct DictationStartOptions {
     pub style_pack_id: Option<String>,
     pub front_app: Option<String>,
     pub cursor_context: Option<String>,
+    /// Opaque identity of the window the caret is in, supplied by the host.
+    /// Decides which recent dictations are eligible context (see
+    /// [`eligible_polish_context_turns`]).
+    pub window_key: Option<String>,
 }
 
 impl Default for DictationStartOptions {
@@ -61,6 +65,7 @@ impl Default for DictationStartOptions {
             style_pack_id: None,
             front_app: None,
             cursor_context: None,
+            window_key: None,
         }
     }
 }
@@ -193,6 +198,9 @@ pub struct DictationPolishContext {
     pub polish_skip_max_chars: u32,
     pub front_app: Option<String>,
     pub cursor_context: Option<String>,
+    /// Identity of the input window, for the same-window history filter. Opaque:
+    /// the host hashes the app and the window title so no title is ever stored.
+    pub window_key: Option<String>,
     /// Outer layers collected while recording; `None` when the switch is off or
     /// the capture thread had nothing to add (the prompt is then unchanged).
     pub enriched: Option<EnrichedContext>,
@@ -361,7 +369,12 @@ impl DictationContext {
                 .and_then(non_blank_owned);
         }
         let prior_turns =
-            eligible_polish_context_turns(recent_history, &style_pack.id, translation_active);
+            eligible_polish_context_turns(
+                recent_history,
+                &style_pack.id,
+                translation_active,
+                options.window_key.as_deref(),
+            );
         let asr_fallback = local_asr_fallback(
             preferences,
             &asr,
@@ -447,6 +460,7 @@ impl DictationContext {
                 polish_skip_max_chars: preferences.polish_skip_max_chars,
                 front_app: options.front_app.clone().and_then(non_blank_owned),
                 cursor_context: options.cursor_context.clone().and_then(non_blank_owned),
+                window_key: options.window_key.clone().and_then(non_blank_owned),
                 enriched: None,
                 prior_turns,
             },
@@ -486,6 +500,87 @@ impl DictationContext {
                 android_insert_strategy: preferences.android_insert_strategy,
             },
         }
+    }
+
+    /// Assemble the context envelope (Step 7) from what the host collected.
+    ///
+    /// Returns `None` — leaving the prompt byte-identical to the build without an
+    /// envelope — when there is no enriched snapshot at all. That is deliberate:
+    /// the envelope exists to carry the outer layers, and a user whose capture is
+    /// switched off must not suddenly get an `<app_context>` block duplicating the
+    /// front-app line the system prompt already has.
+    ///
+    /// Blocks that came back empty are dropped rather than rendered empty.
+    pub fn context_envelope(
+        &self,
+        raw_text: &str,
+    ) -> Option<crate::prompt_compose::ContextEnvelope> {
+        let enriched = self.polish.enriched.as_ref()?;
+        let browser = enriched.browser.as_ref().map(|browser| {
+            // The domain identifies the page; the title names the document. The
+            // title is another app's text, so it gets the same treatment as any
+            // other untrusted field: newlines stripped, length capped.
+            let title: String = browser
+                .title
+                .as_deref()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| *c != '\n' && *c != '\r' && *c != '<' && *c != '>')
+                .take(120)
+                .collect();
+            let title = title.trim();
+            if title.is_empty() {
+                browser.domain.clone()
+            } else {
+                format!("{} · {title}", browser.domain)
+            }
+        });
+        let surrounding = match (
+            enriched.cursor_before.as_deref(),
+            enriched.cursor_after.as_deref(),
+        ) {
+            (Some(before), Some(after)) => {
+                Some(crate::prompts::cursor_context_input(before, after))
+            }
+            // The re-read failed; the read taken at key-down is still marked text.
+            _ => self.polish.cursor_context.clone(),
+        };
+        Some(crate::prompt_compose::ContextEnvelope {
+            front_app: self.polish.front_app.clone(),
+            browser: browser.filter(|value| !value.trim().is_empty()),
+            personal_dictionary: self.dictionary_hits(raw_text),
+            window_visible: enriched.window_visible.clone(),
+            input_box_surrounding: surrounding,
+        })
+    }
+
+    /// Correction rules that actually fire on this transcript, as
+    /// `(what was heard, what the user wants)`.
+    ///
+    /// Only the rules that hit: an untouched dictionary dumped into the prompt is
+    /// noise the model has to read every time, and the enabled phrases already ride
+    /// in the system prompt's hotword block. The match itself reuses the tested
+    /// literal matcher, so the prompt and the post-polish rewrite agree on what
+    /// counts as a hit.
+    fn dictionary_hits(&self, raw_text: &str) -> Vec<(String, String)> {
+        const MAX_HITS: usize = 20;
+        let mut hits: Vec<(String, String)> = Vec::new();
+        for rule in &self.correction_rules {
+            if hits.len() >= MAX_HITS {
+                break;
+            }
+            if !rule.enabled {
+                continue;
+            }
+            let pattern = rule.pattern.trim();
+            if pattern.is_empty() || hits.iter().any(|(heard, _)| heard == pattern) {
+                continue;
+            }
+            if crate::correction::apply_rule(raw_text, pattern, &rule.replacement) != raw_text {
+                hits.push((pattern.to_string(), rule.replacement.clone()));
+            }
+        }
+        hits
     }
 
     pub fn with_capture_generation(&self, generation: Option<u64>) -> Self {
@@ -607,6 +702,7 @@ impl DictationContext {
         } else {
             self.polish.style_system_prompt.clone()
         };
+        let envelope = self.context_envelope(raw_text);
         let (system, user) = crate::prompt_compose::compose_polish_prompts_for_input(
             raw_text,
             self.polish.mode,
@@ -617,6 +713,7 @@ impl DictationContext {
             self.polish.output_language_preference,
             self.polish.front_app.as_deref(),
             self.polish.cursor_context.as_deref(),
+            envelope.as_ref(),
             !self.polish.prior_turns.is_empty(),
             self.polish.edit_plan_input,
         );
@@ -760,17 +857,41 @@ pub fn build_asr_prompt(phrases: &[String]) -> Option<String> {
 /// Keep only recent successful turns from the same style pack. The input and
 /// output are newest-first so providers can reverse them when building chat
 /// messages.
+/// Which recent dictations may be sent as context.
+///
+/// ## Two budgets, and why the key changes them
+///
+/// Without a window key this falls back to the pre-Step-7 rule: the two newest
+/// turns of the same style pack, whatever app they came from. That is what every
+/// existing installation gets, and the reason the unkeyed path is byte-identical.
+///
+/// With a key, only turns from **that** window qualify, and the budget rises to
+/// three: the turns now genuinely continue the same text, so a third one is
+/// context instead of noise. Turns whose key is missing do not qualify — a session
+/// with no key is not known to be the same window, and sending the wrong window's
+/// text is worse than sending less.
 pub fn eligible_polish_context_turns(
     sessions: Vec<DictationSession>,
     active_style_pack_id: &str,
     current_translation_active: bool,
+    window_key: Option<&str>,
 ) -> Vec<PolishHistoryTurn> {
-    const MAX_POLISH_CONTEXT_TURNS: usize = 2;
+    const MAX_UNKEYED_TURNS: usize = 2;
+    const MAX_SAME_WINDOW_TURNS: usize = 3;
+
+    let (max_turns, window_key) = match window_key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(key) => (MAX_SAME_WINDOW_TURNS, Some(key)),
+        None => (MAX_UNKEYED_TURNS, None),
+    };
 
     sessions
         .into_iter()
         .filter(|session| session.error_code.is_none() && !session.final_text.trim().is_empty())
         .filter(|session| session.style_pack_id.as_deref() == Some(active_style_pack_id))
+        .filter(|session| match window_key {
+            Some(key) => session.window_key.as_deref() == Some(key),
+            None => true,
+        })
         .filter_map(|session| {
             let polished_text = if session.translation_active && !current_translation_active {
                 session
@@ -784,7 +905,7 @@ pub fn eligible_polish_context_turns(
                 polished_text,
             })
         })
-        .take(MAX_POLISH_CONTEXT_TURNS)
+        .take(max_turns)
         .collect()
 }
 
@@ -1299,5 +1420,154 @@ mod tests {
         assert_eq!(merged.polish.cursor_context.as_deref(), Some("light"));
         // The layers still ride along for the log even when they are empty.
         assert!(merged.polish.enriched.is_some());
+    }
+
+    fn history_session(id: &str, window_key: Option<&str>) -> DictationSession {
+        DictationSession {
+            id: id.to_string(),
+            created_at: format!("2026-11-04T0{id}:00:00Z"),
+            source: crate::types::HistorySource::Voice,
+            raw_transcript: format!("raw-{id}"),
+            asr_transcript: None,
+            final_text: format!("final-{id}"),
+            mode: PolishMode::Structured,
+            style_pack_id: Some("builtin.structured".to_string()),
+            translation_active: false,
+            polish_source: None,
+            app_bundle_id: Some("com.apple.Notes".to_string()),
+            app_name: Some("Notes".to_string()),
+            window_key: window_key.map(str::to_string),
+            insert_status: crate::types::HistoryInsertStatus::Inserted,
+            error_code: None,
+            duration_ms: None,
+            dictionary_entry_count: None,
+            has_audio_recording: None,
+            asr_provider: None,
+            asr_model: None,
+            llm_provider: None,
+            llm_model: None,
+            pipeline_mode: None,
+            asr_ms: None,
+            polish_ms: None,
+        }
+    }
+
+    #[test]
+    fn without_a_window_key_the_history_rule_is_unchanged() {
+        let sessions = vec![
+            history_session("1", Some("window-a")),
+            history_session("2", Some("window-b")),
+            history_session("3", None),
+        ];
+        let turns = eligible_polish_context_turns(
+            sessions,
+            "builtin.structured",
+            false,
+            None,
+        );
+        // The pre-Step-7 rule: the newest two turns, whatever window they came from.
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[0].polished_text, "final-1");
+        assert_eq!(turns[1].polished_text, "final-2");
+    }
+
+    #[test]
+    fn a_window_key_keeps_three_turns_of_that_window_only() {
+        let sessions = vec![
+            history_session("1", Some("window-a")),
+            history_session("2", Some("window-b")),
+            history_session("3", Some("window-a")),
+            history_session("4", Some("window-a")),
+            history_session("5", Some("window-a")),
+            history_session("6", None),
+        ];
+        let turns =
+            eligible_polish_context_turns(sessions, "builtin.structured", false, Some("window-a"));
+        assert_eq!(turns.len(), 3, "three turns of the same window");
+        assert_eq!(turns[0].polished_text, "final-1");
+        assert_eq!(turns[1].polished_text, "final-3");
+        assert_eq!(turns[2].polished_text, "final-4");
+        // Nothing from the other window, and nothing from the key-less row.
+        assert!(turns.iter().all(|turn| turn.polished_text != "final-2"));
+        assert!(turns.iter().all(|turn| turn.polished_text != "final-6"));
+    }
+
+    #[test]
+    fn a_window_key_with_no_history_sends_no_history_rather_than_another_windows() {
+        let sessions = vec![
+            history_session("1", Some("window-b")),
+            history_session("2", None),
+        ];
+        let turns =
+            eligible_polish_context_turns(sessions, "builtin.structured", false, Some("window-a"));
+        assert!(turns.is_empty());
+    }
+
+    #[test]
+    fn an_envelope_needs_an_enriched_snapshot() {
+        let context = DictationContext::default();
+        assert!(context.polish.enriched.is_none());
+        assert!(context.context_envelope("测试").is_none());
+        // The prompt is then the one a build without Step 7 produces.
+        assert!(!context.effective_polish_prompts("测试").1.contains("<app_context>"));
+    }
+
+    #[test]
+    fn the_envelope_carries_the_layers_and_only_the_rules_that_fire() {
+        let mut context = DictationContext::default();
+        context.polish.front_app = Some("Google Chrome".to_string());
+        context.polish.enriched = Some(EnrichedContext {
+            cursor_before: Some("上文".into()),
+            cursor_after: Some("下文".into()),
+            window_visible: Some("窗口正文".into()),
+            browser: Some(BrowserContext {
+                url: "https://docs.example.com/d/1".into(),
+                domain: "docs.example.com".into(),
+                title: Some("季度计划 <evil>".into()),
+            }),
+            scope: CaptureScope::Full,
+            layers: "browser=1 cursor=1 outer=1 window=1".into(),
+            ..EnrichedContext::default()
+        });
+        context.correction_rules = vec![
+            crate::types::CorrectionRule {
+                id: "r1".into(),
+                pattern: "扣得克斯".into(),
+                replacement: "Codex".into(),
+                enabled: true,
+                created_at: String::new(),
+                source: crate::types::RuleSource::Manual,
+            },
+            crate::types::CorrectionRule {
+                id: "r2".into(),
+                pattern: "根本没说的词".into(),
+                replacement: "X".into(),
+                enabled: true,
+                created_at: String::new(),
+                source: crate::types::RuleSource::Manual,
+            },
+        ];
+        let envelope = context.context_envelope("让扣得克斯重构一下").unwrap();
+        assert_eq!(envelope.front_app.as_deref(), Some("Google Chrome"));
+        assert_eq!(
+            envelope.browser.as_deref(),
+            Some("docs.example.com · 季度计划 evil")
+        );
+        assert_eq!(
+            envelope.personal_dictionary,
+            vec![("扣得克斯".to_string(), "Codex".to_string())]
+        );
+        assert_eq!(envelope.window_visible.as_deref(), Some("窗口正文"));
+        let surroundings = envelope.input_box_surrounding.unwrap();
+        assert!(surroundings.contains(crate::prompts::CURSOR_MARKER));
+        assert!(surroundings.starts_with("上文"));
+        assert!(surroundings.ends_with("下文"));
+
+        // End to end: the blocks reach the user message, not the system prompt.
+        let (system, user) = context.effective_polish_prompts("让扣得克斯重构一下");
+        assert!(user.contains("<window_visible_context>"));
+        assert!(user.contains("<personal_dictionary>"));
+        assert!(system.contains(crate::prompts::context_envelope_injection_defense()));
+        assert!(!system.contains("<cursor_context>"));
     }
 }

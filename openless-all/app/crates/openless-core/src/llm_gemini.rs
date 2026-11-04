@@ -106,6 +106,7 @@ impl GeminiProvider {
         output_language_preference: OutputLanguagePreference,
         front_app: Option<&str>,
         cursor_context: Option<&str>,
+        envelope: Option<&crate::prompt_compose::ContextEnvelope>,
         prior_turns: &[(String, String)],
         edit_plan_input: bool,
     ) -> Result<String, LLMError> {
@@ -119,6 +120,7 @@ impl GeminiProvider {
             output_language_preference,
             front_app,
             cursor_context,
+            envelope,
             !prior_turns.is_empty(),
             edit_plan_input,
         );
@@ -182,6 +184,7 @@ impl GeminiProvider {
         output_language_preference: OutputLanguagePreference,
         front_app: Option<&str>,
         cursor_context: Option<&str>,
+        envelope: Option<&crate::prompt_compose::ContextEnvelope>,
         prior_turns: &[(String, String)],
         edit_plan_input: bool,
         on_delta: F,
@@ -201,6 +204,7 @@ impl GeminiProvider {
             output_language_preference,
             front_app,
             cursor_context,
+            envelope,
             !prior_turns.is_empty(),
             edit_plan_input,
         );

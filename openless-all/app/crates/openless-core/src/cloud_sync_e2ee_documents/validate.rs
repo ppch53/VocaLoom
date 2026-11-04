@@ -569,6 +569,8 @@ fn validate_history(doc: &LogicalDocument) -> DocumentResult<()> {
             "polishSource",
             "appBundleId",
             "appName",
+            // Opaque window identity: a hash, never a window title (Step 7).
+            "windowKey",
             "insertStatus",
             "errorCode",
             "durationMs",
@@ -623,6 +625,7 @@ fn validate_history(doc: &LogicalDocument) -> DocumentResult<()> {
             "polishSource",
             "appBundleId",
             "appName",
+            "windowKey",
             "errorCode",
             "asrProvider",
             "asrModel",

@@ -5451,9 +5451,18 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
             } else {
                 None
             };
+            // One `AXTitle` read on the key-down path: the same-window filter over
+            // recent dictations needs the identity of the window *before* the
+            // recording, and this is the cheapest moment to ask for it.
+            let window_key = if include_cursor {
+                crate::host_document::window_key_for_target(outer_target.clone()).await
+            } else {
+                None
+            };
             Ok(openless_core::HostContextCapture {
                 front_app,
                 cursor_context,
+                window_key,
             })
         })
     }

@@ -248,7 +248,7 @@ pub(super) struct CGSize {
 }
 
 mod collect;
-pub(crate) use collect::{collect_outer_blocking, OuterBudget, OuterOutcome};
+pub(crate) use collect::{collect_outer_blocking, window_key_blocking, OuterBudget, OuterOutcome};
 
 /// Result of acquiring the focused element. The caller must `CFRelease` the ref in `Ready`.
 enum GatedElement {

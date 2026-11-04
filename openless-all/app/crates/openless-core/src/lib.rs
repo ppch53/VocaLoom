@@ -26,6 +26,7 @@ mod cloud_sync_validation;
 pub mod coding_agent;
 pub mod coding_agent_guard;
 pub mod config;
+pub mod context_fit;
 pub mod correction;
 pub mod credentials;
 pub mod credentials_legacy;
