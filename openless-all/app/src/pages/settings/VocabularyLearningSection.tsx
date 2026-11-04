@@ -6,7 +6,14 @@ import { useHotkeySettings } from '../../state/HotkeySettingsContext';
 import { Card } from '../_atoms';
 import { btnGhostStyle, ExperimentalSectionTitle, SettingRow, Toggle } from './shared';
 
-const defaults = { observationSeconds: 60, suggestionSeconds: 10, maxPhraseChars: 12 };
+const defaults = {
+  observationSeconds: 15,
+  suggestionSeconds: 5,
+  maxPhraseChars: 12,
+  largeDeleteRatio: 0.2,
+  removedRatio: 0.5,
+  changedRatio: 2.0,
+};
 const parameters = [
   { key: 'observationSeconds', min: 10, max: 60, unit: 'seconds' },
   { key: 'suggestionSeconds', min: 5, max: 60, unit: 'seconds' },

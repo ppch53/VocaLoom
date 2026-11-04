@@ -886,7 +886,22 @@ pub trait EditObservationSink: Send + Sync {
         std::time::Duration::from_secs(60)
     }
 
+    /// Window, debounce and rewrite thresholds for the Typeless-style tracker.
+    /// Hosts that run the incremental watcher ignore it.
+    fn tracker_config(&self) -> crate::host_document::TrackerConfig {
+        crate::host_document::TrackerConfig::default()
+    }
+
+    /// Incremental path: one edit inside the inserted span (Windows, Android).
     fn publish(&self, edit: crate::host_document::EditPair) -> bool;
+
+    /// Tracker path (macOS): the whole field at a semantic boundary. The host has
+    /// already applied the two local gates, so this only has to decide which
+    /// vocabulary candidate the pair yields.
+    fn settled(&self, settlement: &crate::host_document::Settlement) -> bool {
+        let _ = settlement;
+        false
+    }
 }
 
 /// Narrow native watcher seam. Hosts observe document changes and own the

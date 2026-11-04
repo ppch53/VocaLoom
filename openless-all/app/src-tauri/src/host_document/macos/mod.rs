@@ -29,9 +29,13 @@ use core_foundation::runloop::{
     kCFRunLoopDefaultMode, CFRunLoop, CFRunLoopRunResult, CFRunLoopSource, CFRunLoopSourceRef,
 };
 
+use openless_core::host_document::{
+    EditTracker, Outcome, Settlement, TrackerConfig, TrackerEvent,
+};
+
 use super::{
-    evaluate_gate, minimal_edit, plan_window, utf16_offset_to_char_offset, window_around_cursor,
-    EditPair, GateInputs, ReadOutcome, AX_MESSAGING_TIMEOUT_SECS,
+    evaluate_gate, plan_window, utf16_offset_to_char_offset, window_around_cursor, GateInputs,
+    ReadOutcome, AX_MESSAGING_TIMEOUT_SECS,
 };
 
 /// Above this UTF-16 length, skip a full `AXValue` read and use
@@ -58,40 +62,8 @@ fn classify_document_length(total: Option<usize>, limit: usize) -> DocumentLengt
     }
 }
 
-/// How long a caret notification must trail the last text change to count as
-/// "the user actually moved the caret away".
-///
-/// The two notifications arrive as a **pair**: one keystroke yields
-/// `AXValueChanged` then `AXSelectedTextChanged` a few milliseconds apart.
-/// Without this threshold the second one is misread as "caret moved away",
-/// so every keystroke triggers a verdict that rejects all intermediate
-/// states — on real hardware this meant nothing was ever learned.
-///
-/// 300ms: far above the paired-notification gap (milliseconds), far below
-/// the gap to "stopped typing and clicked elsewhere".
-const CARET_MOVE_QUIET: Duration = Duration::from_millis(300);
 
-/// **Fallback** criterion for "this edit is finished": how long without
-/// activity before forcing a verdict. The primary criterion is semantic —
-/// the caret leaving this spot (see `value_changed_shim`).
-///
-/// 5s, not ~1s: intermediate states of a multi-keystroke correction are all
-/// legal-looking cross-script edits; judging them early would feed several
-/// garbage entries per corrected word into the lexicon. A long window also
-/// avoids cutting off a user who pauses mid-edit. Known cost: an edit
-/// followed by more typing only settles once the user stops, and
-/// [`minimal_edit`](super::minimal_edit) can express a single contiguous
-/// diff, so the correction and the following text merge into one diff that
-/// may be rejected or polluted.
-const EDIT_SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How long to wait for our own inserted text to land before anchoring the
-/// baseline to the current document state.
-///
-/// When the target app transforms inserted text (smart quotes, autocomplete,
-/// glyph conversion), the exact text never appears; waiting forever would
-/// silently disable the feature — a slightly off baseline is preferable.
-const BASELINE_ANCHOR_TIMEOUT: Duration = Duration::from_millis(1500);
 
 #[repr(C)]
 struct OpaqueAxRef(c_void);
@@ -248,6 +220,7 @@ pub(super) struct CGSize {
 }
 
 mod collect;
+mod keys;
 pub(crate) use collect::{collect_outer_blocking, window_key_blocking, OuterBudget, OuterOutcome};
 
 /// Result of acquiring the focused element. The caller must `CFRelease` the ref in `Ready`.
@@ -1354,79 +1327,96 @@ impl Drop for SendableElement {
     }
 }
 
-/// All state held by the watch thread. The callback receives it via `refcon`.
+/// All state held by the watch thread. The AX callback and the key tap both
+/// receive it via `refcon`.
+///
+/// **Single-threaded by construction.** The AX observer and the key tap are
+/// installed on this thread's runloop, so both callbacks dispatch here, one after
+/// the other. `Cell`/`RefCell` are therefore enough — no lock can be held across a
+/// cross-process AX call, and the tracker can never be re-entered.
 struct WatchContext {
     element: SendableElement,
     /// Stop flag, the same one [`run_edit_watch_loop`] holds.
     ///
-    /// The callback must check it too, not just the loop. When the disarm
-    /// signal arrives, the thread may be parked in `CFRunLoop::run_in_mode`
-    /// (up to 1s); AX notifications queued in that window still dispatch to
-    /// the callback, which the loop's trailing `if !stop.load(..)` cannot
-    /// cover. This is the earliest, cheapest defense: a mismatch skips the
-    /// cross-process AX full-text read and diff entirely.
+    /// The callbacks must check it too, not just the loop: when the disarm signal
+    /// arrives the thread may be parked in `CFRunLoop::run_in_mode` (up to 1s), and
+    /// AX notifications queued in that window still dispatch. This is the earliest,
+    /// cheapest defense: a mismatch skips the cross-process AX full-text read.
     stop: Arc<AtomicBool>,
-    /// Comparison baseline: the control's full text **after our insertion
-    /// lands**.
-    ///
-    /// It cannot be fixed at arm time: `inserter.insert()` returning only
-    /// means the events were sent; the target app applies them tens to
-    /// hundreds of ms later, so a baseline read then is pre-insertion. The
-    /// first diff would then be our own inserted text, discarded as a "pure
-    /// insertion", and the user's real edit would never be seen. Hence the
-    /// baseline anchors only after the typed text lands.
-    baseline: std::cell::RefCell<String>,
-    /// Whether the baseline has anchored to the post-insertion state.
-    anchored: std::cell::Cell<bool>,
-    /// Arm time, backing the anchor with a deadline.
-    armed_at: Instant,
-    /// The text actually typed this time. Only edits landing inside this span
-    /// count as "the user changed what we inserted".
-    typed_text: String,
-    on_edit: Box<dyn Fn(EditPair) -> bool + Send + Sync>,
-    /// Number of edits reported during this armed window.
-    reports: std::cell::Cell<u64>,
-    /// Text seen at the previous notification.
-    ///
-    /// Distinguishes the two notifications — the **primary** criterion for
-    /// "has this edit finished":
-    ///
-    /// - typing / deleting: text changed, caret moved along;
-    /// - clicking elsewhere, arrow keys, selecting: text unchanged, caret
-    ///   moved.
-    ///
-    /// "Caret moved but text unchanged" means the user left this spot — the
-    /// semantic moment the edit becomes final. This is a semantic signal, not
-    /// a timing guess, and it uses `AXSelectedTextChanged`, which is received
-    /// anyway.
-    last_text: std::cell::RefCell<String>,
-    /// Time of the last **text** change. Separates caret events caused by
-    /// typing from a real caret move — see [`CARET_MOVE_QUIET`].
-    last_value_change: std::cell::Cell<Option<Instant>>,
-    /// Start time of a pending unjudged edit; `None` means nothing pending.
-    ///
-    /// The callback only records; the watch thread judges. Intermediate states
-    /// can still change, so nothing is analyzed until the boundary. Callback
-    /// and loop share the runloop thread (notifications are dispatched by it),
-    /// so `Cell` suffices, no lock needed.
-    pending_since: std::cell::Cell<Option<Instant>>,
-    /// Number of notifications received during this armed window, logged at
-    /// disarm. This one number separates "the observer never worked" (0) from
-    /// "notifications arrived but were filtered later" (>0) — without it both
-    /// look identical in the logs.
+    /// The Step 8 state machine (blueprint `Class Zm`): decides when an edit has
+    /// settled, whether it is worth learning from, and against which baseline.
+    tracker: std::cell::RefCell<EditTracker>,
+    /// The watch is over (settled or discarded); the loop exits at its next check.
+    finished: std::cell::Cell<bool>,
+    /// Where a settled pair goes. Runs on this thread, synchronously, after the
+    /// insertion — must not block.
+    on_settle: Box<dyn Fn(Settlement) -> bool + Send + Sync>,
+    /// Time of the last successful field read. The 1s poll skips its own read while
+    /// this is fresh, so an app that notifies per keystroke is not read twice.
+    last_read: std::cell::Cell<Option<Instant>>,
+    /// Key tap port, so a tap the system disabled can be re-enabled (see [`keys`]).
+    key_tap: std::cell::Cell<usize>,
+    /// Notifications received during this window, logged at disarm. This one number
+    /// separates "the observer never worked" (0) from "notifications arrived but the
+    /// tracker discarded them" (>0) — without it both look identical in the logs.
     notifications: std::cell::Cell<u64>,
+    /// Edit keys received during this window, same purpose for the key channel.
+    keys: std::cell::Cell<u64>,
 }
 
-/// `AXValueChanged` callback shim: recovers `WatchContext` from `refcon` and diffs the text.
+/// Feed one event to the tracker and act on the outcome.
+///
+/// The tracker borrow is released before anything else runs: a settlement calls
+/// back into the Core, and holding a `RefCell` borrow across that would make any
+/// future re-entry a panic in this thread's most sensitive path.
+fn feed_edit_event(ctx: &WatchContext, event: TrackerEvent) {
+    if ctx.finished.get() {
+        return;
+    }
+    let outcome = { ctx.tracker.borrow_mut().on_event(event) };
+    match outcome {
+        Outcome::Tracking => {}
+        Outcome::Settled(settlement) => {
+            log::info!(
+                "[learn-tracker] settle trigger={} added={} removed={} changed={} original_chars={} edited_chars={} elapsed_ms={}",
+                settlement.trigger.as_str(),
+                settlement.modification.added,
+                settlement.modification.removed,
+                settlement.modification.changed,
+                settlement.original_full.chars().count(),
+                settlement.edited_full.chars().count(),
+                settlement.elapsed_ms,
+            );
+            let accepted = (ctx.on_settle)((*settlement).clone());
+            if !accepted {
+                log::debug!(
+                    "[learn-tracker] settlement trigger={} produced no vocabulary candidate",
+                    settlement.trigger.as_str()
+                );
+            }
+            ctx.finished.set(true);
+        }
+        Outcome::Discarded(reason) => {
+            // `reason` is the whole point of the local pre-filter: "continuation"
+            // and "large_modification" are the user writing, not correcting.
+            log::info!("[learn-tracker] discard reason={}", reason.as_str());
+            ctx.finished.set(true);
+        }
+    }
+}
+
+/// `AXValueChanged` / `AXSelectedTextChanged` callback: read the field, hand it to
+/// the tracker. Notification details are not interpreted here any more — the
+/// tracker decides what a change means and when it has settled.
 ///
 /// # Safety
-/// `refcon` must be the `*const WatchContext` passed when `run_edit_watch_loop`
-/// registered the observer, valid for the observer's lifetime (owned by the
-/// watch thread's stack; unregistration happens before it returns).
+/// `refcon` must be the `*const WatchContext` passed when [`run_edit_watch_loop`]
+/// registered the observer, valid for the observer's lifetime (owned by the watch
+/// thread's stack; unregistration happens before it returns).
 unsafe extern "C" fn value_changed_shim(
     _observer: AxObserverRef,
     _element: AxUiElementRef,
-    notification: CFStringRef,
+    _notification: CFStringRef,
     refcon: *mut c_void,
 ) {
     if refcon.is_null() {
@@ -1434,222 +1424,235 @@ unsafe extern "C" fn value_changed_shim(
     }
     let ctx = &*(refcon as *const WatchContext);
     ctx.notifications.set(ctx.notifications.get() + 1);
-    // Do nothing once disarmed. **This check must precede the AXValue read.**
-    //
-    // While the thread is parked in `run_in_mode` (up to 1s), AX notifications
-    // queued in that window still dispatch here; the loop's trailing
-    // `if !stop.load(..)` does not cover the callback path. Without this, a
-    // voided watch would re-read the host app's full text cross-process.
-    if ctx.stop.load(Ordering::Relaxed) {
+    // Do nothing once disarmed or settled. **This check must precede the AXValue
+    // read**: a notification queued while the thread was parked still dispatches
+    // here, and the loop's own stop check cannot cover the callback path.
+    if ctx.stop.load(Ordering::Relaxed) || ctx.finished.get() {
         return;
     }
-    // Every early return must log. Otherwise "callback never ran" and
-    // "callback ran but was filtered" look identical in the logs.
-    let Some(current) = copy_string_attr(ctx.element.as_ref(), b"AXValue\0") else {
-        log::debug!("[cursor-context] notified but AXValue is unreadable");
-        return;
-    };
-    // Phase 1: wait for our own inserted text to land, then anchor the baseline.
-    if !ctx.anchored.get() {
-        // Normal path: the typed text appears in the document — insertion
-        // landed. Fallback: the target app may transform the text (smart
-        // quotes, autocomplete) so `contains` never matches; at the deadline
-        // take the current state as-is.
-        let inserted = current.contains(&ctx.typed_text);
-        if inserted || ctx.armed_at.elapsed() >= BASELINE_ANCHOR_TIMEOUT {
-            log::debug!(
-                "[cursor-context] baseline anchored at {} chars ({})",
-                current.chars().count(),
-                if inserted {
-                    "insertion landed"
-                } else {
-                    "timeout"
-                }
-            );
-            // Both must advance together: `baseline` is the diff start,
-            // `last_text` is "last seen". Updating only the former would make
-            // the first post-anchor notification report the insertion itself
-            // as a user edit.
-            *ctx.last_text.borrow_mut() = current.clone();
-            *ctx.baseline.borrow_mut() = current;
-            ctx.anchored.set(true);
+    let at = Instant::now();
+    match read_field_once(ctx) {
+        Some(text) => feed_edit_event(ctx, TrackerEvent::Snapshot { text, at }),
+        // Every early return logs: otherwise "callback never ran" and "callback ran
+        // but was filtered" look identical in the logs.
+        None => {
+            log::debug!("[cursor-context] notified but AXValue is unreadable");
+            feed_edit_event(ctx, TrackerEvent::SnapshotUnavailable { at });
         }
-        return;
     }
-
-    // Phase 2: separate "typing" from "caret moved away" — record only, analyze at the boundary.
-    if *ctx.last_text.borrow() != current {
-        // Still editing. Record, do not judge: intermediate states can still change.
-        *ctx.last_text.borrow_mut() = current;
-        ctx.last_value_change.set(Some(Instant::now()));
-        ctx.pending_since.set(Some(Instant::now()));
-        return;
-    }
-
-    // Text unchanged: either the user moved the caret away (boundary) or this
-    // is the paired notification from the last keystroke — the latter must be
-    // blocked or every keystroke triggers a verdict.
-    if !is_caret_notification(notification) || ctx.pending_since.get().is_none() {
-        return;
-    }
-    let quiet = ctx
-        .last_value_change
-        .get()
-        .is_none_or(|t| t.elapsed() >= CARET_MOVE_QUIET);
-    if !quiet {
-        return;
-    }
-    log::debug!("[cursor-context] caret moved away; settling the pending edit");
-    settle_pending_edit(ctx, true);
 }
 
-/// Whether this notification is `AXSelectedTextChanged` (caret/selection change).
-unsafe fn is_caret_notification(notification: CFStringRef) -> bool {
-    cfstring_to_rust(notification).as_deref() == Some("AXSelectedTextChanged")
+/// One field read, recording when it happened so the poll can tell how quiet the
+/// notification channel is.
+unsafe fn read_field_once(ctx: &WatchContext) -> Option<String> {
+    let text = copy_string_attr(ctx.element.as_ref(), b"AXValue\0");
+    if text.is_some() {
+        ctx.last_read.set(Some(Instant::now()));
+    }
+    text
 }
 
-/// An edit has settled; diff once and report.
+/// Blueprint channel A, identity half: is the focused input box still the one this
+/// tracker was armed on?
 ///
-/// `force` marks a definite semantic boundary (caret moved away, front app
-/// changed, watch ending); otherwise only after [`EDIT_SETTLE_TIMEOUT`] since
-/// the last change — the fallback for apps that emit no caret events.
-unsafe fn settle_pending_edit(ctx: &WatchContext, force: bool) {
-    let Some(since) = ctx.pending_since.get() else {
-        return;
-    };
-    if !force && since.elapsed() < EDIT_SETTLE_TIMEOUT {
-        return;
+/// The cheap test comes first — the front app, no AX call — then the fingerprint.
+/// The fingerprint needs the element identity (`CFEqual`), its role and subrole and
+/// the window title, because switching browser tabs or two windows of one app keeps
+/// the same app in front and changes nothing else. See [`input_box_identifier`].
+unsafe fn input_box_changed(
+    ctx: &WatchContext,
+    bundle_id: &Option<String>,
+    armed: &str,
+) -> bool {
+    let (_, current_bundle) = crate::selection::current_front_app_parts();
+    if &current_bundle != bundle_id {
+        return true;
     }
-    ctx.pending_since.set(None);
-
-    let Some(current) = copy_string_attr(ctx.element.as_ref(), b"AXValue\0") else {
-        return;
+    let gate = GateInputs {
+        secure_input: crate::unicode_keystroke::is_secure_input_enabled(),
+        bundle_id: current_bundle.clone(),
+        role: None,
+        subrole: None,
     };
-    let baseline = ctx.baseline.borrow().clone();
-    let Some(edit) = minimal_edit(&baseline, &current) else {
-        log::debug!(
-            "[cursor-context] settled but no minimal edit (baseline={} chars, current={} chars)",
-            baseline.chars().count(),
-            current.chars().count()
-        );
-        return;
-    };
-    // Core decides whether this edit belongs to the just-inserted text and can
-    // become a lexicon suggestion. On rejection the old baseline is kept on
-    // purpose: delete-then-type must still merge into one replacement, not
-    // split into two unlearnable half-edits. AX owns native watch timing, not
-    // lexicon business rules.
-    if !(ctx.on_edit)(edit) {
-        return;
+    match focused_element_passing_the_gate(gate) {
+        // A blocked field (password input, secure input, password manager) ends the
+        // observation rather than being polled: the tracker settles with what it
+        // already had, and nothing more is read from this window.
+        GatedElement::Blocked(reason) => {
+            log::info!("[learn-tracker] focus moved behind the gate ({reason:?}); ending the window");
+            true
+        }
+        // Transient: the app may be rebuilding the element right now. The next
+        // rotation decides — treating it as a switch would end every window in
+        // Electron editors, which rebuild their input on each keystroke.
+        GatedElement::Unavailable(_) => false,
+        GatedElement::Ready(focused) => {
+            let same = CFEqual(focused as CFTypeRef, ctx.element.as_ref() as CFTypeRef) != 0;
+            let mut pid: i32 = 0;
+            if AXUIElementGetPid(focused, &mut pid) != AX_ERROR_SUCCESS {
+                pid = 0;
+            }
+            let identifier = input_box_identifier(focused, &current_bundle, pid, same);
+            CFRelease(focused as CFTypeRef);
+            if identifier != armed {
+                // Fingerprints only: the window title is part of the hash, never
+                // in the log.
+                log::info!("[learn-tracker] input box changed {armed} -> {identifier}");
+                return true;
+            }
+            false
+        }
     }
-    *ctx.baseline.borrow_mut() = current;
-    ctx.reports.set(ctx.reports.get() + 1);
 }
+
+/// Fingerprint of the input box: what makes "the same place to type" the same place.
+///
+/// A hash rather than the raw parts: window titles are file paths, customer names
+/// and page titles, and this value reaches the logs. FNV-1a, shared with the
+/// window key of the context capture, so the two agree on what a window is.
+unsafe fn input_box_identifier(
+    element: AxUiElementRef,
+    bundle: &Option<String>,
+    pid: i32,
+    same_element: bool,
+) -> String {
+    let role = copy_string_attr(element, b"AXRole\0").unwrap_or_default();
+    let subrole = copy_string_attr(element, b"AXSubrole\0").unwrap_or_default();
+    let title = copy_element_attr(element, b"AXWindow\0")
+        .map(|window| {
+            let title = copy_string_attr(window, b"AXTitle\0").unwrap_or_default();
+            CFRelease(window as CFTypeRef);
+            title
+        })
+        .unwrap_or_default();
+    collect::stable_key(&[
+        bundle.as_deref().unwrap_or_default(),
+        &role,
+        &subrole,
+        &title,
+        &pid.to_string(),
+        if same_element { "same" } else { "other" },
+    ])
+}
+
+/// How long the notification channel must be quiet before the poll reads the field
+/// on its own. Below this the AX callbacks are already delivering the same bytes.
+const POLL_QUIET: Duration = Duration::from_millis(800);
+/// Rotation of the poll loop (blueprint: once per second).
+const ROTATION: Duration = Duration::from_secs(1);
+/// Floor for the loop's wait, so a due time in the past cannot spin the thread.
+const MIN_WAIT: Duration = Duration::from_millis(20);
 
 /// Largest document the observer will watch (UTF-16 code units).
 ///
-/// Every notification triggers a full `AXValue` read plus an O(n) diff, up to
-/// once per keystroke for the 60s window; past a certain size that becomes
-/// "copy the whole document cross-process per keystroke" — lag, even AX
-/// timeouts. Same order as [`FULL_TEXT_MAX_UTF16`]: a document too large to
-/// read once is not worth watching per key. Beyond it, do not arm at all —
-/// missing a word is acceptable, making typing laggy is not.
+/// Every notification triggers a full `AXValue` read plus a diff; past a certain
+/// size that becomes "copy the whole document cross-process per keystroke" — lag,
+/// even AX timeouts. Same order as [`FULL_TEXT_MAX_UTF16`]: a document too large to
+/// read once is not worth watching per key. Beyond it, do not arm at all — missing
+/// a word is acceptable, making typing laggy is not.
 const EDIT_WATCH_MAX_UTF16: usize = 20_000;
 
-/// Arms the manual edit watch. Returns the stop flag on success, `None` on
-/// failure (warn only; never disturbs the main path).
+/// Arms the tracker watch. Returns the stop flag on success, `None` on failure
+/// (warn only; never disturbs the main path).
 ///
-/// `typed_text` is what the user actually saw land on screen — under
-/// streaming it is the content really typed, not the full LLM output; the two
-/// can differ.
+/// `typed_text` is what the user actually saw land on screen — under streaming it
+/// is the content really typed, not the full LLM output; the two can differ.
 ///
-/// **The focused element and baseline are read on the new thread, not the
-/// caller's.** The caller `arm_edit_watch` sits on the async `end_session`
-/// path, i.e. a tokio worker, and each of these AX calls can burn
-/// [`AX_MESSAGING_TIMEOUT_SECS`] against an AX-unresponsive app — the very
-/// case the timeout exists for. The cost is a thread spawn (tens of µs);
-/// better than `spawn_blocking`, which queues on the tokio blocking pool and
-/// can be later under load.
-pub(super) fn spawn_edit_watcher(
+/// **The focused element and the baseline are read on the new thread, not the
+/// caller's.** The caller `arm_edit_watch` sits on the async `end_session` path,
+/// i.e. a tokio worker, and each of these AX calls can burn
+/// [`AX_MESSAGING_TIMEOUT_SECS`] against an AX-unresponsive app — the very case the
+/// timeout exists for. The cost is a thread spawn (tens of µs); better than
+/// `spawn_blocking`, which queues on the tokio blocking pool and can be later.
+pub(super) fn spawn_edit_settlement_watcher(
     typed_text: String,
-    lifetime: std::time::Duration,
-    on_edit: Box<dyn Fn(EditPair) -> bool + Send + Sync>,
+    config: TrackerConfig,
+    on_settle: Box<dyn Fn(Settlement) -> bool + Send + Sync>,
 ) -> Option<Arc<AtomicBool>> {
+    let config = config.normalized();
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
     let spawn_result = std::thread::Builder::new()
-        .name("openless-cursor-edit-watch".into())
+        .name("openless-learn-tracker".into())
         .spawn(move || {
-            let Some((element, baseline, pid)) = grab_focused_element() else {
+            let Some(focused) = grab_focused_element() else {
                 return;
             };
-            // Backstop. The primary check lives in `grab_focused_element` via
-            // `AXNumberOfCharacters`, which rejects before the full copy; this
-            // guards against the target app reporting a length inconsistent
-            // with AXValue, so the watcher never runs on wrong metadata.
+            let (element, baseline, pid, input_box_id) = focused;
             let baseline_utf16 = baseline.encode_utf16().count();
             if baseline_utf16 > EDIT_WATCH_MAX_UTF16 {
                 log::info!(
-                    "[cursor-context] edit watch skipped: AXValue is {baseline_utf16} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})"
+                    "[learn-tracker] skipped: AXValue is {baseline_utf16} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})"
                 );
                 return;
             }
             let (_, bundle_id) = crate::selection::current_front_app_parts();
-            let baseline_for_last_text = baseline.clone();
-            run_edit_watch_loop(
-                WatchContext {
-                    element,
-                    stop: Arc::clone(&thread_stop),
-                    // If the inserted text is already in the document at arm
-                    // time, insertion landed and the baseline is usable as-is.
-                    anchored: std::cell::Cell::new(baseline.contains(&typed_text)),
-                    baseline: std::cell::RefCell::new(baseline),
-                    armed_at: Instant::now(),
-                    last_text: std::cell::RefCell::new(baseline_for_last_text),
-                    last_value_change: std::cell::Cell::new(None),
-                    pending_since: std::cell::Cell::new(None),
+            // The sliding window may restart on every keystroke, so this is the
+            // absolute ceiling: it bounds the thread, not the observation.
+            let hard_limit = config.anchor_timeout + config.window * 4;
+            let ctx = WatchContext {
+                element,
+                stop: Arc::clone(&thread_stop),
+                tracker: std::cell::RefCell::new(EditTracker::new(
                     typed_text,
-                    on_edit,
-                    reports: std::cell::Cell::new(0),
-                    notifications: std::cell::Cell::new(0),
+                    input_box_id.clone(),
+                    config,
+                    Instant::now(),
+                )),
+                finished: std::cell::Cell::new(false),
+                on_settle,
+                // The arm-time read below counts as this thread's first read.
+                last_read: std::cell::Cell::new(Some(Instant::now())),
+                key_tap: std::cell::Cell::new(0),
+                notifications: std::cell::Cell::new(0),
+                keys: std::cell::Cell::new(0),
+            };
+            // The arm-time read doubles as the anchor probe: on the streaming path
+            // the inserted text may already be visible, and when it is not, the
+            // tracker keeps its deadline and asks for a fresh read.
+            feed_edit_event(
+                &ctx,
+                TrackerEvent::Snapshot {
+                    text: baseline,
+                    at: Instant::now(),
                 },
-                pid,
-                bundle_id,
-                thread_stop,
-                lifetime,
             );
+            if ctx.finished.get() {
+                // Only reachable through `FieldTooLarge`, i.e. the field grew past
+                // the limit between the two reads. Nothing to watch then.
+                return;
+            }
+            run_edit_watch_loop(ctx, pid, bundle_id, thread_stop, input_box_id, hard_limit);
         });
 
     if let Err(err) = spawn_result {
-        log::warn!("[cursor-context] spawn edit watch thread failed: {err}");
+        log::warn!("[learn-tracker] spawn watch thread failed: {err}");
         return None;
     }
     Some(stop)
 }
 
-/// Grabs the focused element + reads the baseline full text once + gets the
-/// pid. **Only called on the watch thread.**
+/// Grabs the focused element, reads the baseline full text once, and fingerprints
+/// the input box. **Only called on the watch thread.**
 ///
 /// ## The security gate must run here too
 ///
-/// The observer reads exactly what [`read_around_cursor_blocking`] reads —
-/// the focused element's full `AXValue` — just more often (once per
-/// notification for the whole window), and the diff may reach logs or become
-/// a suggestion card.
+/// The observer reads exactly what [`read_around_cursor_blocking`] reads — the
+/// focused element's full `AXValue` — just more often (once per notification for the
+/// whole window), and the diff may reach logs or become a suggestion card.
 ///
-/// The two paths reach AX **separately**: the read path via
-/// `probe_around_cursor`, the watch path via `arm_edit_watch`. When only the
-/// former was gated, the latter was a bypass — dictating in a terminal had
-/// the context read correctly blocked, yet the watcher still armed and read
-/// the terminal's full text. The feature's entire premise is "never read
-/// password fields / Secure Input / password managers / terminals"; both
-/// paths must answer identically. Hence the same
+/// The two paths reach AX **separately**: the read path via `probe_around_cursor`,
+/// the watch path via `arm_edit_watch`. When only the former was gated, the latter
+/// was a bypass — dictating in a terminal had the context read correctly blocked,
+/// yet the watcher still armed and read the terminal's full text. The feature's
+/// entire premise is "never read password fields / Secure Input / password managers
+/// / terminals"; both paths must answer identically. Hence the same
 /// [`focused_element_passing_the_gate`], no separate route.
-fn grab_focused_element() -> Option<(SendableElement, String, i32)> {
+fn grab_focused_element() -> Option<(SendableElement, String, i32, String)> {
     let (_, bundle_id) = crate::selection::current_front_app_parts();
     let gate = GateInputs {
         secure_input: crate::unicode_keystroke::is_secure_input_enabled(),
-        bundle_id,
+        bundle_id: bundle_id.clone(),
         role: None,
         subrole: None,
     };
@@ -1658,34 +1661,34 @@ fn grab_focused_element() -> Option<(SendableElement, String, i32)> {
         let focused = match focused_element_passing_the_gate(gate) {
             GatedElement::Ready(el) => el,
             GatedElement::Blocked(reason) => {
-                log::info!("[cursor-context] edit watch blocked: {reason:?}");
+                log::info!("[learn-tracker] blocked: {reason:?}");
                 return None;
             }
             GatedElement::Unavailable(why) => {
-                log::info!("[cursor-context] edit watch skipped: {why}");
+                log::info!("[learn-tracker] skipped: {why}");
                 return None;
             }
         };
 
         // Ask the length before deciding on a full copy — same approach as
-        // `read_document`. `AXValue` copies the whole document cross-process;
-        // on a 100k-character file marshalling alone can hit the timeout, and
-        // over-limit documents are not watched anyway (see
-        // `EDIT_WATCH_MAX_UTF16`), so the copy would be pure waste.
+        // `read_document`. `AXValue` copies the whole document cross-process; on a
+        // 100k-character file marshalling alone can hit the timeout, and over-limit
+        // documents are not watched anyway (see `EDIT_WATCH_MAX_UTF16`), so the copy
+        // would be pure waste.
         match classify_document_length(
             copy_index_attr(focused, b"AXNumberOfCharacters\0"),
             EDIT_WATCH_MAX_UTF16,
         ) {
             DocumentLength::Unknown => {
                 log::info!(
-                    "[cursor-context] edit watch skipped: AXNumberOfCharacters unavailable; refusing an unbounded AXValue read"
+                    "[learn-tracker] skipped: AXNumberOfCharacters unavailable; refusing an unbounded AXValue read"
                 );
                 CFRelease(focused as CFTypeRef);
                 return None;
             }
             DocumentLength::OverLimit(total) => {
                 log::info!(
-                    "[cursor-context] edit watch skipped: document is {total} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})"
+                    "[learn-tracker] skipped: document is {total} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})"
                 );
                 CFRelease(focused as CFTypeRef);
                 return None;
@@ -1696,18 +1699,19 @@ fn grab_focused_element() -> Option<(SendableElement, String, i32)> {
         let baseline = copy_string_attr(focused, b"AXValue\0");
         let mut pid: i32 = 0;
         let pid_err = AXUIElementGetPid(focused, &mut pid);
+        let identifier = input_box_identifier(focused, &bundle_id, pid, true);
         let element = SendableElement::retained(focused);
         CFRelease(focused as CFTypeRef);
 
         let Some(baseline) = baseline else {
-            log::info!("[cursor-context] edit watch skipped: focused element has no AXValue");
+            log::info!("[learn-tracker] skipped: focused element has no AXValue");
             return None;
         };
         if pid_err != AX_ERROR_SUCCESS || pid <= 0 {
-            log::info!("[cursor-context] edit watch skipped: AXUIElementGetPid failed");
+            log::info!("[learn-tracker] skipped: AXUIElementGetPid failed");
             return None;
         }
-        Some((element, baseline, pid))
+        Some((element, baseline, pid, identifier))
     }
 }
 
@@ -1716,31 +1720,30 @@ fn run_edit_watch_loop(
     pid: i32,
     bundle_id: Option<String>,
     stop: Arc<AtomicBool>,
-    lifetime: std::time::Duration,
+    input_box_id: String,
+    lifetime: Duration,
 ) {
     unsafe {
         let mut observer: AxObserverRef = std::ptr::null_mut();
         let err = AXObserverCreate(pid, value_changed_shim, &mut observer);
         if err != AX_ERROR_SUCCESS || observer.is_null() {
-            log::warn!("[cursor-context] AXObserverCreate failed: AXError={err}");
+            log::warn!("[learn-tracker] AXObserverCreate failed: AXError={err}");
             return;
         }
         // Register two notifications, not one.
         //
-        // `AXValueChanged` is the standard "text content changed" signal, but
-        // not every text control emits it. `AXSelectedTextChanged`
-        // (caret/selection moved) is a second evidence path for the same
-        // event — editing a word necessarily moves the caret. Either one
-        // triggers a text diff costing one AX read; missing one means the
-        // whole feature silently dies in that app.
+        // `AXValueChanged` is the standard "text content changed" signal, but not
+        // every text control emits it. `AXSelectedTextChanged` (caret/selection
+        // moved) is a second evidence path for the same event — editing a word
+        // necessarily moves the caret. Either one triggers a text read; missing one
+        // means the whole feature silently dies in that app.
         let mut registered: Vec<(CFStringRef, &str)> = Vec::new();
         for name in [&b"AXValueChanged\0"[..], &b"AXSelectedTextChanged\0"[..]] {
             let Some(notification) = cfstring_from_static(name) else {
                 continue;
             };
-            // SAFETY: &ctx lives until this function returns, and
-            // unregistration happens before the return, so C never sees a
-            // dangling pointer.
+            // SAFETY: &ctx lives until this function returns, and unregistration
+            // happens before the return, so C never sees a dangling pointer.
             let add_err = AXObserverAddNotification(
                 observer,
                 ctx.element.as_ref(),
@@ -1752,15 +1755,13 @@ fn run_edit_watch_loop(
                 registered.push((notification, label));
             } else {
                 log::info!(
-                    "[cursor-context] {label} not registered: AXError={add_err} (app does not emit it)"
+                    "[learn-tracker] {label} not registered: AXError={add_err} (app does not emit it)"
                 );
                 CFRelease(notification);
             }
         }
         if registered.is_empty() {
-            log::info!(
-                "[cursor-context] no usable AX notification on this element; edit watch off"
-            );
+            log::info!("[learn-tracker] no usable AX notification on this element; edit watch off");
             CFRelease(observer as CFTypeRef);
             return;
         }
@@ -1774,8 +1775,12 @@ fn run_edit_watch_loop(
         // SAFETY: kCFRunLoopDefaultMode is a CoreFoundation 'static constant string.
         let mode = kCFRunLoopDefaultMode;
         runloop.add_source(&source, mode);
+        // Key channel on the *same* runloop: no cross-thread wake-up, no runloop
+        // reference outliving this thread.
+        let key_tap = keys::KeyTap::install(&ctx);
         log::info!(
-            "[cursor-context] edit watch armed (pid={pid} bundle={bundle_id:?} notifications=[{}])",
+            "[learn-tracker] armed pid={pid} bundle={bundle_id:?} box={input_box_id} {} notifications=[{}]",
+            if key_tap.is_some() { "key-tap=on" } else { "key-tap=off" },
             registered
                 .iter()
                 .map(|(_, l)| *l)
@@ -1789,82 +1794,114 @@ fn run_edit_watch_loop(
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            // Stop when the configured observation window expires.
+            if ctx.finished.get() {
+                end_reason = "settled";
+                break;
+            }
             if started.elapsed() >= lifetime {
-                end_reason = "timeout";
+                // The window slid to its ceiling while the user kept editing: the
+                // observation is over either way, and nothing settles after it.
+                end_reason = "track ceiling";
                 break;
             }
-            // Stop as soon as the front app changes — watching someone else's
-            // window is both pointless and improper.
-            let (_, current_bundle) = crate::selection::current_front_app_parts();
-            if current_bundle != bundle_id {
-                end_reason = "front app changed";
+            // Channel A, first half: has the user moved to another input box?
+            let identity_changed = input_box_changed(&ctx, &bundle_id, &input_box_id);
+            if identity_changed {
+                let at = Instant::now();
+                feed_edit_event(&ctx, TrackerEvent::Identity { changed: true, at });
+                end_reason = "input box changed";
                 break;
             }
-            let result = CFRunLoop::run_in_mode(mode, Duration::from_secs(1), false);
-            // The disarm signal may arrive exactly within this 1s. Check
-            // before judging — otherwise an edit from the previous round gets
-            // reported (see the long comment at the loop's exit).
-            if stop.load(Ordering::Relaxed) {
+            // Channel A, second half: read the field on the poll, or when a
+            // keystroke asked for a debounced read.
+            if should_read_field(&ctx) {
+                let at = Instant::now();
+                match read_field_once(&ctx) {
+                    Some(text) => feed_edit_event(&ctx, TrackerEvent::Snapshot { text, at }),
+                    None => feed_edit_event(&ctx, TrackerEvent::SnapshotUnavailable { at }),
+                }
+            }
+            feed_edit_event(&ctx, TrackerEvent::Tick { at: Instant::now() });
+            if ctx.finished.get() {
+                end_reason = "settled";
                 break;
             }
-            // Ask once per rotation whether typing has been quiet long enough.
-            // Judging happens here, not in the callback.
-            settle_pending_edit(&ctx, false);
-            // Finished means the runloop has no input source — the observer's
-            // source is installed, so this normally cannot happen; if it does,
-            // the focused element is gone. Stop.
+            let result = CFRunLoop::run_in_mode(mode, wait_before_rotation(&ctx), false);
+            // Finished means the runloop has no input source — the observer's source
+            // is installed, so this normally cannot happen; if it does, the focused
+            // element is gone. Stop.
             if matches!(result, CFRunLoopRunResult::Finished) {
                 end_reason = "focused element gone";
                 break;
             }
         }
 
-        // Final settle before exit: if the user finished editing and
-        // immediately switched apps, the loop ended before the quiet timer
-        // fired; that edit should not be lost.
-        //
-        // **But not when actively disarmed.** `stop` is set only by a new
-        // dictation session (`begin_session_as`) or the user turning the
-        // switch off (`disarm_edit_watch`); in both cases the coordinator has
-        // already dismissed the suggestion card, and a late report would pop
-        // a card **mid new session**, shrinking the capsule window to the
-        // card's size and erasing the capsule of the dictation in progress
-        // (seen once on hardware as "the hotkey seems broken").
-        //
-        // Only natural ends (timeout / app switch / focus element gone)
-        // settle — no new session is running then, and the user's edit truly
-        // was never judged.
-        if !stop.load(Ordering::Relaxed) {
-            settle_pending_edit(&ctx, true);
-        }
+        // **No final settle.** Unlike the per-edit watcher this replaces, the
+        // boundary is already decided by the callbacks; the only exits that can
+        // reach here with a live tracker are the disarm (a new dictation session is
+        // starting — reporting then would pop a card mid-session and erase the
+        // capsule of the dictation in progress) and the track ceiling (the user is
+        // still typing: there is no boundary to report). A settlement the tracker
+        // did produce has already been delivered.
 
-        // Whatever the exit path, this unregistration must run.
+        // Whatever the exit path, this cleanup must run.
+        drop(key_tap);
         runloop.remove_source(&source, mode);
         for (notification, label) in registered {
             let remove_err =
                 AXObserverRemoveNotification(observer, ctx.element.as_ref(), notification);
             if remove_err != AX_ERROR_SUCCESS {
-                // -25202 = notification not registered, usually because the
-                // target app destroyed and recreated the element (Electron
-                // does this on every input) — which also explains why the
-                // notifications stopped arriving.
+                // -25202 = notification not registered, usually because the target
+                // app destroyed and recreated the element (Electron does this on
+                // every input) — which also explains why notifications stopped.
                 log::warn!(
-                    "[cursor-context] remove {label} failed: AXError={remove_err} (element gone?)"
+                    "[learn-tracker] remove {label} failed: AXError={remove_err} (element gone?)"
                 );
             }
             CFRelease(notification);
         }
         CFRelease(observer as CFTypeRef);
         log::info!(
-            "[cursor-context] edit watch disarmed after {}ms ({end_reason}, {} notifications, {} edits)",
+            "[learn-tracker] disarmed after {}ms ({end_reason}, {} notifications, {} keys, anchored={})",
             started.elapsed().as_millis(),
             ctx.notifications.get(),
-            ctx.reports.get()
+            ctx.keys.get(),
+            ctx.tracker.borrow().is_anchored(),
         );
         // ctx drops here — the observer is removed and C no longer calls back; safe.
         drop(ctx);
     }
+}
+
+/// Whether the loop should read the field on this rotation.
+///
+/// Three reasons, in order of urgency: a keystroke scheduled a debounced read, the
+/// baseline does not exist yet (the anchor probe), or the notification channel has
+/// been quiet long enough that the poll is the only thing keeping the tracker
+/// current — the case of an app that never emits `AXValueChanged`.
+fn should_read_field(ctx: &WatchContext) -> bool {
+    let now = Instant::now();
+    {
+        let tracker = ctx.tracker.borrow();
+        if tracker.next_snapshot_due().is_some_and(|due| due <= now) {
+            return true;
+        }
+        if !tracker.is_anchored() {
+            return true;
+        }
+    }
+    ctx.last_read
+        .get()
+        .is_none_or(|last| now.saturating_duration_since(last) >= POLL_QUIET)
+}
+
+fn wait_before_rotation(ctx: &WatchContext) -> Duration {
+    let now = Instant::now();
+    let mut wait = ROTATION;
+    if let Some(due) = ctx.tracker.borrow().next_snapshot_due() {
+        wait = wait.min(due.saturating_duration_since(now));
+    }
+    wait.max(MIN_WAIT)
 }
 
 #[cfg(test)]

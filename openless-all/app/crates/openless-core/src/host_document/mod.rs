@@ -5,6 +5,7 @@
 
 mod diff;
 mod observation;
+mod tracker;
 mod window;
 
 pub use diff::{
@@ -12,6 +13,11 @@ pub use diff::{
     learned_rules_with_max_chars, minimal_edit, EditPair, LearnedRule,
 };
 pub use observation::ObservedInsertion;
+pub use tracker::{
+    analysis_modification, analysis_modification_tuned, includes_refined_text, normalize_text,
+    DiscardReason, EditKey, EditTracker, ModificationStats, ModificationThresholds, Outcome,
+    Settlement, TrackerConfig, TrackerEvent, Trigger, DEFAULT_MAX_FIELD_UTF16,
+};
 pub use window::{
     plan_window, utf16_offset_to_char_offset, window_around_cursor, window_from_split, WindowSpan,
 };

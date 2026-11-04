@@ -3891,11 +3891,28 @@ impl EditObservationAdapter for TauriEditObservationAdapter {
         typed_text: String,
         sink: Arc<dyn EditObservationSink>,
     ) -> Result<(), BackendError> {
-        *self.watcher.lock() = crate::host_document::watch_for_edits(
-            typed_text,
-            sink.observation_duration(),
-            move |edit| sink.publish(edit),
-        );
+        // macOS runs the Step 8 tracker: the window, the settlement triggers and
+        // the two local gates all live in `openless_core::host_document::tracker`,
+        // and the boundary hands Core the whole field instead of one diff.
+        #[cfg(target_os = "macos")]
+        {
+            let settle_sink = Arc::clone(&sink);
+            *self.watcher.lock() = crate::host_document::watch_for_settlements(
+                typed_text,
+                sink.tracker_config(),
+                Box::new(move |settlement| settle_sink.settled(&settlement)),
+            );
+        }
+        // Windows / Android keep the incremental watcher: it reports each edit as
+        // it settles, and Core still turns it into a vocabulary candidate.
+        #[cfg(not(target_os = "macos"))]
+        {
+            *self.watcher.lock() = crate::host_document::watch_for_edits(
+                typed_text,
+                sink.observation_duration(),
+                move |edit| sink.publish(edit),
+            );
+        }
         Ok(())
     }
 

@@ -2694,6 +2694,41 @@ impl EditObservationSink for CoreEditObservationSink {
         std::time::Duration::from_secs(self.settings.observation_seconds as u64)
     }
 
+    fn tracker_config(&self) -> crate::host_document::TrackerConfig {
+        crate::host_document::TrackerConfig {
+            window: std::time::Duration::from_secs(self.settings.observation_seconds as u64),
+            thresholds: crate::host_document::ModificationThresholds {
+                large_delete_ratio: self.settings.large_delete_ratio,
+                removed_ratio: self.settings.removed_ratio,
+                changed_ratio: self.settings.changed_ratio,
+            },
+            ..Default::default()
+        }
+    }
+
+    /// The native tracker settled a boundary: turn "the field before" and "the
+    /// field after" into at most one vocabulary candidate each.
+    fn settled(&self, settlement: &crate::host_document::Settlement) -> bool {
+        log::info!(
+            "[learn-tracker] settled trigger={} added={} removed={} changed={} original_chars={} edited_chars={} elapsed_ms={}",
+            settlement.trigger.as_str(),
+            settlement.modification.added,
+            settlement.modification.removed,
+            settlement.modification.changed,
+            settlement.original_full.chars().count(),
+            settlement.edited_full.chars().count(),
+            settlement.elapsed_ms,
+        );
+        let Some(edit) = crate::host_document::minimal_edit(
+            &settlement.original_full,
+            &settlement.edited_full,
+        ) else {
+            log::debug!("[learn-tracker] settlement has no contiguous edit to learn from");
+            return false;
+        };
+        self.publish(edit)
+    }
+
     fn publish(&self, edit: crate::host_document::EditPair) -> bool {
         // Dropping the native watcher is asynchronous on macOS: a queued AX
         // callback may still arrive after the next session starts. The Core

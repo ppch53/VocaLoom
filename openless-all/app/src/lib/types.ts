@@ -581,6 +581,13 @@ export interface UserPreferences {
     observationSeconds: number;
     suggestionSeconds: number;
     maxPhraseChars: number;
+    /** "Large rewrite" gate of the edit tracker: the field shrinking below this
+     *  fraction of the original discards the observation. Default 0.2. */
+    largeDeleteRatio: number;
+    /** Removed characters above this fraction of the original discard it. Default 0.5. */
+    removedRatio: number;
+    /** Added plus removed characters above this multiple of the original discard it. Default 2.0. */
+    changedRatio: number;
   };
   /** Whether Overview shows the yearly activity heatmap card. Default true; turning it off only hides the card, activity counting continues. */
   showOverviewActivityHeatmap: boolean;

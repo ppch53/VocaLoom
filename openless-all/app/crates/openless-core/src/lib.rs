@@ -151,6 +151,10 @@ pub mod contract {
         utf16_offset_to_char_offset, window_around_cursor, DocumentWindow, EditPair, LearnedRule,
         WindowSpan,
     };
+    pub use crate::host_document::{
+        DiscardReason, EditKey, EditTracker, ModificationStats, ModificationThresholds, Outcome,
+        Settlement, TrackerConfig, TrackerEvent, Trigger,
+    };
     pub use crate::local_asr_service::{
         LocalAsrRuntimeLease, ModelPrepareProgressSink, ModelRuntimeAdapter, NativeModelState,
         StorageRebind,

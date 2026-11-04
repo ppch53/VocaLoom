@@ -584,7 +584,7 @@ pub(crate) fn window_key_blocking(
 /// A fixed, dependency-free hash on purpose: the value is written to
 /// `history.json` and read back on later runs, so it must not change between
 /// builds. `DefaultHasher` gives no such guarantee.
-fn stable_key(parts: &[&str]) -> String {
+pub(super) fn stable_key(parts: &[&str]) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for part in parts {
         for byte in part.as_bytes() {

@@ -321,30 +321,49 @@ pub const INSERT_FALLBACK_REASON_INSERT_FAILED: &str = "insertFailed";
 pub const VOCAB_SUGGESTION_TTL_MS: u64 = 10_000;
 
 /// Local-only tuning. Consent and sensitive-field protections remain separate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct VocabularyLearningSettings {
     pub observation_seconds: u32,
     pub suggestion_seconds: u32,
     pub max_phrase_chars: u32,
+    /// Ratios behind the "large rewrite" gate of the edit tracker (Step 8,
+    /// blueprint `analysisModification`). See
+    /// [`crate::host_document::ModificationThresholds`].
+    pub large_delete_ratio: f64,
+    pub removed_ratio: f64,
+    pub changed_ratio: f64,
 }
 
 impl Default for VocabularyLearningSettings {
     fn default() -> Self {
         Self {
-            observation_seconds: 60,
-            suggestion_seconds: 10,
+            // Typeless' documented window: 15s, and 5s to undo an auto-learned term.
+            observation_seconds: 15,
+            suggestion_seconds: 5,
             max_phrase_chars: 12,
+            large_delete_ratio: 0.2,
+            removed_ratio: 0.5,
+            changed_ratio: 2.0,
         }
     }
 }
 
 impl VocabularyLearningSettings {
     pub fn normalized(self) -> Self {
+        let thresholds = crate::host_document::ModificationThresholds {
+            large_delete_ratio: self.large_delete_ratio,
+            removed_ratio: self.removed_ratio,
+            changed_ratio: self.changed_ratio,
+        }
+        .normalized();
         Self {
             observation_seconds: self.observation_seconds.clamp(10, 60),
             suggestion_seconds: self.suggestion_seconds.clamp(5, 60),
             max_phrase_chars: self.max_phrase_chars.clamp(2, 32),
+            large_delete_ratio: thresholds.large_delete_ratio,
+            removed_ratio: thresholds.removed_ratio,
+            changed_ratio: thresholds.changed_ratio,
         }
     }
 }

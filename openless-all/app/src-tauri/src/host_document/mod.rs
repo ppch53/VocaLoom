@@ -43,10 +43,14 @@ pub(crate) use windows::insert_with_delivery_check;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{KeyboardDelivery, KeyboardDeliveryOutcome};
 
-// `minimal_edit` is currently used only by the macOS observation callback; no consumer on non-macOS builds.
+// Which of these the crate uses depends on the platform: the edit-diff helpers are
+// the Windows / Android observation paths (macOS runs the tracker from
+// `openless_core::host_document::tracker` instead), and `CaptureScope` only has a
+// reader on the capture side. One flat re-export list beats a `cfg` maze here.
 #[allow(unused_imports)]
 pub use openless_core::dictation_context::CaptureScope;
 pub use openless_core::dictation_context::EnrichedContext;
+#[allow(unused_imports)]
 pub use openless_core::host_document::{
     edit_is_within_typed_text, is_vocab_worthy, learned_rule, minimal_edit, plan_window,
     utf16_offset_to_char_offset, window_around_cursor, DocumentWindow, EditPair, LearnedRule,
@@ -731,6 +735,12 @@ impl Drop for EditWatcher {
 ///
 /// `on_edit` is called on the observer thread, possibly multiple times. Returns `None` on any
 /// failure — failing to learn is acceptable; breaking typing is not.
+///
+/// **macOS no longer arms this watcher.** Step 8 replaced it with
+/// [`watch_for_settlements`], whose boundary comes from the tracker rather than
+/// from a per-edit diff. This entry point stays for Windows and Android, which
+/// report one settled edit at a time.
+#[cfg(not(target_os = "macos"))]
 pub fn watch_for_edits<F>(
     typed_text: String,
     lifetime: std::time::Duration,
@@ -739,14 +749,6 @@ pub fn watch_for_edits<F>(
 where
     F: Fn(EditPair) -> bool + Send + Sync + 'static,
 {
-    #[cfg(target_os = "macos")]
-    {
-        if typed_text.trim().is_empty() {
-            return None;
-        }
-        let stop = macos::spawn_edit_watcher(typed_text, lifetime, Box::new(on_edit))?;
-        Some(EditWatcher { stop })
-    }
     #[cfg(target_os = "windows")]
     {
         windows::spawn_edit_watcher(typed_text, lifetime, Box::new(on_edit))
@@ -757,11 +759,32 @@ where
         crate::android::edit_observation::arm(typed_text, lifetime, Box::new(on_edit))
             .map(|generation| EditWatcher { generation })
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "android")))]
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
     {
         let _ = (typed_text, lifetime, on_edit);
         None
     }
+}
+
+/// Arm the macOS Step 8 tracker: it watches the field for the whole observation
+/// window, decides at a semantic boundary (Enter / input box switched / box cleared
+/// / window over) whether the user corrected one of our words, and hands back the
+/// whole field before and after.
+///
+/// Unlike [`watch_for_edits`] there is no per-edit acknowledgement: a settlement is
+/// one shot, and the acknowledgement only says whether it became a vocabulary
+/// candidate.
+#[cfg(target_os = "macos")]
+pub fn watch_for_settlements(
+    typed_text: String,
+    config: openless_core::host_document::TrackerConfig,
+    on_settle: Box<dyn Fn(openless_core::host_document::Settlement) -> bool + Send + Sync + 'static>,
+) -> Option<EditWatcher> {
+    if typed_text.trim().is_empty() {
+        return None;
+    }
+    let stop = macos::spawn_edit_settlement_watcher(typed_text, config, on_settle)?;
+    Some(EditWatcher { stop })
 }
 
 #[cfg(test)]
