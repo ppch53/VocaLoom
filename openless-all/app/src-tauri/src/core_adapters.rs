@@ -5348,11 +5348,20 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
                     Some(target) => {
                         #[cfg(any(target_os = "windows", target_os = "macos"))]
                         {
-                            crate::host_document::read_around_cursor_for_target(
+                            // 听写会先锁定目标窗口，所以走的永远是这一支：诊断日志必须在这里。
+                            let result = crate::host_document::probe_around_cursor_for_target(
                                 crate::host_document::DEFAULT_BUDGET_CHARS,
-                                target,
+                                target.clone(),
                             )
-                            .await
+                            .await;
+                            log::info!(
+                                "[cursor-context] probe status={:?} reason={:?} bundle={:?} elapsed_ms={}",
+                                result.status,
+                                result.reason,
+                                result.bundle_id,
+                                result.elapsed_ms
+                            );
+                            result.window
                         }
                         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
                         {

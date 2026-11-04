@@ -355,6 +355,27 @@ pub(crate) async fn read_around_cursor_for_target(
     }
 }
 
+/// [`probe_around_cursor`] for a captured insertion target.
+///
+/// Dictation locks the target window before the read (`TauriHostContextAdapter::for_target`), so
+/// this — not the plain probe — is the path every hotkey dictation takes; without it the
+/// diagnostics below never print in production.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub(crate) async fn probe_around_cursor_for_target(
+    budget_chars: usize,
+    target: crate::selection::SelectionInsertionTarget,
+) -> HostDocumentReadResult {
+    let budget_chars = budget_chars.min(MAX_BUDGET_CHARS);
+    #[cfg(target_os = "macos")]
+    {
+        macos_probe(budget_chars, Some(target)).await
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows_probe(budget_chars, Some(target)).await
+    }
+}
+
 /// Read with diagnostics. Used by the debug command; during installation verification
 /// `status` / `reason` show the real per-app coverage.
 pub async fn probe_around_cursor(budget_chars: usize) -> HostDocumentReadResult {

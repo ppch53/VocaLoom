@@ -496,6 +496,12 @@ unsafe fn read_via_text_markers(
 
 /// 找可编辑祖先：优先 `AXEditableAncestor`，否则沿 `AXParent` 向上找带标记范围的那个元素。
 unsafe fn editable_ancestor(focused: AxUiElementRef) -> Option<AxUiElementRef> {
+    // 焦点控件自己带标记范围时就用它本身（contenteditable 通常如此）。返回借用指针，
+    // 调用方按 `anchor != focused` 判断是否负责释放，所以这里不能预先 retain。
+    if let Some(value) = copy_attr(focused, b"AXSelectedTextMarkerRange\0") {
+        CFRelease(value);
+        return Some(focused);
+    }
     if let Some(value) = copy_attr(focused, b"AXEditableAncestor\0") {
         if CFGetTypeID(value) == AXUIElementGetTypeID() {
             return Some(value as AxUiElementRef);
@@ -512,7 +518,9 @@ unsafe fn editable_ancestor(focused: AxUiElementRef) -> Option<AxUiElementRef> {
             return None;
         }
         let parent = parent as AxUiElementRef;
-        if copy_attr(parent, b"AXSelectedTextMarkerRange\0").is_some() {
+        // 探测属性返回的是 +1 引用：只看有没有也得把它还回去，否则每次读都漏一个对象。
+        if let Some(value) = copy_attr(parent, b"AXSelectedTextMarkerRange\0") {
+            CFRelease(value);
             return Some(parent);
         }
         current = parent;
