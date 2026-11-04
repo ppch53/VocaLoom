@@ -305,12 +305,18 @@ pub(super) trait VisibleNode {
 
 /// Reading-order walk of the visible tree.
 ///
-/// Returns the collected text and whether anything was dropped — the character
-/// cap, the depth limit, or the deadline the caller signals through `stopped`.
-/// All three mean "there was more; this snapshot is short" and the flag says so.
+/// Returns the collected text and whether the snapshot is **short** — the
+/// character cap, the depth limit or the caller's deadline cut it off. All three
+/// mean "there was more to read", and the flag says so.
 ///
-/// Invisible nodes are skipped *without* marking the result partial: an app
-/// hiding a panel is not a short read.
+/// Being short is not the same as being *done*: only a deadline or the cap stops
+/// the walk. A branch that merely hits the depth limit is left unread and the
+/// walk continues with the next sibling, because the depth limit is reached
+/// first by shallow decorative subtrees (toolbars, sidebars) — aborting there
+/// would drop the document body that sits further right in the tree.
+///
+/// Invisible nodes are skipped *without* marking the read short: an app hiding a
+/// panel is not a short read.
 pub(super) fn collect_visible<T: VisibleNode>(
     root: &T,
     cap_chars: usize,
@@ -318,9 +324,19 @@ pub(super) fn collect_visible<T: VisibleNode>(
     stopped: &dyn Fn() -> bool,
 ) -> (String, bool) {
     let mut out = String::new();
-    let mut partial = false;
-    walk(root, 0, depth_limit, cap_chars, stopped, &mut out, &mut partial);
-    (clean_visible_text(&out), partial)
+    let mut short = false;
+    let mut abort = false;
+    walk(
+        root,
+        0,
+        depth_limit,
+        cap_chars,
+        stopped,
+        &mut out,
+        &mut short,
+        &mut abort,
+    );
+    (clean_visible_text(&out), short)
 }
 
 fn walk<T: VisibleNode>(
@@ -330,15 +346,17 @@ fn walk<T: VisibleNode>(
     cap_chars: usize,
     stopped: &dyn Fn() -> bool,
     out: &mut String,
-    partial: &mut bool,
+    short: &mut bool,
+    abort: &mut bool,
 ) {
-    if *partial {
+    if *abort {
         return;
     }
     // Checked before any attribute read: with a 0.2 s messaging timeout, three
     // calls on a hung app would overrun the deadline by more than half a second.
     if stopped() {
-        *partial = true;
+        *short = true;
+        *abort = true;
         return;
     }
     if node.hidden() || node.empty_size() {
@@ -350,20 +368,30 @@ fn walk<T: VisibleNode>(
             out.push('\n');
             if out.chars().count() >= cap_chars {
                 *out = out.chars().take(cap_chars).collect();
-                *partial = true;
+                *short = true;
+                // Nothing more can be appended, so walking on would only spend
+                // AX round trips to throw their results away.
+                *abort = true;
                 return;
             }
         }
     }
     if depth >= depth_limit {
-        // The subtree below is unread. Reporting "short" rather than guessing
-        // keeps the flag honest for the human reading the log.
-        *partial = true;
+        *short = true;
         return;
     }
     for child in node.children() {
-        walk(&child, depth + 1, depth_limit, cap_chars, stopped, out, partial);
-        if *partial {
+        walk(
+            &child,
+            depth + 1,
+            depth_limit,
+            cap_chars,
+            stopped,
+            out,
+            short,
+            abort,
+        );
+        if *abort {
             return;
         }
     }
@@ -530,8 +558,14 @@ impl AxNode {
         }
     }
 
+    /// Take our own reference to a child handed out by `AXChildren`.
+    ///
+    /// `CFArrayGetValueAtIndex` returns a borrowed reference that is only valid
+    /// while the array lives, so the retain is what keeps the node alive after
+    /// `children()` releases the array — and what makes the `CFRelease` in
+    /// [`Drop`] a balanced pair rather than a double free.
     fn retained(element: AxUiElementRef) -> Self {
-        unsafe { CFRelease(super::CFRetain(element as CFTypeRef)) };
+        unsafe { super::CFRetain(element as CFTypeRef) };
         Self {
             element,
             owns: true,
@@ -692,7 +726,52 @@ mod tests {
     }
 
     #[test]
-    fn the_depth_limit_stops_the_walk_and_marks_the_read_short() {
+    fn a_branch_hitting_the_depth_limit_does_not_abandon_its_siblings() {
+        // A toolbar-like left branch runs deeper than the limit; the body sits
+        // to the right of it. Aborting the whole walk on the first depth cut
+        // would return the toolbar and nothing else.
+        fn chain(depth: usize) -> FakeNode {
+            if depth == 0 {
+                return leaf("深处的工具栏");
+            }
+            FakeNode {
+                children: vec![chain(depth - 1)],
+                ..FakeNode::default()
+            }
+        }
+        let tree = FakeNode {
+            children: vec![chain(6), leaf("正文第一段"), leaf("正文第二段")],
+            ..FakeNode::default()
+        };
+        let (text, short) = collect_visible(&tree, 10_000, 3, &never());
+        assert!(!text.contains("工具栏"), "the deep branch is left unread");
+        assert!(text.contains("正文第一段") && text.contains("正文第二段"));
+        assert!(short, "the unread branch still makes this a short read");
+    }
+
+    #[test]
+    fn only_the_deadline_or_the_cap_stops_the_walk_early() {
+        // The cap is a hard stop: once the text is truncated, the remaining
+        // nodes cannot contribute anything.
+        let calls = std::cell::Cell::new(0);
+        let stopped = || {
+            calls.set(calls.get() + 1);
+            false
+        };
+        let tree = FakeNode {
+            text: Some("甲"),
+            children: vec![leaf("乙丙丁戊己庚辛")],
+            ..FakeNode::default()
+        };
+        let (text, short) = collect_visible(&tree, 4, VISIBLE_DEPTH_LIMIT, &stopped);
+        assert_eq!(text.chars().count(), 4);
+        assert!(short);
+        // 甲 + 乙丙丁戊己庚辛 never gets a second visitor: the walk stopped.
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn the_depth_limit_stops_that_branch_and_marks_the_read_short() {
         let deep = FakeNode {
             text: Some("1"),
             children: vec![FakeNode {
