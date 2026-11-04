@@ -5364,10 +5364,20 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
                         }
                     }
                     None => {
-                        crate::host_document::read_around_cursor(
+                        // 用探测版拿到 status/reason：Step 5 的验收表需要区分
+                        // "被门禁拦下" / "控件没有可读文本" / "超时"，而不是一个 null。
+                        let result = crate::host_document::probe_around_cursor(
                             crate::host_document::DEFAULT_BUDGET_CHARS,
                         )
-                        .await
+                        .await;
+                        log::info!(
+                            "[cursor-context] probe status={:?} reason={:?} bundle={:?} elapsed_ms={}",
+                            result.status,
+                            result.reason,
+                            result.bundle_id,
+                            result.elapsed_ms
+                        );
+                        result.window
                     }
                 };
 

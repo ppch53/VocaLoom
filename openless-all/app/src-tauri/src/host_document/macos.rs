@@ -167,8 +167,26 @@ extern "C" {
         parameter: CFTypeRef,
         value: *mut CFTypeRef,
     ) -> AxError;
+    fn AXUIElementGetTypeID() -> CFTypeId;
     fn AXValueGetValue(value: AxValueRef, value_type: i32, out: *mut c_void) -> u8;
     fn AXValueCreate(value_type: i32, value_ptr: *const c_void) -> AxValueRef;
+    /// WebKit text-marker API. Chromium/Electron controls expose neither `AXValue` nor
+    /// `AXStringForRange`; what they do expose is a marker range for the caret, which these two
+    /// functions split into its ends so we can ask for the text on either side of it.
+    fn AXTextMarkerRangeCopyStartMarker(range: CFTypeRef) -> CFTypeRef;
+    fn AXTextMarkerRangeCopyEndMarker(range: CFTypeRef) -> CFTypeRef;
+}
+
+/// `kCFTypeArrayCallBacks`, needed to hand two text markers to the parameterized
+/// `AXTextMarkerRangeForUnorderedTextMarkers`. Only `version` (0 = kCFTypeArrayCallBacks)
+/// is read by CoreFoundation; the callbacks are the framework's own retain/release pair.
+#[repr(C)]
+pub(super) struct CFArrayCallBacks {
+    pub version: isize,
+    pub retain: Option<unsafe extern "C" fn(*const c_void) -> *const c_void>,
+    pub release: Option<unsafe extern "C" fn(*const c_void)>,
+    pub copy_description: Option<unsafe extern "C" fn(*const c_void) -> *const c_void>,
+    pub equal: Option<unsafe extern "C" fn(*const c_void, *const c_void) -> u8>,
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -198,6 +216,13 @@ extern "C" {
     fn CFStringGetLength(s: CFStringRef) -> isize;
     fn CFStringGetMaximumSizeForEncoding(length: isize, encoding: u32) -> isize;
     fn CFNumberGetValue(number: CFTypeRef, number_type: i32, value_ptr: *mut c_void) -> u8;
+    static kCFTypeArrayCallBacks: CFArrayCallBacks;
+    fn CFArrayCreate(
+        allocator: CFAllocatorRef,
+        values: *const CFTypeRef,
+        num_values: isize,
+        callbacks: *const CFArrayCallBacks,
+    ) -> CFTypeRef;
 }
 
 /// Result of acquiring the focused element. The caller must `CFRelease` the ref in `Ready`.
@@ -322,7 +347,45 @@ pub(super) fn read_around_cursor_blocking(
     }
 }
 
+/// 先走轨道 A（`AXValue` / `AXSelectedTextRange`），失败再走轨道 B（WebKit 文本标记），
+/// 两条都拿不到才是 `Unavailable`。两条轨道各自的成败与耗时都记日志（不含正文）。
 unsafe fn read_document(focused: AxUiElementRef, budget_chars: usize) -> ReadOutcome {
+    match read_document_track_a(focused, budget_chars) {
+        ReadOutcome::Window(window) => {
+            log::info!(
+                "[cursor-context] track=A chars_before={} chars_after={}",
+                window.before().chars().count(),
+                window.after().chars().count()
+            );
+            ReadOutcome::Window(window)
+        }
+        blocked @ ReadOutcome::Blocked(_) => blocked,
+        ReadOutcome::Unavailable(reason_a) => {
+            let started = std::time::Instant::now();
+            match read_via_text_markers(focused, budget_chars) {
+                Some(window) => {
+                    log::info!(
+                        "[cursor-context] track=B elapsed_ms={} chars_before={} chars_after={}",
+                        started.elapsed().as_millis(),
+                        window.before().chars().count(),
+                        window.after().chars().count()
+                    );
+                    ReadOutcome::Window(window)
+                }
+                None => {
+                    log::info!(
+                        "[cursor-context] track=none track_a={reason_a} track_b_elapsed_ms={}",
+                        started.elapsed().as_millis()
+                    );
+                    ReadOutcome::Unavailable(reason_a)
+                }
+            }
+        }
+    }
+}
+
+/// 轨道 A：`AXValue`（整篇）+ `AXSelectedTextRange`（光标位置），大文档退到 `AXStringForRange`。
+unsafe fn read_document_track_a(focused: AxUiElementRef, budget_chars: usize) -> ReadOutcome {
     let Some(cursor_utf16) = copy_caret_offset(focused) else {
         return ReadOutcome::Unavailable("AXSelectedTextRange unavailable (not a text element?)");
     };
@@ -364,6 +427,172 @@ unsafe fn read_document(focused: AxUiElementRef, budget_chars: usize) -> ReadOut
     };
     let cursor = utf16_offset_to_char_offset(&text, span.cursor_in_span);
     ReadOutcome::Window(window_around_cursor(&text, cursor, budget_chars))
+}
+
+/// 轨道 B（WebKit / Chromium / Electron）：用文本标记（text marker）读光标前后文。
+///
+/// 这些控件既不暴露 `AXValue` 也不吃 `AXStringForRange`，但会给出光标的标记范围：
+/// 拿 `AXSelectedTextMarkerRange` 取出两端标记，再分别与文档首尾标记组合成两段范围，
+/// 用参数化属性 `AXStringForTextMarkerRange` 取回文字。任何一步不可用就返回 `None`，
+/// 由调用方继续降级（绝不中断上屏路径）。
+unsafe fn read_via_text_markers(
+    focused: AxUiElementRef,
+    budget_chars: usize,
+) -> Option<super::DocumentWindow> {
+    let anchor = editable_ancestor(focused)?;
+    let selected_ref = copy_attr(anchor, b"AXSelectedTextMarkerRange\0");
+    let document_start = copy_attr(anchor, b"AXStartTextMarker\0");
+    let document_end = copy_attr(anchor, b"AXEndTextMarker\0");
+    let (selected_ref, document_start, document_end) =
+        match (selected_ref, document_start, document_end) {
+            (Some(a), Some(b), Some(c)) => (a, b, c),
+            (a, b, c) => {
+                for value in [a, b, c].into_iter().flatten() {
+                    CFRelease(value);
+                }
+                if anchor != focused {
+                    CFRelease(anchor as CFTypeRef);
+                }
+                return None;
+            }
+        };
+    let caret_start = AXTextMarkerRangeCopyStartMarker(selected_ref);
+    let caret_end = AXTextMarkerRangeCopyEndMarker(selected_ref);
+    let selected_text = marker_range_string(anchor, selected_ref);
+    let before_text = (caret_start.is_null())
+        .then_some(None)
+        .unwrap_or_else(|| {
+            marker_range_between(anchor, document_start, caret_start)
+                .and_then(|range| marker_range_string(anchor, range))
+        });
+    let after_text = (caret_end.is_null())
+        .then_some(None)
+        .unwrap_or_else(|| {
+            marker_range_between(anchor, caret_end, document_end)
+                .and_then(|range| marker_range_string(anchor, range))
+        });
+
+    if !caret_start.is_null() {
+        CFRelease(caret_start);
+    }
+    if !caret_end.is_null() {
+        CFRelease(caret_end);
+    }
+    CFRelease(document_start);
+    CFRelease(document_end);
+    CFRelease(selected_ref);
+    if anchor != focused {
+        CFRelease(anchor as CFTypeRef);
+    }
+
+    let window = window_from_parts(
+        before_text.as_deref()?,
+        selected_text.as_deref().unwrap_or(""),
+        after_text.as_deref()?,
+        budget_chars,
+    );
+    Some(window)
+}
+
+/// 找可编辑祖先：优先 `AXEditableAncestor`，否则沿 `AXParent` 向上找带标记范围的那个元素。
+unsafe fn editable_ancestor(focused: AxUiElementRef) -> Option<AxUiElementRef> {
+    if let Some(value) = copy_attr(focused, b"AXEditableAncestor\0") {
+        if CFGetTypeID(value) == AXUIElementGetTypeID() {
+            return Some(value as AxUiElementRef);
+        }
+        CFRelease(value);
+    }
+    let mut current = CFRetain(focused as CFTypeRef) as AxUiElementRef;
+    for _ in 0..8 {
+        let parent = copy_attr(current, b"AXParent\0");
+        CFRelease(current as CFTypeRef);
+        let Some(parent) = parent else { return None };
+        if CFGetTypeID(parent) != AXUIElementGetTypeID() {
+            CFRelease(parent);
+            return None;
+        }
+        let parent = parent as AxUiElementRef;
+        if copy_attr(parent, b"AXSelectedTextMarkerRange\0").is_some() {
+            return Some(parent);
+        }
+        current = parent;
+    }
+    CFRelease(current as CFTypeRef);
+    None
+}
+
+/// `AXTextMarkerRangeForUnorderedTextMarkers([a, b])` — 两端的先后顺序由框架判断。
+unsafe fn marker_range_between(
+    anchor: AxUiElementRef,
+    a: CFTypeRef,
+    b: CFTypeRef,
+) -> Option<CFTypeRef> {
+    let markers = [a, b];
+    let array = CFArrayCreate(
+        std::ptr::null(),
+        markers.as_ptr(),
+        markers.len() as isize,
+        &kCFTypeArrayCallBacks,
+    );
+    if array.is_null() {
+        return None;
+    }
+    let attr = cfstring_from_static(b"AXTextMarkerRangeForUnorderedTextMarkers\0")?;
+    let mut out: CFTypeRef = std::ptr::null();
+    let err = AXUIElementCopyParameterizedAttributeValue(anchor, attr, array, &mut out);
+    CFRelease(attr);
+    CFRelease(array);
+    if err != AX_ERROR_SUCCESS || out.is_null() {
+        return None;
+    }
+    Some(out)
+}
+
+/// `AXStringForTextMarkerRange(range)` 的包装；非 CFString 一律当作没有。
+unsafe fn marker_range_string(anchor: AxUiElementRef, range: CFTypeRef) -> Option<String> {
+    let attr = cfstring_from_static(b"AXStringForTextMarkerRange\0")?;
+    let mut out: CFTypeRef = std::ptr::null();
+    let err = AXUIElementCopyParameterizedAttributeValue(anchor, attr, range, &mut out);
+    CFRelease(attr);
+    if err != AX_ERROR_SUCCESS || out.is_null() {
+        return None;
+    }
+    let text = if CFGetTypeID(out) == CFStringGetTypeID() {
+        cfstring_to_rust(out)
+    } else {
+        None
+    };
+    CFRelease(out);
+    text
+}
+
+/// 把「光标前 / 选中 / 光标后」拼成本模块统一的窗口表示，并按预算裁剪两侧
+/// （保留离光标最近的文字：before 取尾部、after 取头部）。
+///
+/// 选中部分**不进窗口**：插入会替换掉它，润色看到的应该是插入之后仍然留在光标两侧的文字。
+/// 没有选中时（常态）三者关系与轨道 A 完全一致。
+pub(super) fn window_from_parts(
+    before: &str,
+    selected: &str,
+    after: &str,
+    budget_chars: usize,
+) -> super::DocumentWindow {
+    let _ = selected;
+    let mut before: String = before.to_string();
+    let mut after: String = after.to_string();
+    let before_chars = before.chars().count();
+    if before_chars > budget_chars {
+        before = before
+            .chars()
+            .skip(before_chars - budget_chars)
+            .collect::<String>();
+    }
+    if after.chars().count() > budget_chars {
+        after = after.chars().take(budget_chars).collect::<String>();
+    }
+    let cursor = before.chars().count();
+    let text = format!("{before}{after}");
+    super::DocumentWindow { text, cursor }
 }
 
 /// Reads the start of `AXSelectedTextRange` — with no selection it is the caret position (length == 0).
@@ -1607,6 +1836,23 @@ fn run_edit_watch_loop(
 
 #[cfg(test)]
 mod tests {
+    /// 轨道 B 的拼接与裁剪是纯逻辑：before 保留离光标最近的尾部、after 保留头部，
+    /// 选中部分原样夹在中间（光标位置 = before 的字符数）。
+    #[test]
+    fn window_from_parts_trims_around_the_caret() {
+        let window = super::window_from_parts("今天我们先看一下这个", "选中", "再说下一句", 4);
+        assert_eq!(window.before(), "一下这个");
+        assert_eq!(window.after(), "再说下一");
+        assert_eq!(window.cursor, window.before().chars().count());
+        // 选中部分不进窗口：插入会替换它。
+        assert_eq!(window.text, "一下这个再说下一");
+
+        // 预算充足时原样保留。
+        let window = super::window_from_parts("前文", "", "后文", 100);
+        assert_eq!(window.text, "前文后文");
+        assert_eq!(window.cursor, 2);
+    }
+
     use super::{caret_offset_from_location, classify_document_length, DocumentLength};
 
     #[test]
