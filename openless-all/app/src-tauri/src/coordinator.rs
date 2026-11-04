@@ -27,6 +27,8 @@ use crate::types::{
 };
 
 mod capsule_focus;
+#[path = "coordinator/context_capture.rs"]
+pub(crate) mod context_capture;
 #[path = "coordinator/dictation_core.rs"]
 mod dictation;
 mod hotkey_loops;

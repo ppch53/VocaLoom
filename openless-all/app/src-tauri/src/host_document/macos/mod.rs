@@ -223,7 +223,32 @@ extern "C" {
         num_values: isize,
         callbacks: *const CFArrayCallBacks,
     ) -> CFTypeRef;
+    /// `AXChildren` arrives as a `CFArray` of elements; the outer-layer traversal
+    /// is the first code in this file that walks it.
+    fn CFArrayGetCount(array: CFTypeRef) -> isize;
+    fn CFArrayGetValueAtIndex(array: CFTypeRef, index: isize) -> *const c_void;
+    /// `CFBoolean`'s value; `u8`, not `bool` (see `CFStringGetCString` above).
+    fn CFBooleanGetValue(boolean: CFTypeRef) -> u8;
+    fn CFBooleanGetTypeID() -> CFTypeId;
+    /// `AXURL` is a `CFURL` in WebKit, not a string.
+    fn CFURLGetString(url: CFTypeRef) -> CFStringRef;
+    fn CFURLGetTypeID() -> CFTypeId;
+    /// The singleton `true`; `AXEnhancedUserInterface` takes a `CFBoolean`.
+    static kCFBooleanTrue: CFTypeRef;
 }
+
+/// `kAXValueCGSizeType` — the `AXSize` payload is two `CGFloat`s.
+const K_AX_VALUE_CG_SIZE_TYPE: i32 = 3;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct CGSize {
+    width: f64,
+    height: f64,
+}
+
+mod collect;
+pub(crate) use collect::{collect_outer_blocking, OuterBudget, OuterOutcome};
 
 /// Result of acquiring the focused element. The caller must `CFRelease` the ref in `Ready`.
 enum GatedElement {

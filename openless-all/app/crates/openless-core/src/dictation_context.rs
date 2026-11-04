@@ -120,6 +120,58 @@ impl DictationProviderInvocations {
     }
 }
 
+/// How much of the three-layer context this capture is allowed to read.
+///
+/// The hard gate (`evaluate_gate`) decides *whether* anything may be read at
+/// all; the scope only decides how far out the read goes. Denylisted apps and
+/// URL prefixes keep the pre-existing cursor layer and skip the outer layers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CaptureScope {
+    /// Cursor layer only.
+    CursorOnly,
+    /// Cursor layer, surrounding input box, visible window text and browser metadata.
+    #[default]
+    Full,
+}
+
+/// Browser metadata for the window the caret lives in.
+///
+/// `url`/`domain` are read from the nearest `AXWebArea` ancestor; `title` is
+/// best-effort (`AXTitle` of the same element, then of the window).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BrowserContext {
+    pub url: String,
+    pub domain: String,
+    pub title: Option<String>,
+}
+
+/// Layers collected **concurrently with the recording** by the host capture
+/// thread, attached to the session just before finalization.
+///
+/// Every field is optional and every layer has its own budget: a short
+/// utterance (released before the thread finished) still finalizes, with
+/// `partial = true` and whatever layers made it in time.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnrichedContext {
+    /// Caret neighbourhood re-read on the capture thread (after Enhanced UI was
+    /// written); replaces the millisecond-scale read taken at key-down.
+    pub cursor_before: Option<String>,
+    pub cursor_after: Option<String>,
+    /// Text around the input box, up to the outer budget.
+    pub surrounding_before: Option<String>,
+    pub surrounding_after: Option<String>,
+    /// Visible text of the frontmost window, cleaned and capped.
+    pub window_visible: Option<String>,
+    pub browser: Option<BrowserContext>,
+    /// Which layers were permitted for this app/URL.
+    pub scope: CaptureScope,
+    pub elapsed_ms: u64,
+    /// Some layer ran out of budget or time; the snapshot is short, not wrong.
+    pub partial: bool,
+    /// Per-layer summary for the structured log, e.g. `cursor=1 outer=1 window=1 browser=0`.
+    pub layers: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DictationPolishContext {
     pub mode: PolishMode,
@@ -141,6 +193,9 @@ pub struct DictationPolishContext {
     pub polish_skip_max_chars: u32,
     pub front_app: Option<String>,
     pub cursor_context: Option<String>,
+    /// Outer layers collected while recording; `None` when the switch is off or
+    /// the capture thread had nothing to add (the prompt is then unchanged).
+    pub enriched: Option<EnrichedContext>,
     /// Newest-first turns captured when the session starts.
     pub prior_turns: Vec<PolishHistoryTurn>,
 }
@@ -392,6 +447,7 @@ impl DictationContext {
                 polish_skip_max_chars: preferences.polish_skip_max_chars,
                 front_app: options.front_app.clone().and_then(non_blank_owned),
                 cursor_context: options.cursor_context.clone().and_then(non_blank_owned),
+                enriched: None,
                 prior_turns,
             },
             insertion: DictationInsertionContext {
@@ -435,6 +491,27 @@ impl DictationContext {
     pub fn with_capture_generation(&self, generation: Option<u64>) -> Self {
         let mut next = self.clone();
         next.recording.capture_generation = generation;
+        next
+    }
+
+    /// Attach the layers the host collected while the user was speaking.
+    ///
+    /// A re-read caret neighbourhood wins over the read taken at key-down (it
+    /// is the one Enhanced UI was enabled for). `None` leaves the context
+    /// byte-identical to the original build, so the switch being off is
+    /// observable in the prompt, not just in a log line.
+    pub fn with_enriched(&self, enriched: Option<EnrichedContext>) -> Self {
+        let Some(enriched) = enriched else {
+            return self.clone();
+        };
+        let mut next = self.clone();
+        if let (Some(before), Some(after)) = (&enriched.cursor_before, &enriched.cursor_after) {
+            if !before.trim().is_empty() || !after.trim().is_empty() {
+                next.polish.cursor_context =
+                    Some(crate::prompts::cursor_context_input(before, after));
+            }
+        }
+        next.polish.enriched = Some(enriched);
         next
     }
 
@@ -1175,5 +1252,52 @@ mod tests {
         assert!(!context.skips_polish_for_short_text("确定"));
         context.output_target = DictationOutputTarget::ForegroundApp;
         assert!(context.skips_polish_for_short_text("确定"));
+    }
+
+    #[test]
+    fn no_enriched_layers_leave_the_context_byte_identical() {
+        let mut context = DictationContext::default();
+        context.polish.cursor_context = Some("轻读的光标上下文".into());
+        let before = context.effective_polish_prompts("测试");
+        let after = context.with_enriched(None).effective_polish_prompts("测试");
+        assert_eq!(before, after);
+        assert_eq!(context.with_enriched(None), context);
+    }
+
+    #[test]
+    fn the_reread_caret_neighbourhood_replaces_the_light_read() {
+        let mut context = DictationContext::default();
+        context.polish.cursor_context = Some("old".into());
+        let enriched = EnrichedContext {
+            cursor_before: Some("前面".into()),
+            cursor_after: Some("后面".into()),
+            elapsed_ms: 123,
+            layers: "cursor=1 outer=0 window=0 browser=0".into(),
+            ..EnrichedContext::default()
+        };
+        let merged = context.with_enriched(Some(enriched.clone()));
+        let expected = crate::prompts::cursor_context_input("前面", "后面");
+        assert_eq!(merged.polish.cursor_context.as_deref(), Some(expected.as_str()));
+        assert_eq!(merged.polish.enriched.as_ref(), Some(&enriched));
+        // The original snapshot is immutable; merging never edits it in place.
+        assert_eq!(context.polish.cursor_context.as_deref(), Some("old"));
+        assert!(context.polish.enriched.is_none());
+    }
+
+    #[test]
+    fn an_empty_reread_keeps_the_light_caret_read() {
+        let mut context = DictationContext::default();
+        context.polish.cursor_context = Some("light".into());
+        let enriched = EnrichedContext {
+            cursor_before: Some("   ".into()),
+            cursor_after: Some(String::new()),
+            scope: CaptureScope::CursorOnly,
+            partial: true,
+            ..EnrichedContext::default()
+        };
+        let merged = context.with_enriched(Some(enriched));
+        assert_eq!(merged.polish.cursor_context.as_deref(), Some("light"));
+        // The layers still ride along for the log even when they are empty.
+        assert!(merged.polish.enriched.is_some());
     }
 }

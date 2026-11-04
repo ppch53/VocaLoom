@@ -118,6 +118,15 @@ pub struct DictationHotkeyDispatchOptions {
     pub stop: DictationStopOptions,
 }
 
+/// How long the stop boundary waits for the host's concurrent capture.
+/// Bounded because the transcript is already ready by then: waiting longer buys
+/// a longer context window at the price of a slower insertion.
+const OUTER_CAPTURE_JOIN: std::time::Duration = std::time::Duration::from_millis(150);
+
+fn char_count(text: &str) -> usize {
+    text.chars().count()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DictationContextPurpose {
     Dictation,
@@ -2638,6 +2647,11 @@ pub struct OpenLessBackend {
     backend_lifecycle_gate: tokio::sync::Mutex<()>,
     backend_shutdown_requested: AtomicBool,
     voice_activation_session: Arc<Mutex<Option<crate::voice_activation::VoiceActivationSession>>>,
+    /// Host context reader of the **current** dictation, kept only so its outer
+    /// capture can be collected at the stop boundary. Mirrors
+    /// `voice_activation_session`: a slot, not a per-session map, because a
+    /// second dictation can never overlap the first on one instance.
+    dictation_host_context: Arc<Mutex<Option<(SessionId, Arc<dyn HostContextAdapter>)>>>,
 }
 
 struct VoiceActivationHandoffGuard {
@@ -3388,6 +3402,7 @@ impl OpenLessBackend {
             backend_lifecycle_gate: tokio::sync::Mutex::new(()),
             backend_shutdown_requested: AtomicBool::new(false),
             voice_activation_session: Arc::new(Mutex::new(None)),
+            dictation_host_context: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -7711,6 +7726,14 @@ impl OpenLessBackend {
         let capture_generation = pending_capture
             .as_ref()
             .map(|_| capture_generation.expect("capture key was checked"));
+        // Publish the reader for the stop boundary. Reserved here rather than
+        // after `capture()` so a capture that failed halfway still hands back
+        // whatever the host already started.
+        *self
+            .dictation_host_context
+            .lock()
+            .expect("dictation host context lock poisoned") =
+            Some((session_id, Arc::clone(&host_context)));
         Ok(DictationReservation {
             session_id,
             resources: starting_resources,
@@ -8200,6 +8223,41 @@ impl OpenLessBackend {
             )
             .await?;
             changed.await;
+        };
+
+        // Last chance to merge the outer layers: the host captured them on its
+        // own thread while the user was speaking, and `finish` freezes the
+        // context. The wait is short by contract — a short utterance must not
+        // delay the transcript to read a window it already stopped needing.
+        let (context, context_changed) = match self.take_dictation_host_context(session_id) {
+            Some(reader) => {
+                let started = std::time::Instant::now();
+                let enriched = reader.take_enriched(OUTER_CAPTURE_JOIN).await;
+                match enriched {
+                    Some(enriched) => {
+                        log::info!(
+                            "[context-capture] session_id={} scope={:?} layers={} capture_ms={} \
+                             partial={} join_ms={} cursor_chars={}/{} surrounding_chars={}/{} \
+                             window_chars={} browser={:?}",
+                            session_id,
+                            enriched.scope,
+                            enriched.layers,
+                            enriched.elapsed_ms,
+                            enriched.partial,
+                            started.elapsed().as_millis(),
+                            enriched.cursor_before.as_deref().map_or(0, char_count),
+                            enriched.cursor_after.as_deref().map_or(0, char_count),
+                            enriched.surrounding_before.as_deref().map_or(0, char_count),
+                            enriched.surrounding_after.as_deref().map_or(0, char_count),
+                            enriched.window_visible.as_deref().map_or(0, char_count),
+                            enriched.browser.as_ref().map(|browser| browser.domain.as_str()),
+                        );
+                        (Arc::new(context.with_enriched(Some(enriched))), true)
+                    }
+                    None => (context, context_changed),
+                }
+            }
+            None => (context, context_changed),
         };
 
         // Android's undecided capture prepared a non-streaming insertion
@@ -8864,6 +8922,25 @@ impl OpenLessBackend {
             .request(HostAction::HideDictationFeedback)
     }
 
+    /// Take the host context reader of `session_id`, leaving the slot empty.
+    ///
+    /// Returns `None` when another session owns the slot: the reader carries a
+    /// capture thread for a specific app/window, and handing it to the wrong
+    /// session would attach one window's text to another's transcript.
+    fn take_dictation_host_context(
+        &self,
+        session_id: SessionId,
+    ) -> Option<Arc<dyn HostContextAdapter>> {
+        let mut slot = self
+            .dictation_host_context
+            .lock()
+            .expect("dictation host context lock poisoned");
+        match slot.as_ref() {
+            Some((owner, _)) if *owner == session_id => slot.take().map(|(_, reader)| reader),
+            _ => None,
+        }
+    }
+
     fn reset_dictation_session(&self, session_id: SessionId) {
         // Match modifier-grace dispatch's hotkey -> state lock order. Clearing
         // the physical generation must precede exposing Idle/releasing audio;
@@ -8887,6 +8964,13 @@ impl OpenLessBackend {
         drop(state);
         if let Err(error) = self.cleanup_cloud_note(session_id, false) {
             log::warn!("{error}");
+        }
+        // Release the capture thread's slot on the paths that never reach the
+        // stop boundary (cancel, failure before finalization). Dropping the
+        // reader is not enough on its own: a host may share one adapter across
+        // sessions, in which case the slot would survive into the next one.
+        if let Some(reader) = self.take_dictation_host_context(session_id) {
+            reader.cancel_enriched();
         }
         self.voice_sessions.release(session_id);
     }

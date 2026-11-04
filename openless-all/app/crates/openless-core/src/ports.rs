@@ -5,7 +5,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 
 use crate::audio::AudioProcessingConfig;
-use crate::dictation_context::DictationContext;
+use crate::dictation_context::{DictationContext, EnrichedContext};
 use crate::errors::{BackendError, BackendErrorCode};
 use crate::types::{InsertStatus, PolishDelta, SessionId, TranscriptDelta};
 use crate::voice_activation::{VoiceActivationConfig, VoiceActivationSignal};
@@ -49,10 +49,38 @@ pub trait HostContextAdapter: Send + Sync {
     /// Capture foreground application metadata for attribution and input policy.
     /// `include_cursor=false` forbids reading document/AX text, not querying the
     /// application identity. Hosts must honor this before any document access.
+    ///
+    /// Hosts that can afford it also *start* their outer-layer capture here so it
+    /// runs concurrently with the recording; the result is picked up by
+    /// [`Self::take_enriched`] at the stop boundary.
     fn capture(
         &self,
         include_cursor: bool,
     ) -> BoxFuture<'static, Result<HostContextCapture, BackendError>>;
+
+    /// Take the outer layers started by [`Self::capture`], waiting at most
+    /// `wait` for the capture thread.
+    ///
+    /// Called exactly once, at the stop boundary before the engine finalizes.
+    /// `None` is the normal answer for a host that does not collect outer
+    /// layers, for `include_cursor=false`, and for a very short utterance whose
+    /// capture is still running — in every case the session context must stay
+    /// unchanged rather than waiting on the thread.
+    fn take_enriched(
+        &self,
+        wait: std::time::Duration,
+    ) -> BoxFuture<'static, Option<EnrichedContext>> {
+        let _ = wait;
+        Box::pin(async { None })
+    }
+
+    /// Abandon a capture this session never collected (cancelled dictation,
+    /// failure before finalization).
+    ///
+    /// Needed because a host may keep one adapter instance for every session: a
+    /// reader that is merely dropped while still shared would keep its capture
+    /// thread alive and hand it to the next dictation.
+    fn cancel_enriched(&self) {}
 }
 
 pub struct NoopHostContextAdapter;

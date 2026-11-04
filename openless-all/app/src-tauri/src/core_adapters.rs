@@ -5316,15 +5316,47 @@ fn map_insert_status(status: crate::types::InsertStatus) -> Result<InsertOutcome
     }
 }
 
-#[derive(Default)]
+/// Host context reader for one dictation.
+///
+/// The caret read happens inside [`HostContextAdapter::capture`] and stays in the
+/// low milliseconds; the outer layers are *started* there on their own thread and
+/// collected by [`HostContextAdapter::take_enriched`] at the stop boundary. The
+/// instance is shared with the session through `CapturedTextTarget`, so the slot
+/// below is per dictation, not per process.
 struct TauriHostContextAdapter {
     target: Option<crate::selection::SelectionInsertionTarget>,
+    outer: Arc<Mutex<Option<crate::coordinator::context_capture::PendingCapture>>>,
+}
+
+/// Start the concurrent capture. Never blocks and never fails the caller, and
+/// the first `capture()` of a session owns the thread — later calls reuse its
+/// result rather than reading the same app twice.
+fn start_outer_capture(
+    slot: &Mutex<Option<crate::coordinator::context_capture::PendingCapture>>,
+    target: Option<crate::selection::SelectionInsertionTarget>,
+    light: Option<openless_core::host_document::DocumentWindow>,
+) {
+    let mut slot = slot.lock();
+    if slot.is_some() {
+        return;
+    }
+    *slot = crate::coordinator::context_capture::start(target, light);
+}
+
+impl Default for TauriHostContextAdapter {
+    fn default() -> Self {
+        Self {
+            target: None,
+            outer: Arc::new(Mutex::new(None)),
+        }
+    }
 }
 
 impl TauriHostContextAdapter {
     fn for_target(target: crate::selection::SelectionInsertionTarget) -> Self {
         Self {
             target: Some(target),
+            outer: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -5335,6 +5367,8 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
         include_cursor: bool,
     ) -> BoxFuture<'static, Result<openless_core::HostContextCapture, BackendError>> {
         let target = self.target.clone();
+        let outer_target = self.target.clone();
+        let outer_slot = Arc::clone(&self.outer);
 
         Box::pin(async move {
             let front_app = match target.as_ref() {
@@ -5405,6 +5439,10 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
                         started.elapsed().as_millis(),
                     ),
                 }
+                // The outer layers start here, after the light read: both walk
+                // the same app's AX tree, and serialising them keeps the
+                // millisecond-scale read from queueing behind the slow one.
+                start_outer_capture(&outer_slot, outer_target.clone(), window.clone());
                 window.map(|window| {
                     let before = window.text.chars().take(window.cursor).collect::<String>();
                     let after = window.text.chars().skip(window.cursor).collect::<String>();
@@ -5418,6 +5456,21 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
                 cursor_context,
             })
         })
+    }
+
+    fn take_enriched(
+        &self,
+        wait: std::time::Duration,
+    ) -> BoxFuture<'static, Option<openless_core::dictation_context::EnrichedContext>> {
+        let pending = self.outer.lock().take();
+        Box::pin(async move { pending?.take(wait).await })
+    }
+
+    fn cancel_enriched(&self) {
+        // Dropping the handle sets the cancel flag, and clearing the slot means
+        // the next dictation starts its own capture instead of inheriting this
+        // one's half-finished read of a window the user has already left.
+        drop(self.outer.lock().take());
     }
 }
 

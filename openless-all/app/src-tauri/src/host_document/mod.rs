@@ -45,6 +45,8 @@ pub(crate) use macos::{KeyboardDelivery, KeyboardDeliveryOutcome};
 
 // `minimal_edit` is currently used only by the macOS observation callback; no consumer on non-macOS builds.
 #[allow(unused_imports)]
+pub use openless_core::dictation_context::CaptureScope;
+pub use openless_core::dictation_context::EnrichedContext;
 pub use openless_core::host_document::{
     edit_is_within_typed_text, is_vocab_worthy, learned_rule, minimal_edit, plan_window,
     utf16_offset_to_char_offset, window_around_cursor, DocumentWindow, EditPair, LearnedRule,
@@ -293,6 +295,92 @@ pub(crate) fn is_terminal_bundle_id(bundle_id: &str) -> bool {
     bundle_id_starts_with_any(bundle_id, TERMINAL_BUNDLE_PREFIXES)
 }
 
+/// Apps whose **outer** text is never read, even though their caret layer is
+/// fine. Both categories share one property: the visible text is not "what the
+/// user is writing", it is a wall of unrelated content that would swamp the
+/// prompt with other people's numbers and code.
+///
+/// This is not the security gate — [`evaluate_gate`] remains the only thing that
+/// decides whether *anything* may be read — it only limits how far out the read
+/// goes on an app that was already allowed.
+const OUTER_CAPTURE_DENY_BUNDLES: &[&str] = &[
+    "com.microsoft.excel",
+    "com.apple.iwork.numbers",
+    "dev.zed.zed",
+    // The blueprint denylists WeChat: its visible text is a list of other
+    // people's messages, not the sentence being written. The caret layer still
+    // works, and the machine-local allow list can lift this.
+    "com.tencent.xinwechat",
+];
+
+/// Pages where the visible text is a list of other people's messages rather than
+/// the document being written. The caret layer still works.
+const OUTER_CAPTURE_DENY_URL_PREFIXES: &[&str] = &[
+    "https://docs.google.com/",
+    "https://mail.google.com/",
+    "https://web.whatsapp.com/",
+    "https://www.notion.so/",
+];
+
+/// Per-machine override for [`OUTER_CAPTURE_DENY_BUNDLES`], comma-separated
+/// bundle-id prefixes (`OPENLESS_OUTER_CAPTURE_ALLOW=com.microsoft.excel`).
+///
+/// A machine-local escape hatch rather than a preference: the blueprint wants
+/// WeChat both denylisted and specialised, and there is no UI for "read the
+/// spreadsheet after all" that would not read as a privacy control.
+const OUTER_CAPTURE_ALLOW_ENV: &str = "OPENLESS_OUTER_CAPTURE_ALLOW";
+
+/// Dev kill switch: `OPENLESS_OUTER_CAPTURE=0` disables the concurrent capture
+/// entirely (the caret read at key-down is unaffected).
+const OUTER_CAPTURE_ENV: &str = "OPENLESS_OUTER_CAPTURE";
+
+/// Whether the concurrent outer capture may run at all.
+pub fn outer_capture_enabled() -> bool {
+    !matches!(
+        std::env::var(OUTER_CAPTURE_ENV).as_deref(),
+        Ok("0") | Ok("false") | Ok("off")
+    )
+}
+
+fn outer_capture_allow_prefixes() -> Vec<String> {
+    std::env::var(OUTER_CAPTURE_ALLOW_ENV)
+        .map(|value| {
+            value
+                .split(',')
+                .map(|entry| entry.trim().to_ascii_lowercase())
+                .filter(|entry| !entry.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Which layers this app/URL may expose. Pure policy, unit-tested.
+pub fn outer_capture_scope(bundle_id: &str, url: Option<&str>) -> CaptureScope {
+    outer_capture_scope_with(bundle_id, url, &outer_capture_allow_prefixes())
+}
+
+fn outer_capture_scope_with(
+    bundle_id: &str,
+    url: Option<&str>,
+    allow: &[String],
+) -> CaptureScope {
+    let bundle = bundle_id.to_ascii_lowercase();
+    let allowed = allow.iter().any(|prefix| bundle.starts_with(prefix));
+    if !allowed && bundle_id_starts_with_any(bundle_id, OUTER_CAPTURE_DENY_BUNDLES) {
+        return CaptureScope::CursorOnly;
+    }
+    if let Some(url) = url {
+        let lowered = url.to_ascii_lowercase();
+        if OUTER_CAPTURE_DENY_URL_PREFIXES
+            .iter()
+            .any(|prefix| lowered.starts_with(prefix))
+        {
+            return CaptureScope::CursorOnly;
+        }
+    }
+    CaptureScope::Full
+}
+
 /// Gate decision. Returns `Some(reason)` to block, `None` to allow.
 ///
 /// Checks are ordered by cost: Secure Input and bundle prefixes need no AX and are decided
@@ -374,6 +462,57 @@ pub(crate) async fn probe_around_cursor_for_target(
     {
         windows_probe(budget_chars, Some(target)).await
     }
+}
+
+/// Collect the outer layers on the caller's own thread.
+///
+/// Runs on the dedicated `openless-context-capture` thread: AX is a blocking API
+/// and this work must never sit on a runtime worker. Returns `None` when nothing
+/// usable was collected — the recording is unaffected either way.
+#[cfg(target_os = "macos")]
+pub(crate) fn collect_enriched_blocking(
+    target: Option<crate::selection::SelectionInsertionTarget>,
+    light: Option<DocumentWindow>,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Option<EnrichedContext> {
+    let gate = GateInputs {
+        secure_input: crate::unicode_keystroke::is_secure_input_enabled(),
+        bundle_id: target
+            .as_ref()
+            .and_then(crate::selection::bundle_id_for_target)
+            .or_else(|| crate::selection::current_front_app_parts().1),
+        role: None,
+        subrole: None,
+    };
+    match macos::collect_outer_blocking(
+        gate,
+        target,
+        light,
+        cancel,
+        macos::OuterBudget::default(),
+    ) {
+        macos::OuterOutcome::Captured(context) => Some(*context),
+        macos::OuterOutcome::Blocked(reason) => {
+            log::info!(
+                "[context-capture] blocked reason={} — no outer layers read",
+                reason.as_str()
+            );
+            None
+        }
+        macos::OuterOutcome::Unavailable(why) => {
+            log::info!("[context-capture] unavailable reason={why}");
+            None
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn collect_enriched_blocking(
+    _target: Option<crate::selection::SelectionInsertionTarget>,
+    _light: Option<DocumentWindow>,
+    _cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Option<EnrichedContext> {
+    None
 }
 
 /// Read with diagnostics. Used by the debug command; during installation verification
@@ -805,5 +944,62 @@ mod tests {
     async fn windows_probe_never_reports_unsupported() {
         let result = probe_around_cursor(DEFAULT_BUDGET_CHARS).await;
         assert_ne!(result.status, HostDocumentStatus::Unsupported);
+    }
+
+    #[test]
+    fn denylisted_apps_and_pages_keep_the_caret_layer_only() {
+        assert_eq!(
+            outer_capture_scope_with("com.microsoft.Excel", None, &[]),
+            CaptureScope::CursorOnly
+        );
+        assert_eq!(
+            outer_capture_scope_with("dev.zed.Zed", None, &[]),
+            CaptureScope::CursorOnly
+        );
+        assert_eq!(
+            outer_capture_scope_with(
+                "com.google.Chrome",
+                Some("https://docs.google.com/document/d/1/edit"),
+                &[]
+            ),
+            CaptureScope::CursorOnly
+        );
+        assert_eq!(
+            outer_capture_scope_with("com.microsoft.VSCode", None, &[]),
+            CaptureScope::Full
+        );
+        assert_eq!(
+            outer_capture_scope_with("com.google.Chrome", Some("https://example.com/x"), &[]),
+            CaptureScope::Full
+        );
+        // WeChat keeps only the caret layer unless the machine allows it.
+        assert_eq!(
+            outer_capture_scope_with("com.tencent.xinWeChat", None, &[]),
+            CaptureScope::CursorOnly
+        );
+    }
+
+    #[test]
+    fn the_machine_local_allow_list_only_lifts_the_bundle_rule() {
+        let allow = vec!["com.microsoft.excel".to_string()];
+        assert_eq!(
+            outer_capture_scope_with("com.microsoft.Excel", None, &allow),
+            CaptureScope::Full
+        );
+        // Lifting the bundle rule does not lift the URL rule: the page denylist
+        // is about the content, not the app.
+        assert_eq!(
+            outer_capture_scope_with(
+                "com.microsoft.Excel",
+                Some("https://docs.google.com/spreadsheets/d/1"),
+                &allow
+            ),
+            CaptureScope::CursorOnly
+        );
+        // The URL check is case-insensitive and prefix-based.
+        assert_eq!(
+            outer_capture_scope_with("com.google.Chrome", Some("HTTPS://DOCS.GOOGLE.COM/d/1"), &[]),
+            CaptureScope::CursorOnly
+        );
     }
 }
