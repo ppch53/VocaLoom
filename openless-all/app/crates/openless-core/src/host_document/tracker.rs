@@ -253,7 +253,15 @@ pub struct EditTracker {
     deadline: Instant,
     last_modification_at: Option<Instant>,
     snapshot_due: Option<Instant>,
+    pending_enter: Option<PendingEnter>,
     finished: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PendingEnter {
+    pressed_at: Instant,
+    snapshot_due: Instant,
+    recent_change: bool,
 }
 
 impl EditTracker {
@@ -280,6 +288,7 @@ impl EditTracker {
             last_nonempty_full: String::new(),
             last_modification_at: None,
             snapshot_due: None,
+            pending_enter: None,
             finished: false,
         }
     }
@@ -290,6 +299,9 @@ impl EditTracker {
     /// successful or not.
     pub fn next_snapshot_due(&self) -> Option<Instant> {
         self.snapshot_due
+            .into_iter()
+            .chain(self.pending_enter.map(|enter| enter.snapshot_due))
+            .min()
     }
 
     pub fn is_anchored(&self) -> bool {
@@ -323,6 +335,7 @@ impl EditTracker {
         // The read happened: whatever asked for it is satisfied.
         self.snapshot_due = None;
         self.saw_snapshot = true;
+        let changed = normalize_text(&text) != normalize_text(&self.current_full);
         self.current_full = text.clone();
         if !text.trim().is_empty() {
             self.last_nonempty_full = text.clone();
@@ -343,25 +356,53 @@ impl EditTracker {
             }
             return Outcome::Tracking;
         }
-        if normalize_text(&text) != normalize_text(&self.original_full) {
+        if changed {
             // Sliding window: the countdown restarts on every change, so a user
             // editing slowly still gets a full window after the last keystroke.
             self.last_modification_at = Some(at);
             self.deadline = at + self.config.window;
         }
+        // A keyDown precedes the target app's Enter handling (including IME
+        // candidate commit). Early notifications may update the cache, but may
+        // not satisfy the required read that starts after the debounce deadline.
+        if self
+            .pending_enter
+            .is_some_and(|enter| at < enter.snapshot_due)
+        {
+            return Outcome::Tracking;
+        }
+        let enter = self.pending_enter.take();
         // A cleared box is the send case: the text worth comparing is the last
         // non-empty snapshot, not the empty field in front of us.
         if self.current_full.trim().is_empty() && !self.last_nonempty_full.trim().is_empty() {
             return self.settle(Trigger::ClearInputBox, at);
         }
+        if let Some(enter) = enter {
+            // The change can first become visible *after* Enter when an IME
+            // commits its candidate. An unchanged late Enter is not a boundary.
+            if enter.recent_change
+                || self
+                    .last_modification_at
+                    .is_some_and(|changed_at| changed_at >= enter.pressed_at)
+            {
+                return self.settle(Trigger::PressEnter, at);
+            }
+        }
         self.snapshot_due = None;
         Outcome::Tracking
     }
 
-    fn on_snapshot_unavailable(&mut self, _at: Instant) -> Outcome {
+    fn on_snapshot_unavailable(&mut self, at: Instant) -> Outcome {
         // No content, but the request is answered: otherwise the host would read
         // the same unreadable field again on every loop rotation.
         self.snapshot_due = None;
+        if self
+            .pending_enter
+            .is_some_and(|enter| at >= enter.snapshot_due)
+        {
+            self.pending_enter = None;
+            log::info!("[learn-tracker] Enter snapshot unavailable; continuing observation");
+        }
         Outcome::Tracking
     }
 
@@ -370,18 +411,22 @@ impl EditTracker {
             return Outcome::Tracking;
         }
         if key == EditKey::Enter {
-            // `press_enter`: Enter within a second of a change means the user
-            // finished the message. A later Enter is not a boundary by itself —
-            // chat apps clear the box next, which settles via `ClearInputBox`.
-            if self
-                .last_modification_at
-                .is_some_and(|changed_at| at.saturating_duration_since(changed_at) <= self.config.press_enter_window)
-            {
-                return self.settle(Trigger::PressEnter, at);
-            }
-            self.snapshot_due = Some(at + self.config.snapshot_debounce);
+            let recent_change = self.last_modification_at.is_some_and(|changed_at| {
+                at.saturating_duration_since(changed_at) <= self.config.press_enter_window
+            });
+            self.pending_enter = Some(PendingEnter {
+                pressed_at: at,
+                snapshot_due: at + self.config.snapshot_debounce,
+                recent_change,
+            });
+            log::info!(
+                "[learn-tracker] Enter awaiting snapshot debounce_ms={} recent_change={recent_change}",
+                self.config.snapshot_debounce.as_millis(),
+            );
             return Outcome::Tracking;
         }
+        // More typing means the user continued editing rather than finishing.
+        self.pending_enter = None;
         // Channel B: a keystroke only restarts the window once it has actually
         // broken our sentence. Arrows, modifiers and keys pressed while our text
         // is still intact must not extend the observation.
@@ -416,6 +461,9 @@ impl EditTracker {
             // No read request here: the host polls the field once per rotation
             // while the baseline is missing, and asking on every tick would make it
             // read the whole document thirty times a second.
+            return Outcome::Tracking;
+        }
+        if self.pending_enter.is_some() {
             return Outcome::Tracking;
         }
         if at >= self.deadline {
@@ -703,6 +751,12 @@ mod tests {
             key: EditKey::Enter,
             at: changed_at + Duration::from_millis(600),
         });
+        assert_eq!(outcome, Outcome::Tracking);
+        let outcome = snapshot(
+            &mut quick,
+            "识别出来",
+            changed_at + Duration::from_millis(700),
+        );
         assert_eq!(settled(&outcome).trigger, Trigger::PressEnter);
 
         let mut slow = new_tracker("识别车", start);
@@ -716,18 +770,168 @@ mod tests {
             }),
             Outcome::Tracking
         );
+        assert_eq!(
+            snapshot(
+                &mut slow,
+                "识别出来",
+                changed_at + Duration::from_millis(1500)
+            ),
+            Outcome::Tracking
+        );
         // Enter is only a boundary right after a change; a second fix and a
         // quick Enter settles that one instead.
         snapshot(
             &mut slow,
             "识别出来了",
-            changed_at + Duration::from_millis(1500),
+            changed_at + Duration::from_millis(1600),
         );
         let outcome = slow.on_event(TrackerEvent::EditKey {
             key: EditKey::Enter,
-            at: changed_at + Duration::from_millis(1600),
+            at: changed_at + Duration::from_millis(1700),
         });
+        assert_eq!(outcome, Outcome::Tracking);
+        let outcome = snapshot(
+            &mut slow,
+            "识别出来了",
+            changed_at + Duration::from_millis(1800),
+        );
         assert_eq!(settled(&outcome).trigger, Trigger::PressEnter);
+    }
+
+    #[test]
+    fn enter_waits_for_the_latest_ime_commit_snapshot() {
+        let start = Instant::now();
+        let mut tracker = new_tracker("我想买 iPhone 多。", start);
+        snapshot(&mut tracker, "我想买 iPhone 多。", start);
+        let entered = start + Duration::from_secs(1);
+        assert_eq!(
+            tracker.on_event(TrackerEvent::EditKey {
+                key: EditKey::Enter,
+                at: entered
+            }),
+            Outcome::Tracking
+        );
+        let due = entered + DEFAULT_SNAPSHOT_DEBOUNCE;
+        assert_eq!(tracker.next_snapshot_due(), Some(due));
+        assert_eq!(
+            snapshot(
+                &mut tracker,
+                "我想买 iPhone du。",
+                entered + Duration::from_millis(30)
+            ),
+            Outcome::Tracking
+        );
+        assert_eq!(
+            tracker.next_snapshot_due(),
+            Some(due),
+            "early AX notifications must not consume the Enter read"
+        );
+        assert_eq!(
+            tracker.on_event(TrackerEvent::Tick { at: due }),
+            Outcome::Tracking
+        );
+        let outcome = snapshot(&mut tracker, "我想买 iPhone duo。", due);
+        assert_eq!(settled(&outcome).trigger, Trigger::PressEnter);
+        assert_eq!(settled(&outcome).edited_full, "我想买 iPhone duo。");
+    }
+
+    #[test]
+    fn enter_send_uses_the_latest_nonempty_snapshot_after_the_debounce() {
+        let start = Instant::now();
+        let mut tracker = new_tracker("我们用扣得克斯。", start);
+        snapshot(&mut tracker, "我们用扣得克斯。", start);
+        snapshot(&mut tracker, "我们用Code。", start + Duration::from_secs(1));
+        let entered = start + Duration::from_millis(1100);
+        tracker.on_event(TrackerEvent::EditKey {
+            key: EditKey::Enter,
+            at: entered,
+        });
+        assert_eq!(
+            snapshot(
+                &mut tracker,
+                "我们用Codex。",
+                entered + Duration::from_millis(20)
+            ),
+            Outcome::Tracking
+        );
+        assert_eq!(
+            snapshot(&mut tracker, "", entered + Duration::from_millis(30)),
+            Outcome::Tracking
+        );
+        let outcome = snapshot(&mut tracker, "", entered + DEFAULT_SNAPSHOT_DEBOUNCE);
+        assert_eq!(settled(&outcome).trigger, Trigger::ClearInputBox);
+        assert_eq!(settled(&outcome).edited_full, "我们用Codex。");
+    }
+
+    #[test]
+    fn an_unavailable_enter_read_does_not_settle_the_stale_snapshot_or_spin() {
+        let start = Instant::now();
+        let mut tracker = new_tracker("我们用扣得克斯。", start);
+        snapshot(&mut tracker, "我们用扣得克斯。", start);
+        snapshot(&mut tracker, "我们用Code。", start + Duration::from_secs(1));
+        let entered = start + Duration::from_millis(1100);
+        tracker.on_event(TrackerEvent::EditKey {
+            key: EditKey::Enter,
+            at: entered,
+        });
+        assert_eq!(
+            tracker.on_event(TrackerEvent::SnapshotUnavailable {
+                at: entered + DEFAULT_SNAPSHOT_DEBOUNCE
+            }),
+            Outcome::Tracking
+        );
+        assert_eq!(tracker.next_snapshot_due(), None);
+    }
+
+    #[test]
+    fn typing_after_enter_cancels_the_pending_boundary() {
+        let start = Instant::now();
+        let mut tracker = new_tracker("我们用扣得克斯。", start);
+        snapshot(&mut tracker, "我们用扣得克斯。", start);
+        snapshot(&mut tracker, "我们用Code。", start + Duration::from_secs(1));
+        let entered = start + Duration::from_millis(1100);
+        tracker.on_event(TrackerEvent::EditKey {
+            key: EditKey::Enter,
+            at: entered,
+        });
+        tracker.on_event(TrackerEvent::EditKey {
+            key: EditKey::Character,
+            at: entered + Duration::from_millis(20),
+        });
+        assert_eq!(
+            snapshot(
+                &mut tracker,
+                "我们用Codex。",
+                entered + Duration::from_millis(150)
+            ),
+            Outcome::Tracking
+        );
+    }
+
+    #[test]
+    fn repeated_identical_snapshots_do_not_extend_the_observation_window() {
+        let start = Instant::now();
+        let mut tracker = new_tracker("我们用扣得克斯。", start);
+        snapshot(&mut tracker, "我们用扣得克斯。", start);
+        snapshot(
+            &mut tracker,
+            "我们用Codex。",
+            start + Duration::from_secs(1),
+        );
+        for second in [3, 6, 10, 15] {
+            assert_eq!(
+                snapshot(
+                    &mut tracker,
+                    "我们用Codex。",
+                    start + Duration::from_secs(second)
+                ),
+                Outcome::Tracking
+            );
+        }
+        let outcome = tracker.on_event(TrackerEvent::Tick {
+            at: start + Duration::from_secs(16),
+        });
+        assert_eq!(settled(&outcome).trigger, Trigger::TrackTimeout);
     }
 
     #[test]

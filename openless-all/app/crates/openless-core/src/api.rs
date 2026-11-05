@@ -2785,6 +2785,13 @@ impl EditObservationSink for CoreEditObservationSink {
         // Fire and forget: the extraction must never delay or fail the dictation
         // that already finished.
         self.task_spawner.spawn(Box::pin(async move {
+            let started = std::time::Instant::now();
+            log::info!(
+                "[learn-trait] request generation={expected_generation} inserted_chars={} original_chars={} edited_chars={}",
+                auto_learn.refined_text.chars().count(),
+                original_full.chars().count(),
+                edited_full.chars().count(),
+            );
             let raw = match crate::cloud_providers::run_trait_extraction(
                 credentials.as_ref(),
                 &auto_learn.context,
@@ -2798,15 +2805,23 @@ impl EditObservationSink for CoreEditObservationSink {
                     return;
                 }
             };
-            let extraction = match crate::trait_extract::parse_extraction(&raw)
+            let parsed = crate::trait_extract::parse_extraction(&raw);
+            let candidate_chars = parsed.as_ref().ok().map(|pair| (
+                pair.wrong_phrase.chars().count(),
+                pair.correct_term.chars().count(),
+            ));
+            let extraction = match parsed
                 .and_then(|parsed| crate::trait_extract::accept(parsed, &original_full, &edited_full))
             {
                 Ok(extraction) => extraction,
                 Err(reason) => {
                     log::info!(
-                        "[learn-trait] discarded reason={} answer_chars={}",
+                        "[learn-trait] discarded generation={expected_generation} reason={} answer_chars={} wrong_chars={:?} correct_chars={:?} elapsed_ms={}",
                         reason.as_str(),
-                        raw.chars().count()
+                        raw.chars().count(),
+                        candidate_chars.map(|pair| pair.0),
+                        candidate_chars.map(|pair| pair.1),
+                        started.elapsed().as_millis(),
                     );
                     return;
                 }
@@ -8746,32 +8761,48 @@ impl OpenLessBackend {
         }
 
         if engine_result.raw_text.trim().is_empty() {
-            let error = BackendError::new(
-                BackendErrorCode::Provider,
-                "transcription provider returned an empty transcript",
-            );
-            self.mark_dictation_failed(session_id, &error);
-            self.persist_failed_dictation(
-                &context,
-                session_id,
-                "emptyTranscript",
-                engine_result.raw_text.clone(),
-                String::new(),
-                None,
-                Some(engine_result.duration_ms),
-                engine_result.asr_ms,
-                None,
-                engine_result.has_audio_recording,
-                false,
-                engine_result.asr_call_label.clone(),
-                engine_result.llm_call_label.clone(),
-            );
-            let _ = self.cancel_text_insertion(session_id).await;
+            // Silence is a normal no-op. Reserve terminal ownership without
+            // emitting a cancellation card; publish Idle after resource cleanup.
+            let active = {
+                let mut state = self.state.write().expect("backend state lock poisoned");
+                let active = state.dictation.session_id == Some(session_id)
+                    && matches!(
+                        state.dictation.phase,
+                        DictationPhase::Transcribing | DictationPhase::Polishing
+                    );
+                if active {
+                    state.dictation.phase = DictationPhase::Cancelled;
+                    state.dictation.message = None;
+                    self.phase_changed.notify_waiters();
+                }
+                active
+            };
+            if !active {
+                self.cleanup_voice_activation_after_dictation(session_id)
+                    .await;
+                return Err(BackendError::new(
+                    BackendErrorCode::Cancelled,
+                    "empty dictation session was replaced",
+                ));
+            }
+            log::info!("[dictation] session_id={session_id} empty transcript; finished silently");
+            self.remove_recording_draft(session_id);
+            let _ = self.cancel_session_adapters(session_id).await;
             let _ = self.hide_dictation_feedback(session_id);
-            self.reset_dictation_session(session_id);
+            self.reset_dictation_session_with_idle_event(session_id, true);
             self.cleanup_voice_activation_after_dictation(session_id)
                 .await;
-            return Err(error);
+            if let Err(error) = self.cleanup_cloud_note(session_id, true) {
+                log::warn!("empty dictation cleanup failed: {error}");
+            }
+            return Ok(DictationResult {
+                session_id,
+                raw_text: String::new(),
+                polished_text: String::new(),
+                polish_source: None,
+                duration_ms: engine_result.duration_ms,
+                inserted: crate::types::InsertStatus::NotRequested,
+            });
         }
 
         engine_result.polished_text = crate::streaming_insert::apply_chinese_script_preference(
@@ -9288,6 +9319,10 @@ impl OpenLessBackend {
     }
 
     fn reset_dictation_session(&self, session_id: SessionId) {
+        self.reset_dictation_session_with_idle_event(session_id, false);
+    }
+
+    fn reset_dictation_session_with_idle_event(&self, session_id: SessionId, publish_idle: bool) {
         // Match modifier-grace dispatch's hotkey -> state lock order. Clearing
         // the physical generation must precede exposing Idle/releasing audio;
         // otherwise an accepted successor press can be erased by this terminal.
@@ -9305,6 +9340,12 @@ impl OpenLessBackend {
         state.silence_monitor = None;
         state.transcripts.remove(&session_id);
         state.recording_fault_cleanup = None;
+        if publish_idle {
+            self.events.publish(
+                Some(session_id),
+                BackendEventKind::DictationStateChanged(state.dictation.clone()),
+            );
+        }
         hotkey.terminal(std::time::Instant::now());
         self.phase_changed.notify_waiters();
         drop(state);
@@ -15316,8 +15357,7 @@ mod tests {
             let id = start_voice_test_session(&backend, None, true).await;
             let result = backend.stop_dictation_session(id).await;
             let history = backend.list_history().unwrap();
-            assert_eq!(history.len(), 1);
-            assert_eq!(history[0].raw_transcript, body);
+            assert_eq!(history.len(), usize::from(!body.is_empty()));
             let final_transcript =
                 backend
                     .replay_events_after(0)
@@ -15331,14 +15371,14 @@ mod tests {
                     });
             assert_eq!(final_transcript.as_deref(), Some(body));
             if body.is_empty() {
-                assert!(result.is_err());
-                assert!(history[0].final_text.is_empty());
+                assert!(result.unwrap().polished_text.is_empty());
                 assert!(polisher.inputs().is_empty());
                 assert!(!inserter.actions().iter().any(|action| matches!(
                     action,
                     FixtureInsertionAction::Insert { .. } | FixtureInsertionAction::Write { .. }
                 )));
             } else {
+                assert_eq!(history[0].raw_transcript, body);
                 assert_eq!(result.unwrap().polished_text, "完整正文");
                 assert_eq!(history[0].final_text, "完整正文");
                 assert_eq!(polisher.inputs(), vec![body]);
@@ -15678,9 +15718,16 @@ mod tests {
                     .unwrap();
             } else {
                 let result = backend.stop_dictation_session(id).await;
-                assert_eq!(result.is_ok(), outcome == "success");
+                assert_eq!(result.is_ok(), matches!(outcome, "success" | "empty"));
                 if let Ok(result) = result {
-                    assert_eq!(result.polished_text, "polished private text");
+                    assert_eq!(
+                        result.polished_text,
+                        if outcome == "empty" {
+                            ""
+                        } else {
+                            "polished private text"
+                        }
+                    );
                 }
             }
             assert!(backend.list_history().unwrap().is_empty(), "{outcome}");
@@ -16639,7 +16686,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_transcript_persists_a_failed_history_entry_without_activity() {
+    async fn empty_raw_transcript_leaves_no_history_or_activity() {
         let data_dir = std::env::temp_dir().join(format!(
             "openless-core-empty-transcript-history-{}",
             uuid::Uuid::new_v4().simple()
@@ -16682,21 +16729,17 @@ mod tests {
         backend.start().await.unwrap();
 
         let session_id = backend.start_dictation().await.unwrap();
-        let error = backend
+        let result = backend
             .stop_dictation()
             .await
-            .expect_err("empty transcript must fail");
+            .expect("empty raw transcript must finish silently");
 
-        assert_eq!(error.code, BackendErrorCode::Provider);
+        assert_eq!(result.session_id, session_id);
+        assert_eq!(result.inserted, crate::types::InsertStatus::NotRequested);
         let history = backend.list_history().unwrap();
-        assert_eq!(history.len(), 1);
-        assert_eq!(history[0].id, session_id.to_string());
-        assert_eq!(history[0].error_code.as_deref(), Some("emptyTranscript"));
-        assert_eq!(
-            history[0].insert_status,
-            crate::types::HistoryInsertStatus::Failed
-        );
+        assert!(history.is_empty());
         assert!(backend.list_activity().unwrap().is_empty());
+        assert_eq!(backend.snapshot().dictation.phase, DictationPhase::Idle);
 
         let _ = std::fs::remove_dir_all(data_dir);
     }
@@ -17325,6 +17368,95 @@ mod tests {
                 HostAction::HideDictationFeedback
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn empty_recognition_finishes_silently_without_polish_insertion_or_error() {
+        use crate::testing::{
+            FixtureAudioRecorder, FixtureInsertionAction, FixtureTextInserter, FixtureTextPolisher,
+            FixtureTranscriptionEngine,
+        };
+
+        for transcript in ["", " \n\t"] {
+            let data_dir = TestDataDir::new("silent-empty-dictation");
+            let recorder = FixtureAudioRecorder::new(vec![vec![1, 0, 2, 0]], vec![]);
+            let polisher = FixtureTextPolisher::successful("must never be inserted");
+            let inserter = FixtureTextInserter::with_outcome(InsertOutcome::Inserted);
+            let host = Arc::new(FakeHost::default());
+            let engine = crate::dictation_engine::PipelineDictationEngine::new(
+                Arc::new(recorder.clone()),
+                Arc::new(FixtureTranscriptionEngine::successful(transcript, 1000)),
+                Arc::new(polisher.clone()),
+            );
+            let backend = OpenLessBackend::new(
+                BackendConfig {
+                    data_dir: data_dir.path().to_path_buf(),
+                    ..BackendConfig::default()
+                },
+                BackendDependencies {
+                    host_actions: host.clone(),
+                    text_inserter: Arc::new(inserter.clone()),
+                    dictation_engine: Arc::new(engine),
+                    credential_store: llm_configured_credentials(),
+                    ..BackendDependencies::unsupported()
+                },
+            )
+            .unwrap();
+            let mut preferences = backend.get_preferences();
+            preferences.streaming_insert = true;
+            backend.set_preferences(preferences).unwrap();
+            let mut events = backend.subscribe();
+            backend.start().await.unwrap();
+            let session_id = backend
+                .start_dictation_with_options(DictationStartOptions {
+                    style_pack_id: Some("builtin.structured".into()),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            let result = backend.stop_dictation().await.unwrap();
+            assert_eq!(result.inserted, crate::types::InsertStatus::NotRequested);
+            assert!(result.raw_text.is_empty() && result.polished_text.is_empty());
+            assert!(polisher.inputs().is_empty());
+            assert_eq!(recorder.stop_count(), 1);
+            assert_eq!(
+                inserter.actions(),
+                vec![
+                    FixtureInsertionAction::Prepare(session_id),
+                    FixtureInsertionAction::Cancel(session_id)
+                ]
+            );
+            assert!(backend.list_history().unwrap().is_empty());
+            assert!(backend.list_activity().unwrap().is_empty());
+            assert_eq!(backend.snapshot().dictation.phase, DictationPhase::Idle);
+            while let Ok(event) = events.try_recv() {
+                assert!(!matches!(
+                    event.kind,
+                    BackendEventKind::DictationCompleted(_) | BackendEventKind::Notification(_)
+                ));
+                if let BackendEventKind::DictationStateChanged(state) = event.kind {
+                    assert!(!matches!(
+                        state.phase,
+                        DictationPhase::Polishing
+                            | DictationPhase::Inserting
+                            | DictationPhase::Failed
+                            | DictationPhase::Cancelled
+                    ));
+                }
+            }
+            assert_eq!(
+                host.0.lock().unwrap().as_slice(),
+                &[
+                    HostAction::ShowDictationFeedback,
+                    HostAction::HideDictationFeedback
+                ]
+            );
+            let next = backend
+                .start_dictation()
+                .await
+                .expect("silence must release the shared voice lease");
+            backend.cancel_dictation(Some(next)).await.unwrap();
+        }
     }
 
     #[tokio::test]

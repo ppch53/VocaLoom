@@ -1876,6 +1876,7 @@ fn run_edit_watch_loop(
 
         let started = Instant::now();
         let mut end_reason = "disarmed";
+        let mut identity_due = Instant::now();
         loop {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -1890,17 +1891,23 @@ fn run_edit_watch_loop(
                 end_reason = "track ceiling";
                 break;
             }
-            // Channel A, first half: has the user moved to another input box?
-            let identity_changed = input_box_changed(&ctx, &bundle_id, &input_box_id);
-            if identity_changed {
-                let at = Instant::now();
-                feed_edit_event(&ctx, TrackerEvent::Identity { changed: true, at });
-                end_reason = "input box changed";
-                break;
+            let read_due = should_read_field(&ctx);
+            // A key callback wakes the runloop so its debounce is noticed, but
+            // must not cause a blocking focus query for every key. Check focus
+            // on the normal rotation and before a scheduled field read instead.
+            if Instant::now() >= identity_due || read_due {
+                let identity_changed = input_box_changed(&ctx, &bundle_id, &input_box_id);
+                identity_due = Instant::now() + ROTATION;
+                if identity_changed {
+                    let at = Instant::now();
+                    feed_edit_event(&ctx, TrackerEvent::Identity { changed: true, at });
+                    end_reason = "input box changed";
+                    break;
+                }
             }
             // Channel A, second half: read the field on the poll, or when a
             // keystroke asked for a debounced read.
-            if should_read_field(&ctx) {
+            if read_due {
                 let at = Instant::now();
                 match read_field_once(&ctx) {
                     Some(text) => feed_edit_event(&ctx, TrackerEvent::Snapshot { text, at }),
@@ -1912,7 +1919,12 @@ fn run_edit_watch_loop(
                 end_reason = "settled";
                 break;
             }
-            let result = CFRunLoop::run_in_mode(mode, wait_before_rotation(&ctx), false);
+            // Re-evaluate deadlines after each source callback: Enter can request
+            // a 100ms read while an earlier one-second rotation is still waiting.
+            let wait = wait_before_rotation(&ctx)
+                .min(identity_due.saturating_duration_since(Instant::now()))
+                .max(MIN_WAIT);
+            let result = CFRunLoop::run_in_mode(mode, wait, true);
             // Finished means the runloop has no input source — the observer's source
             // is installed, so this normally cannot happen; if it does, the focused
             // element is gone. Stop.

@@ -991,16 +991,7 @@ impl DictationEngine for PipelineDictationEngine {
             let asr_transcript =
                 (transcript.text != original_asr_text).then_some(original_asr_text);
             if !context.recording.archive_successful_recording {
-                if transcript.text.trim().is_empty() {
-                    demote_failed_archive(
-                        archive.as_ref(),
-                        context.output_target,
-                        &mut has_audio_recording,
-                    )
-                    .await;
-                } else {
-                    discard_ephemeral_archive(archive.as_ref(), &mut has_audio_recording).await;
-                }
+                discard_ephemeral_archive(archive.as_ref(), &mut has_audio_recording).await;
             }
             publish_progress(
                 &session,
@@ -1017,7 +1008,7 @@ impl DictationEngine for PipelineDictationEngine {
             // Optional polish may be skipped after fallback; an explicit translation is still required.
             let translation_active = context.polish.translation_active;
             let uses_polisher = context.uses_llm_polisher()
-                && !(context.voice_activation.is_some() && transcript.text.trim().is_empty())
+                && !transcript.text.trim().is_empty()
                 && !skips_polish_for_short_text
                 && (!local_fallback_used || translation_active);
             log::info!(

@@ -196,10 +196,10 @@ pub fn accept(
         return Err(ExtractionRejection::UnsupportedChars);
     }
     // The two anchors that make a hallucinated pair useless.
-    if !edited_full.contains(correct) {
+    if !contains_term(edited_full, correct) {
         return Err(ExtractionRejection::NotInEdited);
     }
-    if !original_full.contains(wrong) {
+    if !contains_term(original_full, wrong) {
         return Err(ExtractionRejection::NotInOriginal);
     }
     Ok(TraitExtraction {
@@ -207,6 +207,20 @@ pub fn accept(
         correct_term: correct.to_string(),
         reason: extraction.reason.trim().to_string(),
     })
+}
+
+/// Match the model's spelling against user input without treating ASCII case or
+/// layout whitespace as invented content. Keep word boundaries: `air port`
+/// must not become `airport`, and non-ASCII case folding is not implied.
+fn contains_term(field: &str, term: &str) -> bool {
+    fn normalize(value: &str) -> String {
+        value
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase()
+    }
+    normalize(field).contains(&normalize(term))
 }
 
 #[cfg(test)]
@@ -294,6 +308,27 @@ mod tests {
             .err(),
             Some(ExtractionRejection::NotInOriginal)
         );
+    }
+
+    #[test]
+    fn canonical_ascii_case_and_layout_whitespace_are_supported() {
+        let pair = TraitExtraction {
+            wrong_phrase: "IPHONE 多".into(),
+            correct_term: "iPhone Duo".into(),
+            reason: "产品名".into(),
+        };
+        let accepted = accept(pair, "想买 iphone\u{a0}多。", "想买 iPhone\t  duo。").unwrap();
+        assert_eq!(accepted.correct_term, "iPhone Duo");
+        assert!(contains_term("打开 codex", "Codex"));
+        assert!(contains_term("MacBook\n\tair", "MacBook Air"));
+    }
+
+    #[test]
+    fn normalization_does_not_invent_letters_or_remove_word_boundaries() {
+        assert!(!contains_term("买 iPhone du", "iPhone Duo"));
+        assert!(!contains_term("air port", "airport"));
+        assert!(!contains_term("AIRPORT", "Air Port"));
+        assert!(!contains_term("éclair", "Éclair"));
     }
 
     #[test]
