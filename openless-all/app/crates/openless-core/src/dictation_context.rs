@@ -535,21 +535,43 @@ impl DictationContext {
                 format!("{} · {title}", browser.domain)
             }
         });
-        let surrounding = match (
-            enriched.cursor_before.as_deref(),
-            enriched.cursor_after.as_deref(),
-        ) {
-            (Some(before), Some(after)) => {
-                Some(crate::prompts::cursor_context_input(before, after))
+        // Full captures can use the wider 1000-character surroundings. Resolve
+        // each side separately: a partial outer read must not erase a caret side
+        // that was available. CursorOnly captures keep the 600-character layer,
+        // even when the shared host read also populated wider surroundings.
+        let full_capture = enriched.scope == CaptureScope::Full;
+        let before = enriched
+            .surrounding_before
+            .as_deref()
+            .filter(|text| full_capture && !text.trim().is_empty())
+            .or(enriched.cursor_before.as_deref());
+        let after = enriched
+            .surrounding_after
+            .as_deref()
+            .filter(|text| full_capture && !text.trim().is_empty())
+            .or(enriched.cursor_after.as_deref());
+        let surrounding = match (before, after) {
+            (before, after)
+                if before.is_some_and(|text| !text.trim().is_empty())
+                    || after.is_some_and(|text| !text.trim().is_empty()) =>
+            {
+                Some(crate::prompts::cursor_context_input(
+                    before.unwrap_or_default(),
+                    after.unwrap_or_default(),
+                ))
             }
-            // The re-read failed; the read taken at key-down is still marked text.
+            // An empty/failed re-read must preserve the marked key-down context.
             _ => self.polish.cursor_context.clone(),
         };
         Some(crate::prompt_compose::ContextEnvelope {
             front_app: self.polish.front_app.clone(),
             browser: browser.filter(|value| !value.trim().is_empty()),
             personal_dictionary: self.dictionary_hits(raw_text),
-            window_visible: enriched.window_visible.clone(),
+            window_visible: if full_capture {
+                enriched.window_visible.clone()
+            } else {
+                None
+            },
             input_box_surrounding: surrounding,
         })
     }
@@ -576,7 +598,7 @@ impl DictationContext {
             if pattern.is_empty() || hits.iter().any(|(heard, _)| heard == pattern) {
                 continue;
             }
-            if crate::correction::apply_rule(raw_text, pattern, &rule.replacement) != raw_text {
+            if rule_matches_transcript(raw_text, pattern, &rule.replacement) {
                 hits.push((pattern.to_string(), rule.replacement.clone()));
             }
         }
@@ -996,6 +1018,30 @@ fn non_blank(value: &str) -> Option<String> {
 fn non_blank_owned(value: String) -> Option<String> {
     let value = value.trim();
     (!value.is_empty()).then(|| value.to_string())
+}
+
+/// Whether either spelling of a rule occurs in the text that reaches polish.
+///
+/// The literal rules run **before** polish — `apply_correction_rules` rewrites the
+/// ASR transcript in the engine — so by the time the envelope is assembled the
+/// misheard spelling is normally gone, and "would rewriting the pattern change the
+/// text?" then answers no for every rule. That is why `<personal_dictionary>`
+/// arrived empty on real machines while the same rules worked in the transcript
+/// itself. A rule counts as a hit when either:
+///
+/// * rewriting the pattern still changes the text — nothing rewrote it yet, or
+/// * the corrected spelling is there — either the pre-pass rewrote it or the
+///   recognizer already got it right. Both are useful dictionary context; this
+///   fallback does not claim to prove which rules the pre-pass applied.
+///
+/// Both tests go through the same matcher, so ASCII case folding and the
+/// script-aware boundaries agree with what actually happened to the transcript.
+fn rule_matches_transcript(raw_text: &str, pattern: &str, replacement: &str) -> bool {
+    if crate::correction::apply_rule(raw_text, pattern, replacement) != raw_text {
+        return true;
+    }
+    // Deleting the correction changes the text exactly when it occurs in it.
+    crate::correction::apply_rule(raw_text, replacement, "") != raw_text
 }
 
 #[cfg(test)]
@@ -1501,6 +1547,163 @@ mod tests {
         let turns =
             eligible_polish_context_turns(sessions, "builtin.structured", false, Some("window-a"));
         assert!(turns.is_empty());
+    }
+
+    fn manual_rule(pattern: &str, replacement: &str) -> crate::types::CorrectionRule {
+        crate::types::CorrectionRule {
+            id: format!("{pattern}->{replacement}"),
+            pattern: pattern.into(),
+            replacement: replacement.into(),
+            enabled: true,
+            created_at: String::new(),
+            source: crate::types::RuleSource::Manual,
+        }
+    }
+
+    /// The engine applies the literal rules **before** polish, so the envelope is
+    /// assembled from text the rules already rewrote. The hit test has to see that,
+    /// otherwise `<personal_dictionary>` is always empty in the field — the bug this
+    /// test pins.
+    #[test]
+    fn rules_that_already_rewrote_the_transcript_still_reach_the_dictionary_block() {
+        let mut context = DictationContext::default();
+        context.polish.enriched = Some(EnrichedContext::default());
+        context.correction_rules = vec![
+            manual_rule("扣得克斯", "Codex"),
+            manual_rule("识别车", "识别出来"),
+        ];
+
+        // Post-rewrite text: the misheard spellings are gone, the corrections are in.
+        let envelope = context.context_envelope("让 Codex 重构一下").unwrap();
+        assert_eq!(
+            envelope.personal_dictionary,
+            vec![("扣得克斯".to_string(), "Codex".to_string())],
+            "the rule that rewrote the transcript must be reported"
+        );
+
+        // Pre-rewrite text keeps working (the selection edit-plan path still calls
+        // this with the untouched transcript).
+        let envelope = context.context_envelope("让扣得克斯重构一下").unwrap();
+        assert_eq!(
+            envelope.personal_dictionary,
+            vec![("扣得克斯".to_string(), "Codex".to_string())]
+        );
+
+        // A rule that neither fired nor appears stays out.
+        context.correction_rules.push(manual_rule("从来没说过", "Nope"));
+        let envelope = context.context_envelope("让 Codex 重构一下").unwrap();
+        assert_eq!(envelope.personal_dictionary.len(), 1);
+    }
+
+    /// Step 6 collects up to 1000 characters per side around the input box; the
+    /// caret layer only holds the 600-char window from the key-down read. The
+    /// envelope used to render the narrow one, so the extra characters were paid
+    /// for and thrown away.
+    #[test]
+    fn the_envelope_prefers_the_wide_surroundings_and_falls_back_to_the_caret_window() {
+        let mut context = DictationContext::default();
+        context.polish.cursor_context = Some(format!(
+            "键按下时的上{}{}下{}",
+            crate::prompts::CURSOR_MARKER,
+            "",
+            "尾"
+        ));
+        context.polish.enriched = Some(EnrichedContext {
+            cursor_before: Some("窄上文".into()),
+            cursor_after: Some("窄下文".into()),
+            surrounding_before: Some("宽上文".into()),
+            surrounding_after: Some("宽下文".into()),
+            ..EnrichedContext::default()
+        });
+        let envelope = context.context_envelope("测试").unwrap();
+        let surrounding = envelope.input_box_surrounding.unwrap();
+        assert!(surrounding.starts_with("宽上文"));
+        assert!(surrounding.ends_with("宽下文"));
+
+        // The outer layer off (or empty): the caret window is what we have.
+        context.polish.enriched = Some(EnrichedContext {
+            cursor_before: Some("窄上文".into()),
+            cursor_after: Some("窄下文".into()),
+            surrounding_before: Some("   ".into()),
+            surrounding_after: None,
+            ..EnrichedContext::default()
+        });
+        let envelope = context.context_envelope("测试").unwrap();
+        let surrounding = envelope.input_box_surrounding.unwrap();
+        assert!(surrounding.starts_with("窄上文"));
+        assert!(surrounding.ends_with("窄下文"));
+
+        // Neither: the marked text captured at key-down.
+        context.polish.enriched = Some(EnrichedContext::default());
+        let envelope = context.context_envelope("测试").unwrap();
+        assert_eq!(
+            envelope.input_box_surrounding,
+            context.polish.cursor_context.clone()
+        );
+    }
+
+    #[test]
+    fn partial_surroundings_keep_the_other_caret_side_and_respect_cursor_only_scope() {
+        let mut context = DictationContext::default();
+        context.polish.cursor_context = Some("轻读上下文".into());
+        context.polish.enriched = Some(EnrichedContext {
+            cursor_before: Some("窄上文".into()),
+            cursor_after: Some("窄下文".into()),
+            surrounding_before: Some("宽上文".into()),
+            surrounding_after: Some("   ".into()),
+            window_visible: Some("窗口正文".into()),
+            partial: true,
+            ..EnrichedContext::default()
+        });
+        let envelope = context.context_envelope("测试").unwrap();
+        assert_eq!(
+            envelope.input_box_surrounding,
+            Some(crate::prompts::cursor_context_input("宽上文", "窄下文"))
+        );
+
+        let enriched = context.polish.enriched.as_mut().unwrap();
+        enriched.scope = CaptureScope::CursorOnly;
+        enriched.surrounding_after = Some("宽下文".into());
+        let envelope = context.context_envelope("测试").unwrap();
+        assert_eq!(
+            envelope.input_box_surrounding,
+            Some(crate::prompts::cursor_context_input("窄上文", "窄下文"))
+        );
+        assert!(envelope.window_visible.is_none());
+
+        let enriched = context.polish.enriched.as_mut().unwrap();
+        enriched.cursor_before = Some("   ".into());
+        enriched.cursor_after = Some(String::new());
+        assert_eq!(
+            context.context_envelope("测试").unwrap().input_box_surrounding,
+            context.polish.cursor_context
+        );
+    }
+
+    #[test]
+    fn post_correction_dictionary_hits_keep_word_boundaries_and_disabled_rules_out() {
+        let mut context = DictationContext::default();
+        context.polish.enriched = Some(EnrichedContext::default());
+        context.correction_rules = vec![manual_rule("扣得克斯", "Codex")];
+        assert!(context
+            .context_envelope("Codexish 是另一个名字")
+            .unwrap()
+            .personal_dictionary
+            .is_empty());
+        assert_eq!(
+            context
+                .context_envelope("用 CODEX 重构")
+                .unwrap()
+                .personal_dictionary
+                .len(),
+            1
+        );
+        context.correction_rules[0].enabled = false;
+        assert!(context
+            .context_envelope("用 Codex 重构")
+            .unwrap()
+            .personal_dictionary
+            .is_empty());
     }
 
     #[test]

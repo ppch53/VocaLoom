@@ -457,18 +457,8 @@ unsafe fn read_via_text_markers(
     let caret_start = AXTextMarkerRangeCopyStartMarker(selected_ref);
     let caret_end = AXTextMarkerRangeCopyEndMarker(selected_ref);
     let selected_text = marker_range_string(anchor, selected_ref);
-    let before_text = (caret_start.is_null())
-        .then_some(None)
-        .unwrap_or_else(|| {
-            marker_range_between(anchor, document_start, caret_start)
-                .and_then(|range| marker_range_string(anchor, range))
-        });
-    let after_text = (caret_end.is_null())
-        .then_some(None)
-        .unwrap_or_else(|| {
-            marker_range_between(anchor, caret_end, document_end)
-                .and_then(|range| marker_range_string(anchor, range))
-        });
+    let before_text = marker_text_between(anchor, document_start, caret_start);
+    let after_text = marker_text_between(anchor, caret_end, document_end);
 
     if !caret_start.is_null() {
         CFRelease(caret_start);
@@ -552,6 +542,24 @@ unsafe fn marker_range_between(
         return None;
     }
     Some(out)
+}
+
+/// 两个 marker 之间的文字；marker 为空指针（调用方没拿到那一端）时返回 `None`。
+///
+/// `marker_range_between` 的结果是 +1 引用，读完字符串必须还回去——旧代码把整段
+/// 范围直接漏掉了，每次读光标上下文都留下两个 CF 对象。
+unsafe fn marker_text_between(
+    anchor: AxUiElementRef,
+    a: CFTypeRef,
+    b: CFTypeRef,
+) -> Option<String> {
+    if a.is_null() || b.is_null() {
+        return None;
+    }
+    let range = marker_range_between(anchor, a, b)?;
+    let text = marker_range_string(anchor, range);
+    CFRelease(range);
+    text
 }
 
 /// `AXStringForTextMarkerRange(range)` 的包装；非 CFString 一律当作没有。
@@ -1436,7 +1444,7 @@ unsafe extern "C" fn value_changed_shim(
         // Every early return logs: otherwise "callback never ran" and "callback ran
         // but was filtered" look identical in the logs.
         None => {
-            log::debug!("[cursor-context] notified but AXValue is unreadable");
+            log::debug!("[learn-tracker] notified but neither field text reader is available");
             feed_edit_event(ctx, TrackerEvent::SnapshotUnavailable { at });
         }
     }
@@ -1445,9 +1453,53 @@ unsafe extern "C" fn value_changed_shim(
 /// One field read, recording when it happened so the poll can tell how quiet the
 /// notification channel is.
 unsafe fn read_field_once(ctx: &WatchContext) -> Option<String> {
-    let text = copy_string_attr(ctx.element.as_ref(), b"AXValue\0");
+    let text = read_watched_field(ctx.element.as_ref());
     if text.is_some() {
         ctx.last_read.set(Some(Instant::now()));
+    }
+    text
+}
+
+/// The whole field text of a watched element.
+///
+/// **Track A** (`AXValue`) first: the usual single-call native text path.
+/// **Track B** (text markers) second: rich-text controls may expose an element
+/// marker range and `AXStringForTextMarkerRange` without an `AXValue` at all.
+unsafe fn read_watched_field(element: AxUiElementRef) -> Option<String> {
+    if let Some(text) = copy_string_attr(element, b"AXValue\0") {
+        return Some(text);
+    }
+    read_field_via_text_markers(element)
+}
+
+/// Read the range belonging to this field, through its editable ancestor.
+/// Document-level start/end markers can cover the whole webpage, including
+/// other inputs, so they cannot be used as the baseline of a single-field watch.
+unsafe fn read_field_via_text_markers(element: AxUiElementRef) -> Option<String> {
+    let anchor = editable_ancestor(element).unwrap_or(element);
+    let text = (|| {
+        let attribute = cfstring_from_static(b"AXTextMarkerRangeForUIElement\0")?;
+        let mut range: CFTypeRef = std::ptr::null();
+        let err = AXUIElementCopyParameterizedAttributeValue(
+            anchor,
+            attribute,
+            element as CFTypeRef,
+            &mut range,
+        );
+        CFRelease(attribute);
+        if range.is_null() {
+            return None;
+        }
+        let text = if err == AX_ERROR_SUCCESS {
+            marker_range_string(anchor, range)
+        } else {
+            None
+        };
+        CFRelease(range);
+        text
+    })();
+    if anchor != element {
+        CFRelease(anchor as CFTypeRef);
     }
     text
 }
@@ -1582,7 +1634,7 @@ pub(super) fn spawn_edit_settlement_watcher(
             let baseline_utf16 = baseline.encode_utf16().count();
             if baseline_utf16 > EDIT_WATCH_MAX_UTF16 {
                 log::info!(
-                    "[learn-tracker] skipped: AXValue is {baseline_utf16} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})"
+                    "[learn-tracker] skipped: field is {baseline_utf16} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})"
                 );
                 return;
             }
@@ -1675,28 +1727,33 @@ fn grab_focused_element() -> Option<(SendableElement, String, i32, String)> {
         // 100k-character file marshalling alone can hit the timeout, and over-limit
         // documents are not watched anyway (see `EDIT_WATCH_MAX_UTF16`), so the copy
         // would be pure waste.
-        match classify_document_length(
+        //
+        // A missing `AXNumberOfCharacters` is **not** a reason to give up: the
+        // rich-text controls that report no length are also the ones with no
+        // `AXValue`, and those are exactly the ones track B can still read. The
+        // bound is applied to whatever came back instead.
+        if let DocumentLength::OverLimit(total) = classify_document_length(
             copy_index_attr(focused, b"AXNumberOfCharacters\0"),
             EDIT_WATCH_MAX_UTF16,
         ) {
-            DocumentLength::Unknown => {
-                log::info!(
-                    "[learn-tracker] skipped: AXNumberOfCharacters unavailable; refusing an unbounded AXValue read"
-                );
-                CFRelease(focused as CFTypeRef);
-                return None;
-            }
-            DocumentLength::OverLimit(total) => {
-                log::info!(
-                    "[learn-tracker] skipped: document is {total} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})"
-                );
-                CFRelease(focused as CFTypeRef);
-                return None;
-            }
-            DocumentLength::WithinLimit(_) => {}
+            log::info!(
+                "[learn-tracker] skipped: document is {total} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})"
+            );
+            CFRelease(focused as CFTypeRef);
+            return None;
         }
 
-        let baseline = copy_string_attr(focused, b"AXValue\0");
+        let baseline = match copy_string_attr(focused, b"AXValue\0") {
+            Some(text) => Some(text),
+            None => {
+                // Say it once, at arm time: from here on the per-notification reads
+                // take the same path silently.
+                log::info!(
+                    "[learn-tracker] field has no AXValue; reading through the text markers instead"
+                );
+                read_field_via_text_markers(focused)
+            }
+        };
         let mut pid: i32 = 0;
         let pid_err = AXUIElementGetPid(focused, &mut pid);
         let identifier = input_box_identifier(focused, &bundle_id, pid, true);
@@ -1704,9 +1761,16 @@ fn grab_focused_element() -> Option<(SendableElement, String, i32, String)> {
         CFRelease(focused as CFTypeRef);
 
         let Some(baseline) = baseline else {
-            log::info!("[learn-tracker] skipped: focused element has no AXValue");
+            log::info!("[learn-tracker] skipped: neither AXValue nor the text markers gave up the field text");
             return None;
         };
+        if baseline.encode_utf16().count() > EDIT_WATCH_MAX_UTF16 {
+            log::info!(
+                "[learn-tracker] skipped: field is {} UTF-16 units (limit {EDIT_WATCH_MAX_UTF16})",
+                baseline.encode_utf16().count()
+            );
+            return None;
+        }
         if pid_err != AX_ERROR_SUCCESS || pid <= 0 {
             log::info!("[learn-tracker] skipped: AXUIElementGetPid failed");
             return None;
