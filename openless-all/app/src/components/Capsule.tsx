@@ -23,9 +23,11 @@ import type {
   CapsuleStyle,
   InsertFallbackCardPayload,
   PendingCorrection,
+  VocabularyNotice,
   UserPreferences,
 } from '../lib/types';
 import { VocabSuggestionCard } from './VocabSuggestionCard';
+import { AutoLearnedNotice } from './AutoLearnedNotice';
 import { InsertFallbackCard } from './InsertFallbackCard';
 import {
   applyTranscriptEvent,
@@ -420,7 +422,7 @@ export function Capsule({ os: forcedOs }: CapsuleProps = {}) {
   // Vocab suggestion card. Uses its own event channel, not the session state machine —
   // that machine carries Esc capture, Space attachment, multi-monitor positioning, and
   // a non-session state would only pollute it.
-  const [suggestions, setSuggestions] = useState<PendingCorrection[]>([]);
+  const [suggestions, setSuggestions] = useState<VocabularyNotice[]>([]);
   // Insert-failure fallback card. Same pattern as the vocab card: own event channel,
   // not part of the session state machine.
   const [insertFallback, setInsertFallback] = useState<InsertFallbackCardPayload | null>(null);
@@ -493,6 +495,7 @@ export function Capsule({ os: forcedOs }: CapsuleProps = {}) {
           // didn't show/render". Pair with backend [capsule] logs to locate the cause.
           console.info('[capsule] first capsule:state received in webview, state=', p.state);
         }
+        if (p.state === 'recording') setSuggestions([]);
         setState(p.state);
         setLevel(p.level ?? 0);
         setMessage(p.message ?? undefined);
@@ -554,7 +557,7 @@ export function Capsule({ os: forcedOs }: CapsuleProps = {}) {
       )
         return;
       if (
-        !(await subscribe<PendingCorrection[]>('vocab:suggested', (payload) => {
+        !(await subscribe<VocabularyNotice[]>('vocab:suggested', (payload) => {
           suggestionsRevision += 1;
           setSuggestions(payload ?? []);
         }))
@@ -575,7 +578,7 @@ export function Capsule({ os: forcedOs }: CapsuleProps = {}) {
         const { invoke } = await import('@tauri-apps/api/core');
         if (cancelled) return;
         const snapshot = await invoke<{
-          suggestions: PendingCorrection[];
+          suggestions: VocabularyNotice[];
           fallback: InsertFallbackCardPayload | null;
         }>('get_capsule_auxiliary_snapshot');
         if (cancelled) return;
@@ -789,7 +792,15 @@ export function Capsule({ os: forcedOs }: CapsuleProps = {}) {
   // conflict — it pops after the text is corrected, when the session has long ended;
   // the backend dismisses it when a new dictation starts (see begin_session_as).
   if (suggestions.length > 0) {
-    return <VocabSuggestionCard suggestions={suggestions} />;
+    const learned = suggestions.filter((notice) => 'ruleId' in notice);
+    if (learned.length > 0) return <AutoLearnedNotice records={learned} />;
+    return (
+      <VocabSuggestionCard
+        suggestions={suggestions.filter(
+          (notice): notice is PendingCorrection => !('ruleId' in notice),
+        )}
+      />
+    );
   }
 
   // Truly unmounted: state is idle and no exit animation is running.

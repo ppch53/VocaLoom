@@ -911,6 +911,13 @@ export const es: typeof zhCN = {
     saved: 'Guardado. Puedes gestionarla en el diccionario.',
     failed: 'No se pudo guardar: {{error}}',
   },
+  autoLearned: {
+    title: 'Aprendido',
+    undo: 'Deshacer aprendizaje {{pattern}} → {{replacement}}',
+    undoLabel: 'Deshacer',
+    retry: 'No se pudo deshacer. Inténtalo de nuevo.',
+    retryShort: 'Reintentar',
+  },
   vocabCard: {
     title: '¿Recordar esta palabra?',
     accept: 'Recordar',
@@ -1356,14 +1363,20 @@ export const es: typeof zhCN = {
         'Al activarlo, las solicitudes usan el proxy del sistema. Al desactivarlo, se conectan directamente, lo que suele reducir la latencia con servicios locales, pero puede impedir el acceso a GitHub y las actualizaciones en algunas regiones. No afecta a los flujos de voz en tiempo real ni a Less Computer.',
     },
     vocabularyLearning: {
+      autoLearn: 'Aprender automáticamente',
+      autoLearnHint:
+        'En macOS, el modelo de edición actual evalúa las correcciones y guarda los términos. Desactívalo para confirmar cada sugerencia.',
+      semanticDescription:
+        'Observa cambios locales tras el dictado. En macOS, el modo automático envía el dictado y el campo antes y después de editar al modelo de edición actual y permite deshacer durante un tiempo limitado. El modo de confirmación, Windows y Android mantienen la observación local y la confirmación individual. Se excluyen contraseñas, terminales y aplicaciones sensibles.',
+
       title: 'Aprender de las correcciones',
       enabled: 'Activar aprendizaje de correcciones',
       observationSeconds: 'Tiempo de observación',
       observationSecondsHint:
         'Observar el campo actual durante un máximo de 10–60 segundos después del dictado.',
-      suggestionSeconds: 'Duración de las sugerencias',
+      suggestionSeconds: 'Duración de sugerencias / deshacer',
       suggestionSecondsHint:
-        'Las sugerencias sin confirmar caducan tras 5–60 segundos sin añadirse al diccionario.',
+        'Plazo para deshacer en modo automático o duración de sugerencias en modo de confirmación: 5–60 segundos.',
       maxPhraseChars: 'Longitud máxima',
       maxPhraseCharsHint:
         'Limitar el original y el reemplazo de las sugerencias automáticas a 2–32 caracteres. No afecta a las adiciones manuales.',

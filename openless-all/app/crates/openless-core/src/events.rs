@@ -445,6 +445,10 @@ pub enum BackendEventKind {
     RemoteInputStatusChanged(RemoteInputRuntimeEvent),
     RemoteInputFailed(RemoteInputErrorEvent),
     VocabularySuggestionsChanged(Vec<PendingCorrection>),
+    /// Pairs the self-learning path just wrote, with their undo deadlines
+    /// (Step 9). Published with the whole list — like the suggestions — so a
+    /// dismissal or an undo cannot be undone by a stale event.
+    AutoLearned(Vec<crate::types::AutoLearnedRecord>),
 }
 
 /// Bounded, instance-local replay result used when a host mounts after events

@@ -92,7 +92,7 @@ const VOCAB_CARD_EDGE_MARGIN: f64 = 24.0;
 /// So the window shrinks to the card's actual size while shown, and is
 /// restored when hidden.
 fn show_vocab_suggestion_card(inner: &Arc<Inner>) {
-    let pending = inner.backend.pending_corrections();
+    let pending = crate::tauri_events::vocabulary_notice_snapshot(&inner.backend);
     if pending.is_empty() {
         return;
     }
@@ -117,6 +117,9 @@ fn show_vocab_suggestion_card(inner: &Arc<Inner>) {
         {
             log::debug!("[vocab-card] suppressed: a dictation session is in flight");
             inner.backend.dismiss_pending_corrections();
+            return;
+        }
+        if crate::tauri_events::vocabulary_notice_snapshot(&inner.backend).is_empty() {
             return;
         }
         inner.vocab_card_visible.store(true, Ordering::SeqCst);

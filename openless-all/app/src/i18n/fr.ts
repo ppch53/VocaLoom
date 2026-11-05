@@ -925,6 +925,13 @@ export const fr: typeof zhCN = {
     saved: 'Enregistré. Gérez ce mot dans le dictionnaire.',
     failed: 'Échec de l’enregistrement : {{error}}',
   },
+  autoLearned: {
+    title: 'Appris',
+    undo: 'Annuler l’apprentissage {{pattern}} → {{replacement}}',
+    undoLabel: 'Annuler',
+    retry: 'Échec de l’annulation. Réessayez.',
+    retryShort: 'Réessayer',
+  },
   vocabCard: {
     title: 'Mémoriser ce mot ?',
     accept: 'Mémoriser',
@@ -1376,14 +1383,20 @@ export const fr: typeof zhCN = {
         'Les requêtes suivent le proxy système si cette option est activée. Sinon, elles se connectent directement, ce qui réduit souvent la latence des services locaux, mais peut empêcher l’accès à GitHub ou aux mises à jour dans certaines régions. Les flux vocaux en temps réel et Less Computer ne sont pas concernés.',
     },
     vocabularyLearning: {
+      autoLearn: 'Apprendre automatiquement',
+      autoLearnHint:
+        'Sur macOS, le modèle de révision actuel évalue les corrections et enregistre les termes. Désactivez pour confirmer chaque suggestion.',
+      semanticDescription:
+        'Observe les modifications locales après la dictée. Sur macOS, le mode automatique envoie la dictée et le champ avant et après modification au modèle de révision actuel, puis permet une annulation limitée dans le temps. Le mode confirmation, Windows et Android conservent une observation locale et une confirmation individuelle. Les mots de passe, terminaux et applications sensibles sont exclus.',
+
       title: 'Apprendre des corrections',
       enabled: 'Activer l’apprentissage des corrections',
       observationSeconds: 'Durée d’observation',
       observationSecondsHint:
         'Observer le champ actuel pendant 10 à 60 secondes au maximum après la dictée.',
-      suggestionSeconds: 'Durée des suggestions',
+      suggestionSeconds: 'Durée des suggestions / annulation',
       suggestionSecondsHint:
-        'Les suggestions non confirmées expirent après 5 à 60 secondes sans ajout au dictionnaire.',
+        'Délai d’annulation en mode automatique ou durée des suggestions en mode confirmation : 5 à 60 secondes.',
       maxPhraseChars: 'Longueur maximale',
       maxPhraseCharsHint:
         'Limiter le texte original et son remplacement à 2–32 caractères dans les suggestions automatiques. Les ajouts manuels ne sont pas concernés.',

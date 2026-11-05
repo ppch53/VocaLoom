@@ -901,6 +901,13 @@ export const en: typeof zhCN = {
     saved: 'Saved. Manage this word in Dictionary.',
     failed: 'Could not save: {{error}}',
   },
+  autoLearned: {
+    title: 'Learned',
+    undo: 'Undo learning {{pattern}} → {{replacement}}',
+    undoLabel: 'Undo',
+    retry: 'Undo failed. Try again.',
+    retryShort: 'Retry',
+  },
   vocabCard: {
     title: 'Remember this word?',
     accept: 'Remember',
@@ -1338,14 +1345,20 @@ export const en: typeof zhCN = {
         'When on, requests follow the system proxy. When off, all requests connect directly (usually lower latency for domestic services), but overseas services such as GitHub sign-in and updates may fail. Realtime voice streams and Less Computer are unaffected.',
     },
     vocabularyLearning: {
+      autoLearn: 'Learn automatically',
+      autoLearnHint:
+        'On macOS, use the current polish model to judge corrections and save terms; turn off to confirm each suggestion.',
+      semanticDescription:
+        'Observe local edits after dictation. On macOS, automatic mode sends the dictated text and the field before and after editing to the current polish model, then offers a timed undo. Confirmation mode, Windows and Android keep local observation and per-item confirmation. Password fields, terminals and known sensitive apps are excluded.',
+
       title: 'Learn from corrections',
       enabled: 'Enable learning from corrections',
       observationSeconds: 'Observation duration',
       observationSecondsHint:
         'Maximum time to observe the current field after dictation: 10–60 seconds.',
-      suggestionSeconds: 'Suggestion duration',
+      suggestionSeconds: 'Suggestion / undo duration',
       suggestionSecondsHint:
-        'Unconfirmed suggestions expire after 5–60 seconds without being added to the vocabulary.',
+        'Undo window in automatic mode, suggestion lifetime in confirmation mode: 5–60 seconds.',
       maxPhraseChars: 'Maximum phrase length',
       maxPhraseCharsHint:
         'Limit both original and replacement phrases in automatic suggestions to 2–32 characters. Manual additions are unaffected.',

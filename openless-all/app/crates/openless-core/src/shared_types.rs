@@ -324,6 +324,8 @@ pub const VOCAB_SUGGESTION_TTL_MS: u64 = 10_000;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct VocabularyLearningSettings {
+    /// macOS: semantic extraction plus an undo window; false keeps confirmation cards.
+    pub auto_learn: bool,
     pub observation_seconds: u32,
     pub suggestion_seconds: u32,
     pub max_phrase_chars: u32,
@@ -338,6 +340,7 @@ pub struct VocabularyLearningSettings {
 impl Default for VocabularyLearningSettings {
     fn default() -> Self {
         Self {
+            auto_learn: true,
             // Typeless' documented window: 15s, and 5s to undo an auto-learned term.
             observation_seconds: 15,
             suggestion_seconds: 5,
@@ -358,6 +361,7 @@ impl VocabularyLearningSettings {
         }
         .normalized();
         Self {
+            auto_learn: self.auto_learn,
             observation_seconds: self.observation_seconds.clamp(10, 60),
             suggestion_seconds: self.suggestion_seconds.clamp(5, 60),
             max_phrase_chars: self.max_phrase_chars.clamp(2, 32),

@@ -1455,6 +1455,46 @@ pub(crate) async fn llm_channel_configured(
         .is_some()
 }
 
+/// One-shot JSON extraction for the self-learning path (Step 9).
+///
+/// The polish path composes its own prompts from the transcript, so it cannot be
+/// reused for an arbitrary system/user pair; the chat transport can, and it takes
+/// the same provider the dictation used — same channel, same model, same budget.
+/// No streaming: the answer is a small JSON object and nothing user-visible waits
+/// for it.
+pub async fn run_trait_extraction(
+    credentials: &dyn CredentialStore,
+    context: &DictationContext,
+    messages: &[crate::shared_types::QaChatMessage],
+) -> Result<String, BackendError> {
+    let [system, user] = messages else {
+        return Err(BackendError::new(
+            BackendErrorCode::InvalidArgument,
+            "expected extraction system and user prompts",
+        ));
+    };
+    if system.role != "system" || user.role != "user" {
+        return Err(BackendError::new(
+            BackendErrorCode::InvalidArgument,
+            "invalid extraction prompt roles",
+        ));
+    }
+    let provider = build_cloud_polisher_provider(credentials, context).await?;
+    match provider {
+        CloudPolisherProvider::OpenAi(provider) => {
+            provider
+                .complete_prompt(&system.content, &user.content)
+                .await
+        }
+        CloudPolisherProvider::Gemini(provider) => {
+            provider
+                .complete_prompt(&system.content, &user.content)
+                .await
+        }
+    }
+    .map_err(map_llm_error)
+}
+
 async fn build_cloud_polisher_provider(
     credentials: &dyn CredentialStore,
     context: &DictationContext,

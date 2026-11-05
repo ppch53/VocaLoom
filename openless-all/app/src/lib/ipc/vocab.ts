@@ -1,4 +1,9 @@
-import type { CorrectionRule, DictionaryEntry, VocabPresetStore } from '../types';
+import type {
+  AutoLearnedRecord,
+  CorrectionRule,
+  DictionaryEntry,
+  VocabPresetStore,
+} from '../types';
 import { invokeOrMock } from './shared';
 import { mockVocab, mockCorrectionRules } from './mock-data';
 
@@ -87,6 +92,14 @@ export function rejectPendingCorrection(id: string): Promise<void> {
 /** Dismiss on the configured deadline or the next dictation round. */
 export function dismissVocabSuggestions(): Promise<void> {
   return invokeOrMock('dismiss_vocab_suggestions', undefined, () => undefined);
+}
+
+export function listAutoLearned(): Promise<AutoLearnedRecord[]> {
+  return invokeOrMock('list_auto_learned', undefined, () => []);
+}
+
+export function undoAutoLearned(id: string): Promise<boolean> {
+  return invokeOrMock('undo_auto_learned', { id }, () => true);
 }
 
 /**

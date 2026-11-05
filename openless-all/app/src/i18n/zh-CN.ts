@@ -860,6 +860,13 @@ export const zhCN = {
     saved: '已记住，可在词典中管理',
     failed: '保存失败：{{error}}',
   },
+  autoLearned: {
+    title: '已学会',
+    undo: '撤销学习 {{pattern}} → {{replacement}}',
+    undoLabel: '撤销',
+    retry: '撤销失败，请重试',
+    retryShort: '重试',
+  },
   vocabCard: {
     title: '要记住这个词吗？',
     accept: '记住',
@@ -1281,12 +1288,17 @@ export const zhCN = {
         '开启时请求跟随系统代理；关闭后所有网络请求直连（国内服务延迟通常更低），GitHub 登录、更新等境外服务可能连不上。实时语音流与 Less Computer 不受此开关影响。',
     },
     vocabularyLearning: {
+      autoLearn: '自动判断并入库',
+      autoLearnHint: 'macOS 使用当前润色模型判断词语纠错并自动入库；关闭后使用逐条确认卡。',
+      semanticDescription:
+        '听写后观察当前输入框的局部修改。macOS 自动模式会将听写文本与修改前后文本发送给当前润色模型判断，学会后可限时撤销；确认模式及 Windows、Android 保持本地观察和逐条确认。排除密码框、终端及已知敏感应用。',
+
       title: '手改学词',
       enabled: '启用手改学词',
       observationSeconds: '观察时长',
       observationSecondsHint: '听写落字后观察当前输入框的最长时间，10–60 秒。',
-      suggestionSeconds: '建议保留时长',
-      suggestionSecondsHint: '未确认的建议会在 5–60 秒后消失，不加入词典。',
+      suggestionSeconds: '建议／撤销时长',
+      suggestionSecondsHint: '自动模式下为撤销窗口，确认模式下为建议保留时长，5–60 秒。',
       maxPhraseChars: '最大词长',
       maxPhraseCharsHint: '自动建议中原词和替换词的长度上限，2–32 个字符；不影响手动加词。',
       seconds: '{{count}} 秒',
@@ -1555,7 +1567,8 @@ export const zhCN = {
       audioCuePreview: '试听',
       insertGroupTitle: '插入与剪贴板',
       restoreClipboardLabel: '插入后恢复剪贴板',
-      restoreClipboardDesc: '粘贴成功后恢复你原来的剪贴板内容；macOS 上还用它决定「同步到剪贴板」写入的文本是否在约 0.75 秒后被放回。',
+      restoreClipboardDesc:
+        '粘贴成功后恢复你原来的剪贴板内容；macOS 上还用它决定「同步到剪贴板」写入的文本是否在约 0.75 秒后被放回。',
       pasteShortcutLabel: '模拟粘贴快捷键',
       pasteShortcutDesc:
         '插入时模拟按下的粘贴键，部分终端类应用需要 Ctrl+Shift+V（仅 Windows / Linux）。',

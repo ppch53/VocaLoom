@@ -274,6 +274,18 @@ impl GeminiProvider {
     /// `:streamGenerateContent?alt=sse`; each `data: {...}` frame carries the
     /// delta in `candidates[0].content.parts[0].text`. There is no `[DONE]`
     /// sentinel at stream end; the stream just terminates.
+    /// One explicit system/user pair for extraction, with no QA instruction wrapper.
+    pub(crate) async fn complete_prompt(
+        &self,
+        system: &str,
+        user: &str,
+    ) -> Result<String, LLMError> {
+        let body = self.build_generate_body(system, vec![user_content(user)]);
+        let url = generate_content_url(&self.config.base_url, &self.config.model);
+        let response = self.send_unary(&url, &body).await?;
+        extract_assistant_content(&response)
+    }
+
     pub async fn answer_chat_streaming<F, C>(
         &self,
         messages: &[QaChatMessage],

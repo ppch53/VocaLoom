@@ -479,6 +479,18 @@ impl ActiveLLMProvider {
         }
     }
 
+    /// Complete an explicit prompt without adding the selection-QA instructions.
+    pub(crate) async fn complete_prompt(
+        &self,
+        system: &str,
+        user: &str,
+    ) -> Result<String, LLMError> {
+        match self {
+            Self::OpenAI(provider) => provider.complete_prompt(system, user).await,
+            Self::Codex(provider) => provider.complete_prompt(system, user).await,
+        }
+    }
+
     pub async fn answer_chat_streaming<F, C>(
         &self,
         messages: &[QaChatMessage],
@@ -695,6 +707,19 @@ impl OpenAICompatibleLLMProvider {
     /// the first user message carries a selection, the caller must inject the selection
     /// text into that content. `on_delta` fires on every SSE chunk; returns the
     /// assembled full string (for writing into the messages history). See issue #118 v2.
+    pub(crate) async fn complete_prompt(
+        &self,
+        system: &str,
+        user: &str,
+    ) -> Result<String, LLMError> {
+        self.chat_completion(
+            system,
+            user,
+            Duration::from_secs(self.config.request_timeout_secs),
+        )
+        .await
+    }
+
     pub async fn answer_chat_streaming<F, C>(
         &self,
         messages: &[QaChatMessage],
@@ -1344,6 +1369,22 @@ impl CodexOAuthLLMProvider {
             chinese_script_preference,
             _output_language_preference,
             front_app,
+            |_| {},
+            || false,
+        )
+        .await
+    }
+
+    pub(crate) async fn complete_prompt(
+        &self,
+        system: &str,
+        user: &str,
+    ) -> Result<String, LLMError> {
+        self.codex_responses(
+            vec![
+                json!({ "role": "system", "content": system }),
+                json!({ "role": "user", "content": user }),
+            ],
             |_| {},
             || false,
         )
@@ -2635,6 +2676,48 @@ mod tests {
             started.elapsed().as_millis()
         );
         assert_eq!(failures, 0, "every A/B request must reach the gateway");
+    }
+
+    #[tokio::test]
+    async fn explicit_extraction_prompt_has_no_qa_wrapper() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_http_request(&mut stream);
+            let start = request
+                .windows(4)
+                .position(|part| part == b"\r\n\r\n")
+                .unwrap()
+                + 4;
+            let body: serde_json::Value = serde_json::from_slice(&request[start..]).unwrap();
+            assert_eq!(
+                body["messages"],
+                json!([
+                    {"role":"system", "content":"Extract a JSON correction pair."},
+                    {"role":"user", "content":"before / after"},
+                ])
+            );
+            assert_eq!(body["stream"], false);
+            let response =
+                json!({"choices":[{"message":{"content":"{\"should_learn\":false}"}}]}).to_string();
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
+        });
+        let provider = OpenAICompatibleLLMProvider::new(OpenAICompatibleConfig::new(
+            "custom",
+            "Test",
+            format!("http://{addr}"),
+            "",
+            "test-model",
+        ));
+        assert_eq!(
+            provider
+                .complete_prompt("Extract a JSON correction pair.", "before / after")
+                .await
+                .unwrap(),
+            "{\"should_learn\":false}"
+        );
+        server.join().unwrap();
     }
 
     #[tokio::test]

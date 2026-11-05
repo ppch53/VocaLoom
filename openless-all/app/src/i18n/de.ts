@@ -915,6 +915,13 @@ export const de: typeof zhCN = {
     saved: 'Gespeichert. Im Wörterbuch verwalten.',
     failed: 'Speichern fehlgeschlagen: {{error}}',
   },
+  autoLearned: {
+    title: 'Gelernt',
+    undo: 'Lernen rückgängig machen: {{pattern}} → {{replacement}}',
+    undoLabel: 'Rückgängig',
+    retry: 'Rückgängig fehlgeschlagen. Erneut versuchen.',
+    retryShort: 'Erneut',
+  },
   vocabCard: {
     title: 'Dieses Wort merken?',
     accept: 'Merken',
@@ -1363,14 +1370,20 @@ export const de: typeof zhCN = {
         'Anfragen verwenden den Systemproxy, wenn diese Option aktiv ist. Andernfalls werden alle Anfragen direkt gesendet, was bei inländischen Diensten meist schneller ist. Ausländische Dienste wie GitHub-Anmeldung und Updates können dann fehlschlagen. Echtzeit-Sprachstreams und Less Computer sind davon unabhängig.',
     },
     vocabularyLearning: {
+      autoLearn: 'Automatisch lernen',
+      autoLearnHint:
+        'Unter macOS bewertet das aktuelle Überarbeitungsmodell Korrekturen und speichert Begriffe. Ausschalten, um jeden Vorschlag zu bestätigen.',
+      semanticDescription:
+        'Beobachtet lokale Änderungen nach dem Diktieren. Unter macOS sendet der automatische Modus das Diktat sowie den Feldinhalt vor und nach der Bearbeitung an das aktuelle Überarbeitungsmodell und bietet eine befristete Rücknahme. Bestätigungsmodus, Windows und Android verwenden lokale Beobachtung und Einzelbestätigung. Passwortfelder, Terminals und sensible Apps sind ausgeschlossen.',
+
       title: 'Aus Korrekturen lernen',
       enabled: 'Lernen aus Korrekturen aktivieren',
       observationSeconds: 'Beobachtungsdauer',
       observationSecondsHint:
         'Das aktuelle Eingabefeld nach dem Diktat höchstens 10–60 Sekunden beobachten.',
-      suggestionSeconds: 'Anzeigedauer der Vorschläge',
+      suggestionSeconds: 'Vorschlags- / Rücknahmedauer',
       suggestionSecondsHint:
-        'Unbestätigte Vorschläge verfallen nach 5–60 Sekunden ohne Wörterbucheintrag.',
+        'Rücknahmefrist im automatischen Modus oder Anzeigedauer im Bestätigungsmodus: 5–60 Sekunden.',
       maxPhraseChars: 'Maximale Wortlänge',
       maxPhraseCharsHint:
         'Original und Ersatz in automatischen Vorschlägen auf 2–32 Zeichen begrenzen. Manuelle Einträge bleiben unverändert.',

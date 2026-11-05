@@ -78,6 +78,7 @@ mod style_pack_archive;
 pub mod style_pack_store;
 pub mod style_packs;
 pub mod testing;
+pub mod trait_extract;
 pub mod types;
 pub mod vocabulary;
 pub mod voice_activation;

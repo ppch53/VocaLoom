@@ -86,6 +86,17 @@ pub fn dismiss_vocab_suggestions(core: CoreState<'_>, coord: CoordinatorState<'_
     coord.refresh_vocab_suggestion_presentation(false);
 }
 
+#[tauri::command]
+pub fn list_auto_learned(core: CoreState<'_>) -> Vec<openless_core::types::AutoLearnedRecord> {
+    core.pending_auto_learned()
+}
+
+#[tauri::command]
+pub fn undo_auto_learned(core: CoreState<'_>, id: String) -> Result<bool, String> {
+    core.undo_auto_learned(&id)
+        .map_err(|error| error.to_string())
+}
+
 /// "Copy" clicked on the insertion-failure fallback card.
 ///
 /// **Goes through the backend, not the frontend's `navigator.clipboard`**: the card floats

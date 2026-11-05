@@ -200,6 +200,19 @@ async fn forward_legacy_event(
             let _ = app.emit("vocab:updated", ());
         }
         BackendEventKind::DictationStateChanged(snapshot) => {
+            if matches!(
+                snapshot.phase,
+                DictationPhase::Starting | DictationPhase::Recording
+            ) {
+                if let Some(coordinator) = app.try_state::<Arc<crate::coordinator::Coordinator>>() {
+                    coordinator.refresh_vocab_suggestion_presentation(false);
+                }
+                let _ = app.emit_to(
+                    "capsule",
+                    "vocab:suggested",
+                    Vec::<serde_json::Value>::new(),
+                );
+            }
             capsule_owners.transcription_notice = None;
             if snapshot.phase != DictationPhase::Idle {
                 capsule_owners.qa_voice = None;
@@ -464,16 +477,16 @@ async fn forward_legacy_event(
         BackendEventKind::RemoteInputFailed(error) => {
             let _ = app.emit("remote-input:error", error);
         }
-        BackendEventKind::VocabularySuggestionsChanged(_) => {
-            // Concurrent producers can enqueue an older snapshot after a
-            // dismissal. Present current Core state, never resurrect that card.
-            let suggestions = backend.pending_corrections();
+        BackendEventKind::VocabularySuggestionsChanged(_) | BackendEventKind::AutoLearned(_) => {
+            // Re-read authoritative state: a queued event cannot resurrect an
+            // undone/expired pair or cover a newer recording.
+            let notices = vocabulary_notice_snapshot(backend);
             #[cfg(target_os = "android")]
-            crate::android::edit_observation::show_suggestions(&suggestions);
+            crate::android::edit_observation::show_suggestions(&backend.pending_corrections());
             if let Some(coordinator) = app.try_state::<Arc<crate::coordinator::Coordinator>>() {
-                coordinator.refresh_vocab_suggestion_presentation(!suggestions.is_empty());
+                coordinator.refresh_vocab_suggestion_presentation(!notices.is_empty());
             }
-            let _ = app.emit_to("capsule", "vocab:suggested", suggestions);
+            let _ = app.emit_to("capsule", "vocab:suggested", notices);
         }
         // These domains either have no legacy push event or require a
         // window-specific payload that remains owned by the compatibility host.
@@ -487,6 +500,28 @@ async fn forward_legacy_event(
         | BackendEventKind::PermissionChanged(_)
         | BackendEventKind::HotkeyStatusChanged(_) => {}
     }
+}
+
+/// Both kinds share the existing nonactivating capsule card surface. The
+/// `ruleId` field distinguishes an already-written pair from a suggestion.
+pub(crate) fn vocabulary_notice_snapshot(backend: &OpenLessBackend) -> Vec<serde_json::Value> {
+    if backend.snapshot().dictation.phase != DictationPhase::Idle
+        || backend.less_computer_active_session().is_some()
+    {
+        return Vec::new();
+    }
+    let mut notices: Vec<_> = backend
+        .pending_auto_learned()
+        .into_iter()
+        .map(|record| serde_json::to_value(record).expect("serialize learned pair"))
+        .collect();
+    notices.extend(
+        backend
+            .pending_corrections()
+            .into_iter()
+            .map(|record| serde_json::to_value(record).expect("serialize vocabulary suggestion")),
+    );
+    notices
 }
 
 fn emit_dictation_state(
@@ -843,6 +878,14 @@ async fn emit_resync(app: &AppHandle, backend: &OpenLessBackend, owners: &mut Ca
     }
     let _ = app.emit("credentials:changed", snapshot.credentials);
     let _ = app.emit("vocab:updated", ());
+    forward_legacy_event(
+        app,
+        backend,
+        None,
+        BackendEventKind::AutoLearned(backend.pending_auto_learned()),
+        owners,
+    )
+    .await;
     if let Some(state) = backend.latest_voice_activation_state() {
         let _ = app.emit("voice-activation:state-changed", state);
     }
@@ -1635,7 +1678,9 @@ fn migration_legacy_event_name(kind: &BackendEventKind) -> Option<&'static str> 
         BackendEventKind::SelectionVoiceLevel(_) => None,
         BackendEventKind::RemoteInputStatusChanged(_) => Some("remote-input:running"),
         BackendEventKind::RemoteInputFailed(_) => Some("remote-input:error"),
-        BackendEventKind::VocabularySuggestionsChanged(_) => Some("vocab:suggested"),
+        BackendEventKind::VocabularySuggestionsChanged(_) | BackendEventKind::AutoLearned(_) => {
+            Some("vocab:suggested")
+        }
         _ => None,
     }
 }

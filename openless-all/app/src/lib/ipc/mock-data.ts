@@ -139,6 +139,7 @@ export let mockSettings: UserPreferences = {
   cursorContextEnabled: true,
   vocabularyLearningEnabled: false,
   vocabularyLearningSettings: {
+    autoLearn: true,
     observationSeconds: 15,
     suggestionSeconds: 5,
     maxPhraseChars: 12,

@@ -31,6 +31,8 @@ const bridge = {
     }
   },
   transcriptVisibility: [] as boolean[],
+  undoRequests: [] as string[],
+  failUndo: false,
   hasListener: (event: string) => Boolean(listeners.get(event)?.size),
   setCapsule: (_: Record<string, unknown>) => {},
   theme: 'light' as ThemeMode,
@@ -111,6 +113,13 @@ window.__TAURI_INTERNALS__ = {
     if (command === 'plugin:app|set_app_theme') {
       bridge.nativeThemeWrites.push(args);
       return;
+    }
+    if (command === 'get_capsule_auxiliary_snapshot') return { suggestions: [], fallback: null };
+    if (command === 'undo_auto_learned') {
+      bridge.undoRequests.push(args.id);
+      if (bridge.failUndo) throw new Error('fixture write failed');
+      bridge.emitTo('capsule', 'vocab:suggested', []);
+      return true;
     }
     if (command === 'get_dictation_translation_target') return { ...bridge.target };
     if (command === 'set_capsule_language_menu') {
@@ -205,8 +214,8 @@ createRoot(document.getElementById('root')!).render(
     <div
       style={{
         position: 'absolute',
-        width: 460,
-        height: 172,
+        width: params.has('learned') ? 320 : 460,
+        height: params.has('learned') ? 108 : 172,
         bottom: 0,
         left: '50%',
         transform: 'translateX(-50%)',

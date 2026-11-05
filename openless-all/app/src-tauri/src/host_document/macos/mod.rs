@@ -1487,14 +1487,32 @@ unsafe fn read_field_via_text_markers(element: AxUiElementRef) -> Option<String>
             &mut range,
         );
         CFRelease(attribute);
+        if err != AX_ERROR_SUCCESS && !range.is_null() {
+            CFRelease(range);
+            range = std::ptr::null();
+        }
+        // Only a focused editable text root may use its own endpoints. A
+        // WebArea's endpoints can include other fields and the rest of the page.
+        if range.is_null()
+            && anchor == element
+            && matches!(
+                copy_string_attr(anchor, b"AXRole\0").as_deref(),
+                Some("AXTextArea" | "AXTextField" | "AXComboBox")
+            )
+        {
+            let start = copy_attr(anchor, b"AXStartTextMarker\0");
+            let end = copy_attr(anchor, b"AXEndTextMarker\0");
+            if let (Some(start), Some(end)) = (start, end) {
+                range = marker_range_between(anchor, start, end).unwrap_or(std::ptr::null());
+            }
+            for marker in [start, end].into_iter().flatten() {
+                CFRelease(marker);
+            }
+        }
         if range.is_null() {
             return None;
         }
-        let text = if err == AX_ERROR_SUCCESS {
-            marker_range_string(anchor, range)
-        } else {
-            None
-        };
+        let text = marker_range_string(anchor, range);
         CFRelease(range);
         text
     })();

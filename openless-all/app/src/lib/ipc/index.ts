@@ -86,6 +86,8 @@ export {
   acceptPendingCorrection,
   rejectPendingCorrection,
   dismissVocabSuggestions,
+  listAutoLearned,
+  undoAutoLearned,
   copyTextToClipboard,
   dismissInsertFallbackCard,
   reportInsertFallbackCardHeight,

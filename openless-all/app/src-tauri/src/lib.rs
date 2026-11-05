@@ -546,6 +546,8 @@ macro_rules! app_invoke_handler_desktop {
             commands::add_learned_vocab,
             commands::reject_pending_correction,
             commands::dismiss_vocab_suggestions,
+            commands::list_auto_learned,
+            commands::undo_auto_learned,
             commands::copy_text_to_clipboard,
             commands::dismiss_insert_fallback_card,
             commands::report_insert_fallback_card_height,
@@ -665,6 +667,8 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::list_vocab,
             $crate::commands::add_vocab,
             $crate::commands::add_learned_vocab,
+            $crate::commands::list_auto_learned,
+            $crate::commands::undo_auto_learned,
             $crate::commands::remove_vocab,
             $crate::commands::set_vocab_enabled,
             $crate::commands::update_vocab,
@@ -4469,7 +4473,7 @@ fn get_capsule_auxiliary_snapshot(
     coord: tauri::State<'_, Arc<coordinator::Coordinator>>,
 ) -> serde_json::Value {
     serde_json::json!({
-        "suggestions": coord.backend().pending_corrections(),
+        "suggestions": tauri_events::vocabulary_notice_snapshot(&coord.backend()),
         "fallback": coord.tauri_host().auxiliary_fallback_snapshot(),
     })
 }

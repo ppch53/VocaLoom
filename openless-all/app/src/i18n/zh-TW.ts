@@ -860,6 +860,13 @@ export const zhTW: typeof zhCN = {
     saved: '已記住，可在詞典中管理',
     failed: '儲存失敗：{{error}}',
   },
+  autoLearned: {
+    title: '已學會',
+    undo: '撤銷學習 {{pattern}} → {{replacement}}',
+    undoLabel: '撤銷',
+    retry: '撤銷失敗，請重試',
+    retryShort: '重試',
+  },
   vocabCard: {
     title: '要記住這個詞嗎？',
     accept: '記住',
@@ -1281,12 +1288,17 @@ export const zhTW: typeof zhCN = {
         '開啟時請求跟隨系統代理；關閉後所有網路請求直連（國內服務延遲通常更低），GitHub 登入、更新等境外服務可能連不上。即時語音串流與 Less Computer 不受此開關影響。',
     },
     vocabularyLearning: {
+      autoLearn: '自動判斷並加入詞典',
+      autoLearnHint: 'macOS 使用目前的潤色模型判斷詞語修正並自動加入詞典；關閉後逐條確認。',
+      semanticDescription:
+        '聽寫後觀察目前輸入框的局部修改。macOS 自動模式會將聽寫及修改前後文字傳送給目前的潤色模型判斷，學會後可限時撤銷；確認模式及 Windows、Android 維持本機觀察和逐條確認。排除密碼欄位、終端機及已知敏感應用程式。',
+
       title: '手改學詞',
       enabled: '啟用手改學詞',
       observationSeconds: '觀察時長',
       observationSecondsHint: '聽寫輸入後觀察目前輸入框的最長時間，10–60 秒。',
-      suggestionSeconds: '建議保留時長',
-      suggestionSecondsHint: '未確認的建議會在 5–60 秒後消失，不加入詞典。',
+      suggestionSeconds: '建議／撤銷時長',
+      suggestionSecondsHint: '自動模式為撤銷期限，確認模式為建議保留時長，5–60 秒。',
       maxPhraseChars: '最大詞長',
       maxPhraseCharsHint: '自動建議中原詞和替換詞的長度上限，2–32 個字元；不影響手動加詞。',
       seconds: '{{count}} 秒',
@@ -1543,7 +1555,8 @@ export const zhTW: typeof zhCN = {
       audioCuePreview: '試聽',
       insertGroupTitle: '插入與剪貼簿',
       restoreClipboardLabel: '插入後還原剪貼簿',
-      restoreClipboardDesc: '貼上成功後還原你原來的剪貼簿內容；macOS 上還用它決定「同步到剪貼簿」寫入的文字是否在約 0.75 秒後被放回。',
+      restoreClipboardDesc:
+        '貼上成功後還原你原來的剪貼簿內容；macOS 上還用它決定「同步到剪貼簿」寫入的文字是否在約 0.75 秒後被放回。',
       pasteShortcutLabel: '模擬貼上快捷鍵',
       pasteShortcutDesc:
         '插入時模擬按下的貼上鍵，部分終端類應用需要 Ctrl+Shift+V（僅 Windows / Linux）。',

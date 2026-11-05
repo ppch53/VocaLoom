@@ -885,6 +885,13 @@ export const ko: typeof zhCN = {
     saved: '저장했습니다. 사전에서 관리할 수 있습니다.',
     failed: '저장 실패: {{error}}',
   },
+  autoLearned: {
+    title: '학습 완료',
+    undo: '{{pattern}} → {{replacement}} 학습 취소',
+    undoLabel: '취소',
+    retry: '취소하지 못했습니다. 다시 시도하세요.',
+    retryShort: '재시도',
+  },
   vocabCard: {
     title: '이 단어를 기억할까요?',
     accept: '기억하기',
@@ -1318,12 +1325,18 @@ export const ko: typeof zhCN = {
         '켜면 요청이 시스템 프록시를 따릅니다. 끄면 모든 요청이 직결됩니다(국내 서비스는 보통 더 빠름). GitHub 로그인·업데이트 등 해외 서비스는 연결되지 않을 수 있습니다. 실시간 음성 스트림과 Less Computer는 영향을 받지 않습니다.',
     },
     vocabularyLearning: {
+      autoLearn: '자동 판단 후 저장',
+      autoLearnHint:
+        'macOS에서 현재 다듬기 모델로 수정 내용을 판단해 저장합니다. 끄면 항목별로 확인합니다.',
+      semanticDescription:
+        '받아쓰기 후 입력란의 일부 수정을 관찰합니다. macOS 자동 모드는 받아쓴 내용과 수정 전후 텍스트를 현재 다듬기 모델에 보내 판단하고 저장 후 일정 시간 취소할 수 있습니다. 확인 모드와 Windows, Android는 로컬 관찰과 항목별 확인을 사용합니다. 암호 입력란, 터미널과 민감한 앱은 제외합니다.',
+
       title: '수정으로 단어 학습',
       enabled: '수정 학습 사용',
       observationSeconds: '관찰 시간',
       observationSecondsHint: '음성 입력 후 현재 입력란을 관찰하는 최대 시간입니다(10~60초).',
-      suggestionSeconds: '제안 유지 시간',
-      suggestionSecondsHint: '확인하지 않은 제안은 5~60초 후 사전에 추가되지 않고 사라집니다.',
+      suggestionSeconds: '제안 / 취소 시간',
+      suggestionSecondsHint: '자동 모드의 취소 시간 또는 확인 모드의 제안 표시 시간: 5–60초.',
       maxPhraseChars: '최대 글자 수',
       maxPhraseCharsHint:
         '자동 제안의 원문과 대체 문구를 2~32자로 제한합니다. 수동 추가에는 영향을 주지 않습니다.',

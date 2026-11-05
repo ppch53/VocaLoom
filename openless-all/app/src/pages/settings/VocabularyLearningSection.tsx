@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { detectOS } from '../../components/WindowChrome';
 import { SelectLite } from '../../components/ui/SelectLite';
 import type { UserPreferences } from '../../lib/types';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
@@ -7,6 +8,7 @@ import { Card } from '../_atoms';
 import { btnGhostStyle, ExperimentalSectionTitle, SettingRow, Toggle } from './shared';
 
 const defaults = {
+  autoLearn: true,
   observationSeconds: 15,
   suggestionSeconds: 5,
   maxPhraseChars: 12,
@@ -48,7 +50,7 @@ export function VocabularyLearningSection() {
         {t('settings.vocabularyLearning.title')}
       </ExperimentalSectionTitle>
       <p style={{ fontSize: 12, color: 'var(--ol-ink-3)', lineHeight: 1.6 }}>
-        {t('settings.vocabularyLearning.description')}
+        {t('settings.vocabularyLearning.semanticDescription')}
       </p>
       <SettingRow label={t('settings.vocabularyLearning.enabled')}>
         <Toggle
@@ -60,6 +62,27 @@ export function VocabularyLearningSection() {
           }
         />
       </SettingRow>
+      {detectOS() === 'mac' && (
+        <SettingRow
+          label={t('settings.vocabularyLearning.autoLearn')}
+          desc={t('settings.vocabularyLearning.autoLearnHint')}
+        >
+          <Toggle
+            label={t('settings.vocabularyLearning.autoLearn')}
+            on={settings.autoLearn ?? true}
+            disabled={busy}
+            onToggle={(autoLearn) =>
+              void save((current) => ({
+                ...current,
+                vocabularyLearningSettings: {
+                  ...(current.vocabularyLearningSettings ?? defaults),
+                  autoLearn,
+                },
+              }))
+            }
+          />
+        </SettingRow>
+      )}
       {parameters.map(({ key, min, max, unit }) => (
         <SettingRow
           key={key}

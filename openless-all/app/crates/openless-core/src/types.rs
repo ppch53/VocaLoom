@@ -130,6 +130,29 @@ pub enum RuleSource {
     Learned,
 }
 
+/// One pair the self-learning path wrote without asking (Step 9).
+///
+/// The blueprint's third gate is a 5-second undo instead of a confirmation card,
+/// so the record carries both ids: the undo removes exactly what this call
+/// created, and nothing else, even if the user changed the entry in between.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoLearnedRecord {
+    /// The new dictionary entry, when the phrase was not in the lexicon already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dictionary_id: Option<String>,
+    /// The learned correction rule. Always present: this is what makes the pair
+    /// take effect on the next dictation.
+    pub rule_id: String,
+    /// What the transcript said.
+    pub pattern: String,
+    /// What the user meant.
+    pub replacement: String,
+    /// End of the undo window. Showing the record after this is wrong: the pair
+    /// is by then indistinguishable from one the user typed.
+    pub expires_at_ms: i64,
+}
+
 /// One deterministic text correction shared by dictation and selection flows.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

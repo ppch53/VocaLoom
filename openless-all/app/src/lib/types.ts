@@ -126,6 +126,16 @@ export interface HostDocumentReadResult {
 
 /** A correction suggestion awaiting user confirmation (Tier2). The backend keeps it only in memory
  *  and it is lost on restart — suggestions are ephemeral; repeating the same mistake regenerates one. */
+export interface AutoLearnedRecord {
+  dictionaryId?: string;
+  ruleId: string;
+  pattern: string;
+  replacement: string;
+  expiresAtMs: number;
+}
+
+export type VocabularyNotice = PendingCorrection | AutoLearnedRecord;
+
 export interface PendingCorrection {
   expiresAtMs: number;
   id: string;
@@ -578,6 +588,7 @@ export interface UserPreferences {
   cursorContextEnabled: boolean;
   vocabularyLearningEnabled: boolean;
   vocabularyLearningSettings: {
+    autoLearn: boolean;
     observationSeconds: number;
     suggestionSeconds: number;
     maxPhraseChars: number;

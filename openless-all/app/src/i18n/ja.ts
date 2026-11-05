@@ -891,6 +891,13 @@ export const ja: typeof zhCN = {
     saved: '保存しました。辞書で管理できます。',
     failed: '保存できませんでした：{{error}}',
   },
+  autoLearned: {
+    title: '学習しました',
+    undo: '{{pattern}} → {{replacement}} の学習を取り消す',
+    undoLabel: '取り消す',
+    retry: '取り消せませんでした。再試行してください。',
+    retryShort: '再試行',
+  },
   vocabCard: {
     title: 'この語を覚えますか？',
     accept: '覚える',
@@ -1326,12 +1333,18 @@ export const ja: typeof zhCN = {
         'オンにするとリクエストはシステムプロキシを経由します。オフにするとすべて直接接続します（国内サービスの遅延が低くなる傾向）。GitHub ログインやアップデートなど海外サービスには接続できない場合があります。リアルタイム音声ストリームと Less Computer は影響を受けません。',
     },
     vocabularyLearning: {
+      autoLearn: '自動判定して登録',
+      autoLearnHint:
+        'macOS では現在の文章整理モデルが修正を判定して登録します。オフにすると個別に確認します。',
+      semanticDescription:
+        '音声入力後の局所的な編集を観察します。macOS の自動モードは入力文と編集前後のテキストを現在の文章整理モデルに送り、登録後に一定時間取り消せます。確認モードと Windows、Android はローカル観察と個別確認を使用します。パスワード欄、ターミナル、機密性の高いアプリは除外します。',
+
       title: '修正から単語を学習',
       enabled: '修正からの学習を有効にする',
       observationSeconds: '監視時間',
       observationSecondsHint: '音声入力後、現在の入力欄を監視する最大時間（10～60 秒）。',
-      suggestionSeconds: '候補の表示時間',
-      suggestionSecondsHint: '未確認の候補は 5～60 秒後に消え、辞書には追加されません。',
+      suggestionSeconds: '候補／取り消し時間',
+      suggestionSecondsHint: '自動モードの取り消し時間、確認モードの候補表示時間：5〜60 秒。',
       maxPhraseChars: '最大文字数',
       maxPhraseCharsHint:
         '自動候補の元の語と置換後の語を 2～32 文字に制限します。手動追加には影響しません。',
