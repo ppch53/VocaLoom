@@ -2298,8 +2298,7 @@ export const ja: typeof zhCN = {
         '有効にすると「サービス → AI プロバイダー」ページに従来 / マルチモーダルの切り替えが表示されます。従来 = ASR + LLM、マルチモーダル = 音声対応モデル1つ。設定は別々に保存され、認証情報を共有しません。',
       streamingInsertTitle: 'ストリーミング入力',
       streamingInsertTitleLinux: 'ストリーミング入力（実験的）',
-      streamingInsertDesc:
-        '逐字リアルタイム挿入で体感遅延を低減。条件不一致時はワンショット貼り付けにフォールバック。',
+      streamingInsertDesc: '推敲と翻訳は、結果全体の検証が完了してから一括入力します。',
       streamingInsertLabel: 'ストリーミング入力',
       streamingInsertHintMac:
         'ストリーミング中は一時的に ABC 入力ソースへ切替（CJK IME による傍受を回避）。セッション終了時に自動で元へ戻ります。',

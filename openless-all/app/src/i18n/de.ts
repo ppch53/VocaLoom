@@ -2391,7 +2391,7 @@ export const de: typeof zhCN = {
       streamingInsertTitle: 'Laufend einfügen',
       streamingInsertTitleLinux: 'Laufend einfügen (experimentell)',
       streamingInsertDesc:
-        'Fügt den Text Zeichen für Zeichen an der Cursorposition ein und verkürzt so die wahrgenommene Wartezeit. Sind die Voraussetzungen nicht erfüllt, wird der Text auf einmal eingefügt.',
+        'Überarbeitete Texte und Übersetzungen werden nach vollständiger Prüfung auf einmal eingefügt.',
       streamingInsertLabel: 'Laufend einfügen',
       streamingInsertHintMac:
         'Wechselt die Eingabequelle vorübergehend zu ABC, damit chinesische, japanische oder koreanische Eingabemethoden die Tasten nicht abfangen. Nach der Sitzung wird die ursprüngliche Quelle wiederhergestellt.',

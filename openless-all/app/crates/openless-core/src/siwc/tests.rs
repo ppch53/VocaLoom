@@ -964,7 +964,8 @@ async fn siwc_shared_polish_translation_and_provider_validation_ignore_legacy_ap
         .await
         .unwrap();
     assert_eq!(output.text, "你好🙂");
-    assert_eq!(*sink.0.lock().unwrap(), "你好🙂");
+    // Validated text is returned whole; unfinished deltas stay private.
+    assert!(sink.0.lock().unwrap().is_empty());
     context.polish.translation_active = true;
     context.polish.translation_target_language = "English".into();
     assert_eq!(

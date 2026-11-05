@@ -2328,7 +2328,7 @@ export const en: typeof zhCN = {
       streamingInsertTitle: 'Streaming insertion',
       streamingInsertTitleLinux: 'Streaming insertion (Experimental)',
       streamingInsertDesc:
-        'Streams text to cursor character by character, reducing perceived latency. Falls back to one-shot paste when conditions are not met.',
+        'Polished text and translations are inserted together after the complete result is validated.',
       streamingInsertLabel: 'Streaming insertion',
       streamingInsertHintMac:
         'Temporarily switches the input source to ABC so CJK IMEs cannot intercept keystrokes; restored on session end.',

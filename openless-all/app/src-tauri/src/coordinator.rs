@@ -1022,12 +1022,12 @@ impl Coordinator {
         expected_epoch: Option<u64>,
         captured_revision: u64,
     ) -> Option<u64> {
-        let state = payload.state;
+        let hide_delay = core_capsule_hide_delay(payload.state, payload.message.as_deref());
         // Core already owns this frame's translation, readiness, and session
         // ownership; the window layer must not rebuild it from stale late
         // state, or cold starts and fast switches lose real feedback.
         let epoch = emit_core_capsule(&self.inner, payload, expected_epoch, captured_revision)?;
-        if let Some(delay_ms) = core_capsule_hide_delay(state) {
+        if let Some(delay_ms) = hide_delay {
             let inner = Arc::clone(&self.inner);
             self.inner.host.spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
@@ -1959,9 +1959,12 @@ const CAPSULE_AUTO_HIDE_DELAY_MS: u64 = 2000;
 /// stays is the Tauri Host's job. Centralizing the mapping in a pure function
 /// pins the done/error/cancel timings and lets tests run without real windows
 /// and timers.
-fn core_capsule_hide_delay(state: CapsuleState) -> Option<u64> {
+fn core_capsule_hide_delay(state: CapsuleState, message: Option<&str>) -> Option<u64> {
     match state {
         CapsuleState::Done | CapsuleState::Error => Some(CAPSULE_AUTO_HIDE_DELAY_MS),
+        CapsuleState::Cancelled if message == Some("未检测到语音") => {
+            Some(CAPSULE_AUTO_HIDE_DELAY_MS)
+        }
         CapsuleState::Cancelled => Some(0),
         _ => None,
     }
@@ -1985,10 +1988,35 @@ mod core_capsule_tests {
 
     #[test]
     fn core_terminal_capsule_timing_preserves_the_legacy_contract() {
-        assert_eq!(core_capsule_hide_delay(CapsuleState::Done), Some(2000));
-        assert_eq!(core_capsule_hide_delay(CapsuleState::Error), Some(2000));
-        assert_eq!(core_capsule_hide_delay(CapsuleState::Cancelled), Some(0));
-        assert_eq!(core_capsule_hide_delay(CapsuleState::Recording), None);
+        assert_eq!(
+            core_capsule_hide_delay(CapsuleState::Done, None),
+            Some(2000)
+        );
+        assert_eq!(
+            core_capsule_hide_delay(CapsuleState::Error, None),
+            Some(2000)
+        );
+        assert_eq!(
+            core_capsule_hide_delay(CapsuleState::Cancelled, None),
+            Some(0)
+        );
+        assert_eq!(core_capsule_hide_delay(CapsuleState::Recording, None), None);
+    }
+
+    #[test]
+    fn no_speech_notice_stays_readable_without_delaying_explicit_cancel() {
+        assert_eq!(
+            core_capsule_hide_delay(CapsuleState::Cancelled, Some("未检测到语音")),
+            Some(2000)
+        );
+        assert_eq!(
+            core_capsule_hide_delay(CapsuleState::Cancelled, Some("已取消")),
+            Some(0)
+        );
+        assert_eq!(
+            core_capsule_hide_delay(CapsuleState::Recording, Some("未检测到语音")),
+            None
+        );
     }
 }
 

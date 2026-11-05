@@ -54,6 +54,7 @@ pub mod omni;
 pub mod output_cleaning;
 mod persistence;
 pub mod polish;
+mod polish_guard;
 pub mod ports;
 pub mod preferences;
 pub mod prompt_compose;

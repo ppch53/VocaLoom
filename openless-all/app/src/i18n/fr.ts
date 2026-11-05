@@ -2399,7 +2399,7 @@ export const fr: typeof zhCN = {
       streamingInsertTitle: 'Insertion progressive',
       streamingInsertTitleLinux: 'Insertion progressive (expérimentale)',
       streamingInsertDesc:
-        'Insère le texte caractère par caractère au curseur pour réduire l’attente ressentie. Si les conditions ne sont pas réunies, le texte est collé en une seule fois.',
+        'Le texte corrigé et les traductions sont insérés en une fois après validation du résultat complet.',
       streamingInsertLabel: 'Insertion progressive',
       streamingInsertHintMac:
         'Passe temporairement à la source de saisie ABC pour empêcher les IME chinois, japonais et coréens d’intercepter les touches. La source précédente est restaurée à la fin.',

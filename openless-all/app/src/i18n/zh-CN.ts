@@ -2194,7 +2194,7 @@ export const zhCN = {
         '开启后，「服务 → AI 提供商」页出现「传统模式 / 多模态模式」切换。传统 = ASR + LLM；多模态 = 单个支持音频的模型。两套配置分开存储、绝不共享凭据。',
       streamingInsertTitle: '流式输入',
       streamingInsertTitleLinux: '流式输入（实验性）',
-      streamingInsertDesc: '逐字实时插入，降低感知延迟。不满足条件时回落到一次性粘贴。',
+      streamingInsertDesc: '润色和翻译会在结果校验完成后整句输入。',
       streamingInsertLabel: '流式输入',
       streamingInsertHintMac: '临时切到 ABC 输入源，避免 CJK IME 拦截，会话结束后自动切回。',
       streamingInsertHintWindows: 'SendInput Unicode 直接送字符，绕过 TSF / IME，不切输入法。',

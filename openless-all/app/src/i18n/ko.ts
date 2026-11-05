@@ -2281,8 +2281,7 @@ export const ko: typeof zhCN = {
         '활성화하면 「서비스 → AI 공급자」 페이지에 전통 / 멀티모달 전환이 나타납니다. 전통 = ASR + LLM, 멀티모달 = 오디오 지원 모델 1개. 두 설정은 별도로 저장되며 자격 증명을 공유하지 않습니다.',
       streamingInsertTitle: '스트리밍 입력',
       streamingInsertTitleLinux: '스트리밍 입력 (실험적)',
-      streamingInsertDesc:
-        '실시간 글자별 삽입으로 체감 지연 감소. 조건 불충족 시 일괄 붙여넣기로 전환.',
+      streamingInsertDesc: '다듬은 글과 번역은 전체 결과를 검증한 후 한 번에 입력합니다.',
       streamingInsertLabel: '스트리밍 입력',
       streamingInsertHintMac:
         '스트리밍 중 입력 소스를 ABC 로 임시 전환 (CJK IME 가로채기 방지). 세션 종료 시 자동 복원.',

@@ -8761,8 +8761,8 @@ impl OpenLessBackend {
         }
 
         if engine_result.raw_text.trim().is_empty() {
-            // Silence is a normal no-op. Reserve terminal ownership without
-            // emitting a cancellation card; publish Idle after resource cleanup.
+            // No speech is a normal no-op with a specific short capsule notice.
+            // It must not run polish or create an empty failed history entry.
             let active = {
                 let mut state = self.state.write().expect("backend state lock poisoned");
                 let active = state.dictation.session_id == Some(session_id)
@@ -8772,7 +8772,11 @@ impl OpenLessBackend {
                     );
                 if active {
                     state.dictation.phase = DictationPhase::Cancelled;
-                    state.dictation.message = None;
+                    state.dictation.message = Some("未检测到语音".into());
+                    self.events.publish(
+                        Some(session_id),
+                        BackendEventKind::DictationStateChanged(state.dictation.clone()),
+                    );
                     self.phase_changed.notify_waiters();
                 }
                 active
@@ -8785,11 +8789,11 @@ impl OpenLessBackend {
                     "empty dictation session was replaced",
                 ));
             }
-            log::info!("[dictation] session_id={session_id} empty transcript; finished silently");
+            log::info!("[dictation] session_id={session_id} empty transcript; no-speech notice");
             self.remove_recording_draft(session_id);
             let _ = self.cancel_session_adapters(session_id).await;
             let _ = self.hide_dictation_feedback(session_id);
-            self.reset_dictation_session_with_idle_event(session_id, true);
+            self.reset_dictation_session(session_id);
             self.cleanup_voice_activation_after_dictation(session_id)
                 .await;
             if let Err(error) = self.cleanup_cloud_note(session_id, true) {
@@ -9319,10 +9323,6 @@ impl OpenLessBackend {
     }
 
     fn reset_dictation_session(&self, session_id: SessionId) {
-        self.reset_dictation_session_with_idle_event(session_id, false);
-    }
-
-    fn reset_dictation_session_with_idle_event(&self, session_id: SessionId, publish_idle: bool) {
         // Match modifier-grace dispatch's hotkey -> state lock order. Clearing
         // the physical generation must precede exposing Idle/releasing audio;
         // otherwise an accepted successor press can be erased by this terminal.
@@ -9340,12 +9340,6 @@ impl OpenLessBackend {
         state.silence_monitor = None;
         state.transcripts.remove(&session_id);
         state.recording_fault_cleanup = None;
-        if publish_idle {
-            self.events.publish(
-                Some(session_id),
-                BackendEventKind::DictationStateChanged(state.dictation.clone()),
-            );
-        }
         hotkey.terminal(std::time::Instant::now());
         self.phase_changed.notify_waiters();
         drop(state);
@@ -17371,7 +17365,81 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_recognition_finishes_silently_without_polish_insertion_or_error() {
+    async fn guarded_dictation_inserts_only_validated_final_or_raw_once() {
+        use crate::testing::{
+            FixtureAudioRecorder, FixtureInsertionAction, FixtureTextInserter, FixtureTextPolisher,
+            FixtureTranscriptionEngine,
+        };
+        let raw = "我想了解这个模型。";
+        for (candidate, expected) in [
+            (Ok("请介绍这个模型。".to_string()), "请介绍这个模型。"),
+            (Ok("Claude Opus 5.5, ".repeat(3)), raw),
+            (Ok("！".repeat(100)), raw),
+            (Err(crate::polish_guard::Rejection::Repetition.error()), raw),
+            (Err(crate::polish_guard::Rejection::Length.error()), raw),
+            (Err(crate::polish_guard::Rejection::Duration.error()), raw),
+        ] {
+            let data_dir = TestDataDir::new("guarded-final-insertion");
+            let inserter = FixtureTextInserter::with_outcome(InsertOutcome::Inserted);
+            let polisher = match candidate {
+                Ok(text) => FixtureTextPolisher::successful(text),
+                Err(error) => FixtureTextPolisher::failing(error),
+            };
+            let engine = crate::PipelineDictationEngine::new(
+                Arc::new(FixtureAudioRecorder::new(vec![vec![1, 0, 2, 0]], vec![])),
+                Arc::new(FixtureTranscriptionEngine::successful(raw, 1000)),
+                Arc::new(polisher),
+            );
+            let backend = OpenLessBackend::new(
+                BackendConfig {
+                    data_dir: data_dir.path().to_path_buf(),
+                    ..Default::default()
+                },
+                BackendDependencies {
+                    text_inserter: Arc::new(inserter.clone()),
+                    dictation_engine: Arc::new(engine),
+                    credential_store: llm_configured_credentials(),
+                    ..BackendDependencies::unsupported()
+                },
+            )
+            .unwrap();
+            let mut preferences = backend.get_preferences();
+            preferences.streaming_insert = true;
+            backend.set_preferences(preferences).unwrap();
+            backend.start().await.unwrap();
+            let mut events = backend.subscribe();
+            let id = backend
+                .start_dictation_with_options(DictationStartOptions {
+                    style_pack_id: Some("builtin.structured".into()),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            let result = backend.stop_dictation().await.unwrap();
+            assert_eq!(result.polished_text, expected);
+            assert_eq!(
+                inserter.actions(),
+                vec![
+                    FixtureInsertionAction::Prepare(id),
+                    FixtureInsertionAction::Insert {
+                        session_id: id,
+                        text: expected.into()
+                    }
+                ]
+            );
+            let history = backend.list_history().unwrap();
+            assert_eq!(history[0].final_text, expected);
+            assert!(history[0].error_code.is_none());
+            while let Ok(event) = events.try_recv() {
+                assert!(
+                    !matches!(event.kind, BackendEventKind::PolishDelta(ref delta) if !delta.is_final)
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn empty_recognition_shows_no_speech_without_polish_insertion_or_error() {
         use crate::testing::{
             FixtureAudioRecorder, FixtureInsertionAction, FixtureTextInserter, FixtureTextPolisher,
             FixtureTranscriptionEngine,
@@ -17429,6 +17497,7 @@ mod tests {
             assert!(backend.list_history().unwrap().is_empty());
             assert!(backend.list_activity().unwrap().is_empty());
             assert_eq!(backend.snapshot().dictation.phase, DictationPhase::Idle);
+            let mut no_speech = 0;
             while let Ok(event) = events.try_recv() {
                 assert!(!matches!(
                     event.kind,
@@ -17440,10 +17509,14 @@ mod tests {
                         DictationPhase::Polishing
                             | DictationPhase::Inserting
                             | DictationPhase::Failed
-                            | DictationPhase::Cancelled
                     ));
+                    if state.phase == DictationPhase::Cancelled {
+                        assert_eq!(state.message.as_deref(), Some("未检测到语音"));
+                        no_speech += 1;
+                    }
                 }
             }
+            assert_eq!(no_speech, 1);
             assert_eq!(
                 host.0.lock().unwrap().as_slice(),
                 &[
@@ -17505,7 +17578,7 @@ mod tests {
         );
     }
 
-    async fn assert_streaming_polish_deltas_flush_before_final_insert(translation: bool) {
+    async fn assert_polish_deltas_cannot_bypass_buffered_insertion(translation: bool) {
         use crate::testing::{FixtureDictationEngine, FixtureInsertionAction, FixtureTextInserter};
 
         let data_dir = TestDataDir::new("streaming-insert");
@@ -17588,26 +17661,22 @@ mod tests {
             inserter.actions(),
             vec![
                 FixtureInsertionAction::Prepare(session_id),
-                FixtureInsertionAction::Write {
-                    session_id,
-                    text: output.clone(),
-                },
                 FixtureInsertionAction::Insert {
                     session_id,
-                    text: String::new(),
+                    text: output.clone(),
                 },
             ]
         );
     }
 
     #[tokio::test]
-    async fn streaming_polish_deltas_flush_before_the_final_insert() {
-        assert_streaming_polish_deltas_flush_before_final_insert(false).await;
+    async fn polish_deltas_cannot_bypass_validated_final_insertion() {
+        assert_polish_deltas_cannot_bypass_buffered_insertion(false).await;
     }
 
     #[tokio::test]
-    async fn streaming_translation_deltas_flush_without_duplicate_final_text() {
-        assert_streaming_polish_deltas_flush_before_final_insert(true).await;
+    async fn translation_deltas_cannot_bypass_validated_final_insertion() {
+        assert_polish_deltas_cannot_bypass_buffered_insertion(true).await;
     }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
@@ -17622,6 +17691,8 @@ mod tests {
         ending: NativeInsertionEnd,
         translation: bool,
     ) {
+        // An existing streaming preference cannot expose unvalidated generated
+        // text. The committed whole insertion must still drain before release.
         crate::testing::logging::start();
         struct BlockingInsertion {
             actions: Arc<Mutex<Vec<&'static str>>>,
@@ -17731,6 +17802,7 @@ mod tests {
         let session_id = backend
             .start_dictation_with_options(DictationStartOptions {
                 translation_requested: translation,
+                style_pack_id: None,
                 ..DictationStartOptions::default()
             })
             .await
@@ -17743,38 +17815,29 @@ mod tests {
             .unwrap()
             .forget();
         if ending == NativeInsertionEnd::Complete {
-            // Hold both the streamed prefix and the final reconciliation tail.
-            // An LLM final delta must not end feedback before either native write.
-            for write_index in 0..if streaming { 2 } else { 1 } {
-                if write_index > 0 {
-                    tokio::time::timeout(std::time::Duration::from_secs(2), started.acquire())
-                        .await
-                        .unwrap()
-                        .unwrap()
-                        .forget();
-                }
-                assert!(!stop.is_finished());
-                assert_eq!(
-                    backend.snapshot().dictation.phase,
-                    DictationPhase::Inserting
-                );
-                assert!(!host
-                    .0
-                    .lock()
-                    .unwrap()
-                    .contains(&HostAction::HideDictationFeedback));
-                while let Ok(event) = events.try_recv() {
-                    assert!(!matches!(
-                        event.kind,
-                        BackendEventKind::DictationCompleted(_)
-                            | BackendEventKind::DictationStateChanged(DictationStateSnapshot {
-                                phase: DictationPhase::Completed | DictationPhase::Idle,
-                                ..
-                            })
-                    ));
-                }
-                release.add_permits(1);
+            // Hold the complete native insertion. Receiving an LLM final delta
+            // must not end feedback before the committed native write settles.
+            assert!(!stop.is_finished());
+            assert_eq!(
+                backend.snapshot().dictation.phase,
+                DictationPhase::Inserting
+            );
+            assert!(!host
+                .0
+                .lock()
+                .unwrap()
+                .contains(&HostAction::HideDictationFeedback));
+            while let Ok(event) = events.try_recv() {
+                assert!(!matches!(
+                    event.kind,
+                    BackendEventKind::DictationCompleted(_)
+                        | BackendEventKind::DictationStateChanged(DictationStateSnapshot {
+                            phase: DictationPhase::Completed | DictationPhase::Idle,
+                            ..
+                        })
+                ));
             }
+            release.add_permits(1);
             let result = tokio::time::timeout(std::time::Duration::from_secs(2), stop)
                 .await
                 .unwrap()
@@ -17837,17 +17900,17 @@ mod tests {
             ));
             assert!(logs
                 .iter()
-                .any(|line| line.contains("attempt=1 operation=stream result=Ok(")));
-            assert!(logs
-                .iter()
-                .any(|line| line.contains("operation=cancel attempts=1 result=Ok(())")));
+                .any(|line| line.contains("attempt=1 operation=insert_final result=Ok(")));
+            // Cancellation joins an already committed finish; that finish owns
+            // input-source restoration, so a second native cancel is unnecessary.
+            assert!(!logs.iter().any(|line| line.contains("operation=cancel")));
         }
         let next = backend.start_dictation().await.unwrap();
         backend.cancel_dictation(Some(next)).await.unwrap();
     }
 
     #[tokio::test]
-    async fn streaming_cancel_drains_native_write_before_restoring_and_releasing_voice() {
+    async fn legacy_streaming_preference_cancel_drains_whole_native_write() {
         assert_native_insertion_lifecycle(true, NativeInsertionEnd::Cancel, false).await;
     }
 
@@ -17863,17 +17926,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn streaming_translation_cancel_drains_native_write() {
+    async fn legacy_streaming_translation_cancel_drains_whole_native_write() {
         assert_native_insertion_lifecycle(true, NativeInsertionEnd::Cancel, true).await;
     }
 
     #[tokio::test]
-    async fn long_text_feedback_waits_for_stream_and_final_tail() {
+    async fn long_text_feedback_waits_for_whole_native_insertion() {
         assert_native_insertion_lifecycle(true, NativeInsertionEnd::Complete, false).await;
     }
 
     #[tokio::test]
-    async fn translation_feedback_waits_for_stream_and_final_tail() {
+    async fn translation_feedback_waits_for_whole_native_insertion() {
         assert_native_insertion_lifecycle(true, NativeInsertionEnd::Complete, true).await;
     }
 
@@ -17883,48 +17946,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn streaming_final_writes_only_the_missing_tail() {
+    async fn native_stream_queue_writes_only_the_missing_tail() {
         crate::testing::logging::start();
-        use crate::testing::{FixtureDictationEngine, FixtureInsertionAction, FixtureTextInserter};
+        use crate::testing::{FixtureInsertionAction, FixtureTextInserter};
 
-        let data_dir = TestDataDir::new("streaming-final-tail");
-        let engine = FixtureDictationEngine::successful("raw", "你好").with_polish_deltas(vec![
-            crate::types::PolishDelta {
-                text: "你".into(),
-                offset: 0,
-                is_final: false,
-            },
-        ]);
+        // Exercise the retained native queue directly. Dictation context capture
+        // now disables this queue for generated text before a session starts.
         let inserter = FixtureTextInserter::with_outcome(InsertOutcome::Inserted);
-        let backend = OpenLessBackend::new(
-            BackendConfig {
-                data_dir: data_dir.path().to_path_buf(),
-                ..BackendConfig::default()
-            },
-            BackendDependencies {
-                host_actions: Arc::new(FakeHost::default()),
-                text_inserter: Arc::new(inserter.clone()),
-                dictation_engine: Arc::new(engine),
-                task_spawner: Arc::new(TokioTaskSpawner),
-                credential_store: llm_configured_credentials(),
-                services: crate::domains::BackendServices::unsupported(),
-                local_asr_runtime: None,
-                voice_activation_runtime: None,
-                marketplace_config: None,
-                selection_runtime: None,
-                selection_polisher: None,
-                qa_runtime: None,
-            },
+        let mut context = DictationContext::default();
+        context.insertion.streaming = true;
+        context.insertion.save_streamed_text_to_clipboard = false;
+        context.insertion.windows_insertion_mode =
+            crate::shared_types::WindowsInsertionMode::SendInput;
+        let session_id = SessionId::new();
+        let platform = inserter
+            .begin(session_id, Arc::new(context.clone()))
+            .await
+            .unwrap();
+        let gate = Arc::new(crate::voice_session::VoiceSessionGate::default());
+        gate.acquire(
+            session_id,
+            crate::voice_session::VoiceSessionKind::Dictation,
         )
         .unwrap();
-        let mut preferences = backend.get_preferences();
-        preferences.streaming_insert = true;
-        preferences.streaming_insert_save_clipboard = false;
-        preferences.windows_insertion_mode = crate::shared_types::WindowsInsertionMode::SendInput;
-        backend.set_preferences(preferences).unwrap();
-        backend.start().await.unwrap();
-        let session_id = backend.start_dictation().await.unwrap();
-        backend.stop_dictation().await.unwrap();
+        let insertion = ActiveTextInsertion::new(
+            session_id,
+            platform,
+            &context,
+            Arc::new(TokioTaskSpawner),
+            gate.hold_resources(session_id).unwrap(),
+        );
+        insertion.push(&crate::types::PolishDelta {
+            text: "你".into(),
+            offset: 0,
+            is_final: false,
+        });
+        assert_eq!(
+            insertion.finish("你好".into()).await.unwrap(),
+            InsertOutcome::Inserted
+        );
 
         assert_eq!(
             inserter.actions(),

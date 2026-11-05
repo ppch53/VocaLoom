@@ -589,7 +589,13 @@ fn map_dictation_state(
             Some(message) if !message.trim().is_empty() => message.to_string(),
             _ => "处理失败，请重试".to_string(),
         }),
-        DictationPhase::Cancelled => Some("已取消".to_string()),
+        DictationPhase::Cancelled => {
+            Some(if snapshot.message.as_deref() == Some("未检测到语音") {
+                "未检测到语音".to_string()
+            } else {
+                "已取消".to_string()
+            })
+        }
         _ => snapshot.message,
     };
     CapsulePayload {
@@ -1539,6 +1545,20 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn no_speech_is_presented_as_a_specific_short_notice() {
+        let payload = map_dictation_state(
+            DictationStateSnapshot {
+                phase: DictationPhase::Cancelled,
+                message: Some("未检测到语音".into()),
+                ..DictationStateSnapshot::default()
+            },
+            CapsuleStyle::Classic,
+        );
+        assert_eq!(payload.state, CapsuleState::Cancelled);
+        assert_eq!(payload.message.as_deref(), Some("未检测到语音"));
     }
 
     #[test]

@@ -1136,6 +1136,7 @@ struct PolishStreamPublisher {
 #[derive(Default)]
 struct PolishStreamState {
     translation: Option<crate::prompt_compose::PolishTranslationStream>,
+    guard: Option<crate::polish_guard::OutputGuard>,
     offset: u64,
     error: Option<BackendError>,
 }
@@ -1145,12 +1146,14 @@ impl PolishStreamPublisher {
         sink: Arc<dyn TextStreamSink>,
         cancellation: Arc<ProviderCancellation>,
         translation: Option<crate::prompt_compose::PolishTranslationStream>,
+        guard: Option<crate::polish_guard::OutputGuard>,
     ) -> Self {
         Self {
             sink,
             cancellation,
             state: Mutex::new(PolishStreamState {
                 translation,
+                guard,
                 ..PolishStreamState::default()
             }),
         }
@@ -1159,6 +1162,15 @@ impl PolishStreamPublisher {
     fn publish(&self, delta: &str) {
         let mut state = self.state.lock();
         if self.cancellation.is_cancelled() || state.error.is_some() {
+            return;
+        }
+        if let Some(guard) = state.guard.as_mut() {
+            if let Err(reason) = guard.push(delta) {
+                log::warn!("[polish-guard] rejected reason={}", reason.as_str());
+                state.error = Some(reason.error());
+            }
+            // The provider accumulates the complete response in memory. Nothing
+            // generated is published before full validation and final insertion.
             return;
         }
         let text = match state.translation.as_mut() {
@@ -1210,10 +1222,10 @@ async fn run_cloud_polish(
         .polish
         .prior_turns
         .iter()
-        .rev()
         .map(|turn| (turn.raw_text.clone(), turn.polished_text.clone()))
         .collect();
-    let style_system_prompt = if context.polish.translation_active {
+    let guarded = context.guards_polish_output();
+    let mut style_system_prompt = if context.polish.translation_active {
         crate::build_polish_translate_system_prompt(
             &context.polish.style_system_prompt,
             &context.polish.translation_target_language,
@@ -1221,6 +1233,10 @@ async fn run_cloud_polish(
     } else {
         context.polish.style_system_prompt.clone()
     };
+    if guarded {
+        style_system_prompt.push_str("\n\n");
+        style_system_prompt.push_str(crate::prompts::polish_output_boundary());
+    }
     let stream = PolishStreamPublisher::new(
         Arc::clone(&partials),
         Arc::clone(&cancellation),
@@ -1228,92 +1244,72 @@ async fn run_cloud_polish(
             .polish
             .translation_active
             .then(crate::prompt_compose::PolishTranslationStream::default),
+        guarded.then(|| {
+            crate::polish_guard::OutputGuard::new(&raw_text, context.polish.translation_active)
+        }),
     );
     let on_delta = |delta: &str| stream.publish(delta);
     let should_cancel = || stream.should_cancel();
     // The envelope is assembled once here; every transport below shares it, so the
     // blocks and their budgets cannot drift between providers.
     let envelope = context.context_envelope(&raw_text);
-    let result = match &provider {
-        CloudPolisherProvider::OpenAi(provider @ crate::polish::ActiveLLMProvider::Codex(_))
-            if !context.polish.translation_active =>
-        {
-            provider
-                .polish(
-                    &raw_text,
-                    context.polish.mode,
-                    &context.polish.hotwords,
-                    &style_system_prompt,
-                    &context.polish.working_languages,
-                    context.polish.chinese_script_preference,
-                    context.polish.output_language_preference,
-                    context.polish.front_app.as_deref(),
-                    context.polish.cursor_context.as_deref(),
-                    envelope.as_ref(),
-                    &prior_turns,
-                    context.polish.edit_plan_input,
-                )
-                .await
-        }
-        CloudPolisherProvider::OpenAi(provider) => {
-            provider
-                .polish_streaming(
-                    &raw_text,
-                    context.polish.mode,
-                    &context.polish.hotwords,
-                    &style_system_prompt,
-                    &context.polish.working_languages,
-                    context.polish.chinese_script_preference,
-                    context.polish.output_language_preference,
-                    context.polish.front_app.as_deref(),
-                    context.polish.cursor_context.as_deref(),
-                    envelope.as_ref(),
-                    &prior_turns,
-                    context.polish.edit_plan_input,
-                    on_delta,
-                    should_cancel,
-                )
-                .await
-        }
-        CloudPolisherProvider::Gemini(provider) if !context.polish.translation_active => {
-            provider
-                .polish(
-                    &raw_text,
-                    context.polish.mode,
-                    &context.polish.hotwords,
-                    &style_system_prompt,
-                    &context.polish.working_languages,
-                    context.polish.chinese_script_preference,
-                    context.polish.output_language_preference,
-                    context.polish.front_app.as_deref(),
-                    context.polish.cursor_context.as_deref(),
-                    envelope.as_ref(),
-                    &prior_turns,
-                    context.polish.edit_plan_input,
-                )
-                .await
-        }
-        CloudPolisherProvider::Gemini(provider) => {
-            provider
-                .polish_streaming(
-                    &raw_text,
-                    context.polish.mode,
-                    &context.polish.hotwords,
-                    &style_system_prompt,
-                    &context.polish.working_languages,
-                    context.polish.chinese_script_preference,
-                    context.polish.output_language_preference,
-                    context.polish.front_app.as_deref(),
-                    context.polish.cursor_context.as_deref(),
-                    envelope.as_ref(),
-                    &prior_turns,
-                    context.polish.edit_plan_input,
-                    on_delta,
-                    should_cancel,
-                )
-                .await
+    let request = async {
+        match &provider {
+            CloudPolisherProvider::OpenAi(provider) => {
+                provider
+                    .polish_streaming(
+                        &raw_text,
+                        context.polish.mode,
+                        &context.polish.hotwords,
+                        &style_system_prompt,
+                        &context.polish.working_languages,
+                        context.polish.chinese_script_preference,
+                        context.polish.output_language_preference,
+                        context.polish.front_app.as_deref(),
+                        context.polish.cursor_context.as_deref(),
+                        envelope.as_ref(),
+                        &prior_turns,
+                        context.polish.edit_plan_input,
+                        on_delta,
+                        should_cancel,
+                    )
+                    .await
+            }
+            CloudPolisherProvider::Gemini(provider) => {
+                provider
+                    .polish_streaming(
+                        &raw_text,
+                        context.polish.mode,
+                        &context.polish.hotwords,
+                        &style_system_prompt,
+                        &context.polish.working_languages,
+                        context.polish.chinese_script_preference,
+                        context.polish.output_language_preference,
+                        context.polish.front_app.as_deref(),
+                        context.polish.cursor_context.as_deref(),
+                        envelope.as_ref(),
+                        &prior_turns,
+                        context.polish.edit_plan_input,
+                        on_delta,
+                        should_cancel,
+                    )
+                    .await
+            }
         }
     };
+    let result = if guarded {
+        tokio::time::timeout(
+            crate::polish::polish_total_timeout_secs(raw_text.chars().count()),
+            request,
+        )
+        .await
+        .map_err(|_| crate::polish_guard::Rejection::Duration.error())?
+    } else {
+        request.await
+    };
+    if cancellation.is_cancelled() {
+        return Err(cancelled_provider_error());
+    }
     if let Some(error) = stream.take_error() {
         return Err(error);
     }
@@ -1337,6 +1333,7 @@ async fn run_cloud_polish(
                     Arc::clone(&partials),
                     Arc::clone(&cancellation),
                     Some(crate::prompt_compose::PolishTranslationStream::plain()),
+                    guarded.then(|| crate::polish_guard::OutputGuard::new(&raw_text, true)),
                 );
                 let on_delta = |delta: &str| stream.publish(delta);
                 let should_cancel = || stream.should_cancel();
@@ -1370,6 +1367,9 @@ async fn run_cloud_polish(
                             .await
                     }
                 };
+                if cancellation.is_cancelled() {
+                    return Err(cancelled_provider_error());
+                }
                 if let Some(error) = stream.take_error() {
                     return Err(error);
                 }
@@ -1382,6 +1382,17 @@ async fn run_cloud_polish(
     };
     if cancellation.is_cancelled() {
         return Err(cancelled_provider_error());
+    }
+    if guarded {
+        crate::polish_guard::OutputGuard::validate(
+            &raw_text,
+            &output.text,
+            context.polish.translation_active,
+        )
+        .map_err(|reason| {
+            log::warn!("[polish-guard] final rejected reason={}", reason.as_str());
+            reason.error()
+        })?;
     }
     if output.text.trim().is_empty() {
         return Err(BackendError::new(
@@ -2847,6 +2858,122 @@ mod tests {
     use super::*;
     use crate::{InMemoryCredentialStore, ProviderInvocation, SecretValue};
 
+    #[tokio::test]
+    async fn guard_aborts_runaway_sse_before_completion_without_publishing_text() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        for (bad, reason) in [
+            ("Claude Opus 5.5, ".repeat(3), "repetition"),
+            ("！".repeat(100), "length"),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0; 4096];
+                loop {
+                    let n = socket.read(&mut buf).await.unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&buf[..n]);
+                    if let Some(end) = request.windows(4).position(|part| part == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&request[..end]);
+                        let length = headers
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .and_then(|n| n.trim().parse::<usize>().ok())
+                            })
+                            .unwrap();
+                        if request.len() >= end + 4 + length {
+                            let body: serde_json::Value =
+                                serde_json::from_slice(&request[end + 4..end + 4 + length])
+                                    .unwrap();
+                            let input = body["input"].as_array().unwrap();
+                            assert!(input[0]["content"]
+                                .as_str()
+                                .unwrap()
+                                .contains(crate::prompts::polish_output_boundary()));
+                            assert!(input[1]["content"].as_str().unwrap().contains("older raw"));
+                            assert_eq!(input[2]["content"], "older polished");
+                            assert!(input[3]["content"].as_str().unwrap().contains("newer raw"));
+                            assert_eq!(input[4]["content"], "newer polished");
+                            break;
+                        }
+                    }
+                }
+                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").await.unwrap();
+                for part in bad.chars().map(|c| c.to_string()) {
+                    let frame = format!(
+                        "data: {}\n\n",
+                        serde_json::json!({"type":"response.output_text.delta","delta":part})
+                    );
+                    if socket
+                        .write_all(format!("{:X}\r\n{frame}\r\n", frame.len()).as_bytes())
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                // No terminal frame is sent: the guard must close the response
+                // rather than waiting for the runaway model to finish.
+                let closed = tokio::time::timeout(Duration::from_secs(3), socket.read(&mut buf))
+                    .await
+                    .unwrap();
+                assert!(
+                    matches!(closed, Ok(0) | Err(_)),
+                    "guard must cancel the live response"
+                );
+            });
+            let credentials = Arc::new(InMemoryCredentialStore::default());
+            for (key, value) in [
+                (LLM_ENDPOINT_ACCOUNT, endpoint.as_str()),
+                (LLM_API_KEY_ACCOUNT, "fixture-key"),
+            ] {
+                write_channel_secret(
+                    credentials.as_ref(),
+                    CredentialNamespace::Llm,
+                    "guard",
+                    key,
+                    value,
+                )
+                .await;
+            }
+            let mut context = DictationContext::default();
+            context.llm = ProviderInvocation::new("guard", "custom_responses");
+            context.llm.model = Some("fixture-model".into());
+            context.polish.prior_turns = vec![
+                crate::dictation_context::PolishHistoryTurn {
+                    raw_text: "newer raw".into(),
+                    polished_text: "newer polished".into(),
+                },
+                crate::dictation_context::PolishHistoryTurn {
+                    raw_text: "older raw".into(),
+                    polished_text: "older polished".into(),
+                },
+            ];
+            let sink = Arc::new(ObservedTranslationStream::new());
+            let polisher = SharedCloudTextPolisher::new(credentials);
+            let error = tokio::time::timeout(
+                Duration::from_secs(4),
+                polisher.polish(
+                    SessionId::new(),
+                    Arc::new(context),
+                    "模型名".into(),
+                    sink.clone(),
+                ),
+            )
+            .await
+            .unwrap()
+            .unwrap_err();
+            assert!(crate::polish_guard::is_rejection(&error));
+            assert_eq!(error.details.unwrap()["reason"], reason);
+            assert!(sink.chunks.lock().is_empty());
+            server.await.unwrap();
+        }
+    }
+
     struct ObservedTranslationStream {
         chunks: Mutex<Vec<TextStreamChunk>>,
         arrived: tokio::sync::Semaphore,
@@ -2869,7 +2996,7 @@ mod tests {
         }
     }
 
-    async fn assert_translation_streams_for_protocol(
+    async fn assert_translation_buffers_for_protocol(
         gemini: bool,
         format: crate::llm_protocol::LlmRequestFormat,
         preset: &str,
@@ -2949,6 +3076,7 @@ mod tests {
             )
         };
         let (source_sent, source_ready) = tokio::sync::oneshot::channel();
+        let (target_sent, target_ready) = tokio::sync::oneshot::channel();
         let (advance, next) = tokio::sync::oneshot::channel();
         let (finish, finishing) = tokio::sync::oneshot::channel();
         let server = tokio::spawn(async move {
@@ -3037,6 +3165,7 @@ mod tests {
                 .await
                 .unwrap();
             socket.flush().await.unwrap();
+            target_sent.send(()).unwrap();
             if finishing.await.is_err() {
                 return;
             }
@@ -3105,21 +3234,17 @@ mod tests {
         );
         assert!(!run.is_finished());
         advance.send(()).unwrap();
-        tokio::time::timeout(Duration::from_secs(3), sink.arrived.acquire())
+        tokio::time::timeout(Duration::from_secs(3), target_ready)
             .await
             .unwrap()
-            .unwrap()
-            .forget();
-        assert_eq!(
-            *sink.chunks.lock(),
-            [TextStreamChunk {
-                text: "Hello".into(),
-                offset: 0
-            }]
+            .unwrap();
+        assert!(
+            sink.chunks.lock().is_empty(),
+            "even target text must wait for complete validation"
         );
         assert!(
             !run.is_finished(),
-            "the first translation delta must arrive before completion"
+            "the network must remain streaming while target insertion is buffered"
         );
         if cancel {
             polisher.cancel(session_id).await.unwrap();
@@ -3133,7 +3258,7 @@ mod tests {
             server.await.unwrap();
             assert_eq!(
                 sink.chunks.lock().len(),
-                1,
+                0,
                 "cancellation must suppress later translation deltas"
             );
         } else {
@@ -3153,18 +3278,9 @@ mod tests {
                     Some("整理后的源文。")
                 }
             );
-            assert_eq!(
-                *sink.chunks.lock(),
-                [
-                    TextStreamChunk {
-                        text: "Hello".into(),
-                        offset: 0
-                    },
-                    TextStreamChunk {
-                        text: " 🌍".into(),
-                        offset: 5
-                    },
-                ]
+            assert!(
+                sink.chunks.lock().is_empty(),
+                "validated text is returned once for final insertion"
             );
         }
         if !gemini {
@@ -3197,12 +3313,12 @@ mod tests {
         }
     }
 
-    async fn assert_translation_streams_before_completion(
+    async fn assert_translation_buffers_until_completion(
         gemini: bool,
         cancel: bool,
         fallback: bool,
     ) {
-        assert_translation_streams_for_protocol(
+        assert_translation_buffers_for_protocol(
             gemini,
             crate::llm_protocol::LlmRequestFormat::ChatCompletions,
             "openai-compatible",
@@ -3213,36 +3329,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn translation_streams_safely_across_channel_protocols_and_zen() {
+    async fn translation_buffers_safely_across_channel_protocols_and_zen() {
         for format in crate::llm_protocol::LlmRequestFormat::ALL {
             for preset in ["custom", "opencode"] {
                 for fallback in [false, true] {
-                    assert_translation_streams_for_protocol(false, format, preset, false, fallback)
+                    assert_translation_buffers_for_protocol(false, format, preset, false, fallback)
                         .await;
                 }
             }
-            assert_translation_streams_for_protocol(false, format, "custom", true, false).await;
+            assert_translation_buffers_for_protocol(false, format, "custom", true, false).await;
         }
     }
 
     #[tokio::test]
-    async fn openai_translation_streams_target_before_completion() {
-        assert_translation_streams_before_completion(false, false, false).await;
+    async fn openai_translation_buffers_target_until_completion() {
+        assert_translation_buffers_until_completion(false, false, false).await;
     }
 
     #[tokio::test]
-    async fn gemini_translation_streams_target_before_completion() {
-        assert_translation_streams_before_completion(true, false, false).await;
+    async fn gemini_translation_buffers_target_until_completion() {
+        assert_translation_buffers_until_completion(true, false, false).await;
     }
 
     #[tokio::test]
     async fn cancelling_translation_stops_the_provider_before_completion() {
-        assert_translation_streams_before_completion(false, true, false).await;
+        assert_translation_buffers_until_completion(false, true, false).await;
     }
 
     #[tokio::test]
-    async fn translation_without_markers_streams_the_plain_translation_fallback() {
-        assert_translation_streams_before_completion(false, false, true).await;
+    async fn translation_without_markers_buffers_the_plain_translation_fallback() {
+        assert_translation_buffers_until_completion(false, false, true).await;
     }
 
     #[test]

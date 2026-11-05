@@ -329,6 +329,13 @@ impl DictationContext {
             &translation_target_language,
             &preferences.working_languages,
         );
+        // Keep network streaming independent from target insertion. Generated
+        // text must pass the output guard before the first target write, even
+        // when an older installation still has streamingInsert enabled.
+        let generated_output = translation_active
+            || style_pack.base_mode != PolishMode::Raw
+            || style_pack.prompt
+                != crate::style_packs::default_style_system_prompt_for_mode(PolishMode::Raw);
         let (fallback_asr_model, fallback_asr_language) =
             selected_asr_details(preferences, &asr.provider_type);
         if asr.model.is_none() {
@@ -481,11 +488,13 @@ impl DictationContext {
                         | DictationOutputTarget::QuickNote
                         | DictationOutputTarget::Qa
                         | DictationOutputTarget::VoiceEdit
-                ) && preferences.streaming_insert,
+                ) && preferences.streaming_insert
+                    && !generated_output,
                 save_streamed_text_to_clipboard: preferences.streaming_insert_save_clipboard,
                 // Composition display is a TSF text-service feature; other insertion
                 // modes have no underlined preedit channel.
                 composition_input: cfg!(target_os = "windows")
+                    && !generated_output
                     && preferences.windows_composition_input
                     && preferences.windows_insertion_mode == WindowsInsertionMode::Tsf,
                 restore_clipboard_after_paste: preferences.restore_clipboard_after_paste,
@@ -762,6 +771,15 @@ impl DictationContext {
                 || self.polish.mode != PolishMode::Raw
                 || self.polish.style_system_prompt
                     != crate::style_packs::default_style_system_prompt_for_mode(PolishMode::Raw))
+    }
+
+    pub(crate) fn guards_polish_output(&self) -> bool {
+        !self.polish.edit_plan_input
+            && !self.polish.selection_input
+            && !matches!(
+                self.output_target,
+                DictationOutputTarget::Qa | DictationOutputTarget::VoiceEdit
+            )
     }
 
     /// Plain dictation whose polished text is simply inserted or saved. Voice Edit

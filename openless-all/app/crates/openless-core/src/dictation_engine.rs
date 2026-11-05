@@ -1042,10 +1042,15 @@ impl DictationEngine for PipelineDictationEngine {
                     )
                     .into());
                 }
-                let polish_partials: Arc<dyn TextStreamSink> = Arc::new(PolishProgressForwarder {
-                    session_id,
-                    progress: Arc::clone(&progress),
-                });
+                let guarded_output = context.guards_polish_output();
+                let polish_partials: Arc<dyn TextStreamSink> = if guarded_output {
+                    Arc::new(DiscardTextStream)
+                } else {
+                    Arc::new(PolishProgressForwarder {
+                        session_id,
+                        progress: Arc::clone(&progress),
+                    })
+                };
                 let polish_started = std::time::Instant::now();
                 let output = if let Some(error) = context.deferred_llm_error.clone() {
                     Err(error)
@@ -1059,8 +1064,32 @@ impl DictationEngine for PipelineDictationEngine {
                         )
                         .await
                 };
+                // A second boundary also protects hosts using a different
+                // TextPolisher implementation or a non-streaming transport.
+                let output = output.and_then(|candidate| {
+                    if guarded_output {
+                        crate::polish_guard::OutputGuard::validate(
+                            &transcript.text,
+                            &candidate.text,
+                            translation_active,
+                        )
+                        .map_err(crate::polish_guard::Rejection::error)?;
+                    }
+                    Ok(candidate)
+                });
                 let result = match output {
                     Ok(text) => (text, false),
+                    Err(error) if crate::polish_guard::is_rejection(&error) => {
+                        log::warn!(
+                            "[polish-guard] fallback=asr input_chars={} details={:?}",
+                            transcript.text.chars().count(),
+                            error.details
+                        );
+                        (
+                            crate::ports::PolishOutput::text(transcript.text.clone()),
+                            false,
+                        )
+                    }
                     // Offline after local recognition: the raw transcript is the
                     // expected output. A rejected key or quota is still reported.
                     Err(error) if can_fallback_to_raw(policy, &error) => (
