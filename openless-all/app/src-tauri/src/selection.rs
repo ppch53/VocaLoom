@@ -1313,7 +1313,7 @@ mod windows_paste {
 /// `NSWorkspace.frontmostApplication` separately for each field can combine metadata from two apps
 /// if focus changes between calls.
 #[cfg(target_os = "macos")]
-fn current_front_app_snapshot() -> (Option<String>, Option<String>, Option<i32>) {
+pub(crate) fn current_front_app_snapshot() -> (Option<String>, Option<String>, Option<i32>) {
     use objc2::msg_send;
     use objc2::runtime::{AnyClass, AnyObject};
 

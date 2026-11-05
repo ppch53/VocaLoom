@@ -104,6 +104,7 @@ type AxObserverCallback = unsafe extern "C" fn(
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     fn AXUIElementCreateSystemWide() -> AxUiElementRef;
+    fn AXUIElementCreateApplication(pid: i32) -> AxUiElementRef;
     fn AXUIElementGetPid(element: AxUiElementRef, pid: *mut i32) -> AxError;
     fn AXObserverCreate(
         application: i32,
@@ -220,6 +221,7 @@ pub(super) struct CGSize {
 }
 
 mod collect;
+mod focus;
 mod keys;
 pub(crate) use collect::{collect_outer_blocking, window_key_blocking, OuterBudget, OuterOutcome};
 
@@ -259,18 +261,20 @@ unsafe fn focused_element_passing_the_gate(mut gate: GateInputs) -> GatedElement
         return GatedElement::Blocked(reason);
     }
 
-    let system = AXUIElementCreateSystemWide();
-    if system.is_null() {
-        return GatedElement::Unavailable("system-wide AX element unavailable");
-    }
-    // Settings on the system-wide element become this process's default.
-    AXUIElementSetMessagingTimeout(system, AX_MESSAGING_TIMEOUT_SECS);
-
-    let focused = copy_element_attr(system, b"AXFocusedUIElement\0");
-    CFRelease(system as CFTypeRef);
-
-    let Some(focused) = focused else {
-        return GatedElement::Unavailable("no focused UI element (AX permission or no focus)");
+    let focused = match focus::read(gate.clone()) {
+        Ok(element) => element.into_raw(),
+        Err(focus::FocusError::Blocked(reason)) => return GatedElement::Blocked(reason),
+        Err(focus::FocusError::Untrusted) => {
+            return GatedElement::Unavailable(
+                "accessibility permission not granted (AXIsProcessTrusted=false)",
+            );
+        }
+        Err(focus::FocusError::TargetChanged) => {
+            return GatedElement::Unavailable(
+                "foreground app changed during accessibility wake",
+            );
+        }
+        Err(focus::FocusError::Unavailable(reason)) => return GatedElement::Unavailable(reason),
     };
     // Set again explicitly: the process default only applies to refs created afterwards.
     AXUIElementSetMessagingTimeout(focused, AX_MESSAGING_TIMEOUT_SECS);
