@@ -99,6 +99,7 @@ fn show_vocab_suggestion_card(inner: &Arc<Inner>) {
     let Some(capsule) = inner.host.capsule_window() else {
         return;
     };
+    log::info!("[learn-ui] queued notices={}", pending.len());
     let height = VOCAB_CARD_CHROME_HEIGHT + VOCAB_CARD_ROW_HEIGHT * pending.len() as f64;
     let inner_for_main = Arc::clone(inner);
     let _ = capsule.run_on_main_thread(move |capsule| {
@@ -150,6 +151,7 @@ fn show_vocab_suggestion_card(inner: &Arc<Inner>) {
         // to.
         capsule.invalidate_layout();
         capsule.show_for_recording(true);
+        log::info!("[learn-ui] native presentation requested");
         #[cfg(target_os = "macos")]
         capsule.restore_main_window_key_if_active();
     });

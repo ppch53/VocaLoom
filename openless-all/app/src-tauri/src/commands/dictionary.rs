@@ -97,6 +97,22 @@ pub fn undo_auto_learned(core: CoreState<'_>, id: String) -> Result<bool, String
         .map_err(|error| error.to_string())
 }
 
+/// A paint acknowledgment, separate from store-write and native-window logs.
+/// Only ids still in the authoritative undo window can produce a receipt.
+#[tauri::command]
+pub fn report_auto_learned_notice_rendered(core: CoreState<'_>, rule_ids: Vec<String>) {
+    let now = chrono::Utc::now().timestamp_millis();
+    for record in core.pending_auto_learned() {
+        if rule_ids.iter().take(8).any(|id| id == &record.rule_id) {
+            log::info!(
+                "[learn-ui] rendered rule_id={} remaining_ms={}",
+                record.rule_id,
+                record.expires_at_ms.saturating_sub(now)
+            );
+        }
+    }
+}
+
 /// "Copy" clicked on the insertion-failure fallback card.
 ///
 /// **Goes through the backend, not the frontend's `navigator.clipboard`**: the card floats

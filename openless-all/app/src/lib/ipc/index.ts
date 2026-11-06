@@ -88,6 +88,7 @@ export {
   dismissVocabSuggestions,
   listAutoLearned,
   undoAutoLearned,
+  reportAutoLearnedNoticeRendered,
   copyTextToClipboard,
   dismissInsertFallbackCard,
   reportInsertFallbackCardHeight,

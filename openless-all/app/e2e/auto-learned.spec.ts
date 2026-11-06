@@ -30,6 +30,7 @@ test('learned notice counts down, retains focus, and undoes using the rule id', 
   const undo = notice.getByRole('button');
   await expect(undo).toContainText('5s');
   await expect(undo).toContainText('4s');
+  expect(await page.evaluate(() => (window as any).fixture.noticePaints)).toEqual([['rule-a']]);
   await notice.screenshot({ path: testInfo.outputPath('auto-learned.png') });
   await page.evaluate(() => {
     const input = document.createElement('input');
@@ -81,4 +82,16 @@ test('the five-second deadline closes the notice without calling undo', async ({
   await expect(page.locator('[data-auto-learned]')).toBeVisible();
   await expect(page.locator('[data-auto-learned]')).toHaveCount(0, { timeout: 6500 });
   expect(await page.evaluate(() => (window as any).fixture.undoRequests)).toEqual([]);
+});
+
+test('a refused undo does not falsely dismiss an unchanged learned record', async ({ page }) => {
+  await showLearned(page, 10000);
+  await page.evaluate(() => {
+    (window as any).fixture.refuseUndo = true;
+  });
+  const notice = page.locator('[data-auto-learned]');
+  await notice.getByRole('button').click();
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('button')).toHaveAttribute('title', /重试|Try again/);
+  expect(await page.evaluate(() => (window as any).fixture.undoRequests)).toEqual(['rule-a']);
 });

@@ -1,4 +1,4 @@
-//! Construct disposable Tauri cards as NSPanels before AppKit installs KVO.
+//! Construct the shared capsule/card as a non-key NSPanel before AppKit installs KVO.
 //!
 //! Tao 0.37.1 allocates TaoWindow (NSWindow + one `focusable` ivar). Replacing
 //! its class after initialization loses AppKit's observation state and aborts
@@ -157,6 +157,26 @@ pub(super) fn configure<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> 
         let _: () = msg_send![raw, setLevel: 25isize];
         let _: () = msg_send![raw, setCollectionBehavior: (1usize << 0) | (1usize << 8)];
         let _: () = msg_send![raw, setHidesOnDeactivate: false];
+    }
+    Ok(())
+}
+
+/// Resume WebKit through Tauri while keeping the original app as key owner.
+pub(super) fn show<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> tauri::Result<()> {
+    if unsafe { libc::pthread_main_np() } != 1 {
+        return Err(error("card presentation requires the main thread"));
+    }
+    unsafe {
+        let raw = window.ns_window()? as *mut AnyObject;
+        let panel: Bool = msg_send![raw, isKindOfClass: NSPanel::class()];
+        let accepts_key: Bool = msg_send![raw, canBecomeKeyWindow];
+        if !panel.as_bool() || accepts_key.as_bool() {
+            return Err(error(
+                "capsule must be a nonactivating panel that rejects key focus",
+            ));
+        }
+        window.show()?;
+        let _: () = msg_send![raw, orderFrontRegardless];
     }
     Ok(())
 }

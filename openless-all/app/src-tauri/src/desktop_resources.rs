@@ -13,6 +13,14 @@ pub(crate) fn active() -> bool {
 #[cfg(not(mobile))]
 pub(crate) fn configure(context: &mut tauri::Context<tauri::Wry>, enabled: bool) {
     LOW_MEMORY_ACTIVE.store(enabled, Ordering::Relaxed);
+    // Create the macOS capsule through the NSPanel initializer, before WebKit
+    // installs window observers. It must reject key focus even when shown.
+    #[cfg(target_os = "macos")]
+    for window in &mut context.config_mut().app.windows {
+        if window.label == "capsule" {
+            window.create = false;
+        }
+    }
     if enabled {
         for window in &mut context.config_mut().app.windows {
             if matches!(window.label.as_str(), "main" | "capsule" | "capsule-rail") {
@@ -216,8 +224,9 @@ pub(crate) fn main_destroyed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-/// Error/correction cards keep their existing UI, but their WebView is created
-/// only while a card is on screen. No recording capsule/rail WebView is needed.
+/// Create the shared capsule/card WebView through the macOS non-key initializer.
+/// Low-memory hosts call this lazily for cards; the resident renderer calls it
+/// during setup so WebKit observes the final NSPanel class from the start.
 #[cfg(not(mobile))]
 pub(crate) fn ensure_card_window<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -260,4 +269,11 @@ pub(crate) fn hide_capsule_window<R: tauri::Runtime>(
         window.destroy()?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn show_capsule_panel<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+) -> tauri::Result<()> {
+    macos_card_panel::show(window)
 }

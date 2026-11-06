@@ -32,6 +32,8 @@ const bridge = {
   },
   transcriptVisibility: [] as boolean[],
   undoRequests: [] as string[],
+  noticePaints: [] as string[][],
+  refuseUndo: false,
   failUndo: false,
   hasListener: (event: string) => Boolean(listeners.get(event)?.size),
   setCapsule: (_: Record<string, unknown>) => {},
@@ -115,9 +117,14 @@ window.__TAURI_INTERNALS__ = {
       return;
     }
     if (command === 'get_capsule_auxiliary_snapshot') return { suggestions: [], fallback: null };
+    if (command === 'report_auto_learned_notice_rendered') {
+      bridge.noticePaints.push(args.ruleIds);
+      return;
+    }
     if (command === 'undo_auto_learned') {
       bridge.undoRequests.push(args.id);
       if (bridge.failUndo) throw new Error('fixture write failed');
+      if (bridge.refuseUndo) return false;
       bridge.emitTo('capsule', 'vocab:suggested', []);
       return true;
     }

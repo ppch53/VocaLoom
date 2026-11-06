@@ -381,6 +381,13 @@ pub(crate) fn show_capsule_window_for_recording<R: tauri::Runtime>(
     reassert_spaces: bool,
 ) {
     #[cfg(target_os = "macos")]
+    if window.label() == "capsule" {
+        if let Err(error) = crate::desktop_resources::show_capsule_panel(window) {
+            log::warn!("[capsule] nonactivating presentation failed: {error}");
+            return;
+        }
+    }
+    #[cfg(target_os = "macos")]
     if crate::desktop_resources::active() {
         if let Ok(raw) = window.ns_window() {
             unsafe {

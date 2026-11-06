@@ -548,6 +548,7 @@ macro_rules! app_invoke_handler_desktop {
             commands::dismiss_vocab_suggestions,
             commands::list_auto_learned,
             commands::undo_auto_learned,
+            commands::report_auto_learned_notice_rendered,
             commands::copy_text_to_clipboard,
             commands::dismiss_insert_fallback_card,
             commands::report_insert_fallback_card_height,
@@ -669,6 +670,7 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::add_learned_vocab,
             $crate::commands::list_auto_learned,
             $crate::commands::undo_auto_learned,
+            $crate::commands::report_auto_learned_notice_rendered,
             $crate::commands::remove_vocab,
             $crate::commands::set_vocab_enabled,
             $crate::commands::update_vocab,
@@ -889,8 +891,8 @@ fn run_desktop() {
     let builder = tauri::Builder::default();
     // macOS: the capsule must overlay other apps' fullscreen Spaces, which requires a
     // non-activating NSPanel (a plain NSWindow cannot do this even with collectionBehavior —
-    // tauri#9556 / #11488). capsule.to_panel() in setup below depends on the panel registry
-    // this plugin registers; the plugin is macOS-only.
+    // tauri#9556 / #11488). Other auxiliary panels use this macOS registry;
+    // the primary capsule uses its non-key initializer in desktop_resources.
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init());
     // Keep one instance across installed and development copies sharing the same app identifier.
@@ -917,35 +919,18 @@ fn run_desktop() {
         .setup(move |app| {
             log::info!("=== OpenLess 启动 ===");
 
+            #[cfg(target_os = "macos")]
+            if !desktop_resources::active() {
+                if let Err(error) = desktop_resources::ensure_card_window(app.handle()) {
+                    log::error!("[capsule] nonactivating panel creation failed: {error}");
+                }
+            }
             // Position the capsule at the bottom-center of the screen and hide it at
             // startup; the coordinator shows it on demand. Same semantics as Swift
             // `CapsuleWindowController.repositionToBottomCenter`.
             if let Some(capsule) = app.get_webview_window("capsule") {
-                // macOS: convert to a non-activating NSPanel, otherwise the capsule cannot
-                // overlay other apps' fullscreen Spaces (a plain NSWindow cannot do this
-                // with collectionBehavior alone — tauri#9556 / #11488).
-                #[cfg(target_os = "macos")]
-                {
-                    use tauri_nspanel::cocoa::appkit::NSWindowCollectionBehavior;
-                    use tauri_nspanel::WebviewWindowExt;
-                    match capsule.to_panel() {
-                        Ok(panel) => {
-                            // Non-activating: showing/clicking never activates this app
-                            // or switches the current (incl. fullscreen) Space.
-                            const NS_NONACTIVATING_PANEL_MASK: i32 = 1 << 7;
-                            panel.set_style_mask(NS_NONACTIVATING_PANEL_MASK);
-                            // Above the menu bar (24).
-                            panel.set_level(25);
-                            // Join all Spaces + appear as an auxiliary window over
-                            // fullscreen app Spaces.
-                            panel.set_collection_behaviour(
-                                NSWindowCollectionBehavior::NSWindowCollectionBehaviorFullScreenAuxiliary
-                                    | NSWindowCollectionBehavior::NSWindowCollectionBehaviorCanJoinAllSpaces,
-                            );
-                        }
-                        Err(e) => log::warn!("[capsule] to_panel failed: {e:?}"),
-                    }
-                }
+                // macOS uses the existing NSPanel initializer before WebKit
+                // is attached; changing its class here would lose KVO state.
                 // 纯光效舞台没有任何可点元素（✕/✓ 按钮已移除），而窗口放大到 460×180
                 // 盖住屏幕底部中央 —— 必须鼠标穿透，否则会挡住底下应用的点击。
                 let cursor_passthrough_ready = true;

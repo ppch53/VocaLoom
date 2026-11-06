@@ -94,12 +94,7 @@ mod fixture {
         window
             .set_position(tauri::LogicalPosition::new(200., 200.))
             .unwrap();
-        #[cfg(target_os = "macos")]
-        unsafe {
-            use objc2::{msg_send, runtime::AnyObject};
-            let raw = window.ns_window().unwrap() as *mut AnyObject;
-            let _: () = msg_send![raw, orderFrontRegardless];
-        }
+        desktop_resources::show_capsule_panel(&window).unwrap();
         println!("CARD_SHOW {}", CYCLE.load(Ordering::SeqCst));
     }
 

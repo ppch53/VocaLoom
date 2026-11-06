@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { undoAutoLearned } from '../lib/ipc';
+import { reportAutoLearnedNoticeRendered, undoAutoLearned } from '../lib/ipc';
 import type { AutoLearnedRecord } from '../lib/types';
 
 /** Uses the capsule's nonactivating card surface, with Core-owned deadlines. */
@@ -17,11 +17,32 @@ export function AutoLearnedNotice({ records }: { records: AutoLearnedRecord[] })
   const visible = records.filter(
     (record) => record.expiresAtMs > now && !resolved.has(record.ruleId),
   );
+  const visibleIds = visible.map((record) => record.ruleId).join(',');
+  useEffect(() => {
+    if (!visibleIds) return;
+    let painted: number | undefined;
+    const scheduled = requestAnimationFrame(() => {
+      painted = requestAnimationFrame(() => {
+        void reportAutoLearnedNoticeRendered(visibleIds.split(',')).catch((error) =>
+          console.warn('[learn-ui] paint acknowledgment failed', error),
+        );
+      });
+    });
+    return () => {
+      cancelAnimationFrame(scheduled);
+      if (painted !== undefined) cancelAnimationFrame(painted);
+    };
+  }, [visibleIds]);
   const undo = async (id: string) => {
     setBusy((previous) => new Set(previous).add(id));
     setFailed(null);
     try {
-      await undoAutoLearned(id);
+      const undone = await undoAutoLearned(id);
+      if (!undone) {
+        setFailed(id);
+        setNow(Date.now());
+        return;
+      }
       setResolved((previous) => new Set(previous).add(id));
     } catch {
       setFailed(id);

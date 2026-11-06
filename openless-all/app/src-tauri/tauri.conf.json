@@ -33,6 +33,7 @@
       {
         "label": "capsule",
         "url": "index.html?window=capsule",
+        "backgroundThrottling": "disabled",
         "title": "OpenLess Capsule",
         "width": 460,
         "height": 180,
