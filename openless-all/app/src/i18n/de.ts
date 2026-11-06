@@ -917,6 +917,7 @@ export const de: typeof zhCN = {
   },
   autoLearned: {
     title: 'Gelernt',
+    analyzing: 'Korrektur wird analysiert…',
     undo: 'Lernen rückgängig machen: {{pattern}} → {{replacement}}',
     undoLabel: 'Rückgängig',
     retry: 'Rückgängig fehlgeschlagen. Erneut versuchen.',

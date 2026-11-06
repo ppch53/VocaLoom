@@ -862,6 +862,7 @@ export const zhCN = {
   },
   autoLearned: {
     title: '已学会',
+    analyzing: '正在分析词条修改…',
     undo: '撤销学习 {{pattern}} → {{replacement}}',
     undoLabel: '撤销',
     retry: '撤销失败，请重试',

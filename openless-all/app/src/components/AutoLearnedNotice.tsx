@@ -14,10 +14,16 @@ export function AutoLearnedNotice({ records }: { records: AutoLearnedRecord[] })
     const timer = window.setInterval(() => setNow(Date.now()), 100);
     return () => window.clearInterval(timer);
   }, []);
+  const isAnalyzing = (record: AutoLearnedRecord) =>
+    Boolean(record.analyzing) || record.ruleId === '__analyzing__';
   const visible = records.filter(
     (record) => record.expiresAtMs > now && !resolved.has(record.ruleId),
   );
-  const visibleIds = visible.map((record) => record.ruleId).join(',');
+  const visibleIds = visible
+    .filter((record) => !isAnalyzing(record))
+    .map((record) => record.ruleId)
+    .join(',');
+  const onlyAnalyzing = visible.length > 0 && visible.every(isAnalyzing);
   useEffect(() => {
     if (!visibleIds) return;
     let painted: number | undefined;
@@ -83,59 +89,99 @@ export function AutoLearnedNotice({ records }: { records: AutoLearnedRecord[] })
           overflow: 'hidden',
         }}
       >
-        <div
-          role="status"
-          style={{ fontSize: 11, lineHeight: '12px', opacity: 0.65, marginBottom: 10 }}
-        >
-          {t('autoLearned.title')}
-        </div>
-        {visible.map((record) => (
+        {!onlyAnalyzing && (
           <div
-            key={record.ruleId}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, height: 36, fontSize: 13 }}
+            role="status"
+            style={{ fontSize: 11, lineHeight: '12px', opacity: 0.65, marginBottom: 10 }}
           >
-            <span
-              title={`${record.pattern} → ${record.replacement}`}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              <span style={{ opacity: 0.55 }}>{record.pattern}</span> →{' '}
-              <strong>{record.replacement}</strong>
-            </span>
-            <button
-              type="button"
-              disabled={busy.has(record.ruleId)}
-              aria-label={t('autoLearned.undo', {
-                pattern: record.pattern,
-                replacement: record.replacement,
-              })}
-              title={failed === record.ruleId ? t('autoLearned.retry') : undefined}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void undo(record.ruleId)}
-              style={{
-                flexShrink: 0,
-                border: '1px solid var(--ol-capsule-pill-border)',
-                borderRadius: 8,
-                padding: '5px 8px',
-                background: 'transparent',
-                color: failed === record.ruleId ? '#ff8278' : 'inherit',
-                cursor: 'pointer',
-                fontSize: 12,
-              }}
-            >
-              {failed === record.ruleId ? t('autoLearned.retryShort') : t('autoLearned.undoLabel')}
-              <span aria-hidden="true">
-                {' '}
-                {Math.max(0, Math.ceil((record.expiresAtMs - now) / 1000))}s
-              </span>
-            </button>
+            {t('autoLearned.title')}
           </div>
-        ))}
+        )}
+        {visible.map((record) =>
+          isAnalyzing(record) ? (
+            <div
+              key={record.ruleId}
+              role="status"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                height: 36,
+                fontSize: 13,
+                opacity: 0.85,
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: 'currentColor',
+                  opacity: 0.7,
+                  flexShrink: 0,
+                }}
+              />
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {t('autoLearned.analyzing')}
+              </span>
+            </div>
+          ) : (
+            <div
+              key={record.ruleId}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, height: 36, fontSize: 13 }}
+            >
+              <span
+                title={`${record.pattern} → ${record.replacement}`}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span style={{ opacity: 0.55 }}>{record.pattern}</span> →{' '}
+                <strong>{record.replacement}</strong>
+              </span>
+              <button
+                type="button"
+                disabled={busy.has(record.ruleId)}
+                aria-label={t('autoLearned.undo', {
+                  pattern: record.pattern,
+                  replacement: record.replacement,
+                })}
+                title={failed === record.ruleId ? t('autoLearned.retry') : undefined}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void undo(record.ruleId)}
+                style={{
+                  flexShrink: 0,
+                  border: '1px solid var(--ol-capsule-pill-border)',
+                  borderRadius: 8,
+                  padding: '5px 8px',
+                  background: 'transparent',
+                  color: failed === record.ruleId ? '#ff8278' : 'inherit',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                }}
+              >
+                {failed === record.ruleId ? t('autoLearned.retryShort') : t('autoLearned.undoLabel')}
+                <span aria-hidden="true">
+                  {' '}
+                  {Math.max(0, Math.ceil((record.expiresAtMs - now) / 1000))}s
+                </span>
+              </button>
+            </div>
+          ),
+        )}
       </div>
     </div>
   );

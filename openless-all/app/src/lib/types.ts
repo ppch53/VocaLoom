@@ -131,6 +131,7 @@ export interface AutoLearnedRecord {
   ruleId: string;
   pattern: string;
   replacement: string;
+  analyzing?: boolean;
   expiresAtMs: number;
 }
 

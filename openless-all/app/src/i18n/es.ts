@@ -913,6 +913,7 @@ export const es: typeof zhCN = {
   },
   autoLearned: {
     title: 'Aprendido',
+    analyzing: 'Analizando corrección…',
     undo: 'Deshacer aprendizaje {{pattern}} → {{replacement}}',
     undoLabel: 'Deshacer',
     retry: 'No se pudo deshacer. Inténtalo de nuevo.',

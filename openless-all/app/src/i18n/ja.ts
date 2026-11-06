@@ -893,6 +893,7 @@ export const ja: typeof zhCN = {
   },
   autoLearned: {
     title: '学習しました',
+    analyzing: '語彙の修正を分析中…',
     undo: '{{pattern}} → {{replacement}} の学習を取り消す',
     undoLabel: '取り消す',
     retry: '取り消せませんでした。再試行してください。',

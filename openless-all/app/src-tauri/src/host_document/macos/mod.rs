@@ -1386,6 +1386,10 @@ fn feed_edit_event(ctx: &WatchContext, event: TrackerEvent) {
         return;
     }
     let outcome = { ctx.tracker.borrow_mut().on_event(event) };
+    handle_tracker_outcome(ctx, outcome);
+}
+
+fn handle_tracker_outcome(ctx: &WatchContext, outcome: Outcome) {
     match outcome {
         Outcome::Tracking => {}
         Outcome::Settled(settlement) => {
@@ -1886,8 +1890,22 @@ fn run_edit_watch_loop(
                 break;
             }
             if started.elapsed() >= lifetime {
-                // The window slid to its ceiling while the user kept editing: the
-                // observation is over either way, and nothing settles after it.
+                // The window slid to its ceiling while the user kept editing: do a
+                // final field read and settle any accumulated correction before
+                // ending the observation instead of silently discarding it.
+                if let Some(text) = read_field_once(&ctx) {
+                    feed_edit_event(
+                        &ctx,
+                        TrackerEvent::Snapshot {
+                            text,
+                            at: Instant::now(),
+                        },
+                    );
+                }
+                if !ctx.finished.get() {
+                    let outcome = { ctx.tracker.borrow_mut().settle_on_ceiling(Instant::now()) };
+                    handle_tracker_outcome(&ctx, outcome);
+                }
                 end_reason = "track ceiling";
                 break;
             }

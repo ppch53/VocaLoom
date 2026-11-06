@@ -862,6 +862,7 @@ export const zhTW: typeof zhCN = {
   },
   autoLearned: {
     title: '已學會',
+    analyzing: '正在分析詞條修改…',
     undo: '撤銷學習 {{pattern}} → {{replacement}}',
     undoLabel: '撤銷',
     retry: '撤銷失敗，請重試',

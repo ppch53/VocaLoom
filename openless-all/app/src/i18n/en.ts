@@ -903,6 +903,7 @@ export const en: typeof zhCN = {
   },
   autoLearned: {
     title: 'Learned',
+    analyzing: 'Analyzing edit…',
     undo: 'Undo learning {{pattern}} → {{replacement}}',
     undoLabel: 'Undo',
     retry: 'Undo failed. Try again.',

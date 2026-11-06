@@ -2638,6 +2638,10 @@ pub struct OpenLessBackend {
     /// Pairs written silently by the self-learning path, still inside their undo
     /// window (Step 9). Not a suggestion list: these are already in the stores.
     pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
+    /// Deadline (epoch ms) while an async self-learning trait extraction call is
+    /// in flight, so the host can display a real-time analyzing indicator before
+    /// the learned undo pill arrives.
+    auto_learn_extracting_until_ms: Arc<std::sync::atomic::AtomicI64>,
     edit_observation_generation: Arc<AtomicU64>,
     text_insertions: Arc<Mutex<HashMap<SessionId, TextInsertionPreparation>>>,
     voice_sessions: Arc<crate::voice_session::VoiceSessionGate>,
@@ -2712,6 +2716,42 @@ struct AutoLearnContext {
     /// The transcript as the user saw it inserted — the extractor's
     /// `<refined_inserted_text>`.
     refined_text: String,
+    extracting_until_ms: Arc<std::sync::atomic::AtomicI64>,
+}
+
+struct ExtractingResetGuard {
+    extracting_until_ms: Arc<std::sync::atomic::AtomicI64>,
+    expected_until_ms: i64,
+    pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
+    events: Arc<EventBus>,
+    published_terminal: bool,
+}
+
+impl Drop for ExtractingResetGuard {
+    fn drop(&mut self) {
+        let cleared = self
+            .extracting_until_ms
+            .compare_exchange(
+                self.expected_until_ms,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok();
+        if cleared && !self.published_terminal {
+            let now = chrono::Utc::now().timestamp_millis();
+            let snapshot = {
+                let mut pending = self
+                    .pending_auto_learned
+                    .lock()
+                    .expect("pending auto-learned lock poisoned");
+                pending.retain(|record| record.expires_at_ms > now);
+                pending.clone()
+            };
+            self.events
+                .publish(None, BackendEventKind::AutoLearned(snapshot));
+        }
+    }
 }
 
 impl EditObservationSink for CoreEditObservationSink {
@@ -2782,9 +2822,31 @@ impl EditObservationSink for CoreEditObservationSink {
         let vocabulary_revision = Arc::clone(&self.vocabulary_revision);
         let expiry_spawner = Arc::clone(&self.task_spawner);
         let max_phrase_chars = self.settings.max_phrase_chars as usize;
+        let extracting_until_ms = chrono::Utc::now().timestamp_millis() + 15_000;
+        auto_learn
+            .extracting_until_ms
+            .store(extracting_until_ms, Ordering::Release);
+        {
+            let now = chrono::Utc::now().timestamp_millis();
+            let initial_snapshot = {
+                let mut pending = pending_auto_learned
+                    .lock()
+                    .expect("pending auto-learned lock poisoned");
+                pending.retain(|record| record.expires_at_ms > now);
+                pending.clone()
+            };
+            events.publish(None, BackendEventKind::AutoLearned(initial_snapshot));
+        }
         // Fire and forget: the extraction must never delay or fail the dictation
         // that already finished.
         self.task_spawner.spawn(Box::pin(async move {
+            let mut extracting_guard = ExtractingResetGuard {
+                extracting_until_ms: Arc::clone(&auto_learn.extracting_until_ms),
+                expected_until_ms: extracting_until_ms,
+                pending_auto_learned: Arc::clone(&pending_auto_learned),
+                events: Arc::clone(&events),
+                published_terminal: false,
+            };
             let started = std::time::Instant::now();
             log::info!(
                 "[learn-trait] request generation={expected_generation} inserted_chars={} original_chars={} edited_chars={}",
@@ -2873,6 +2935,13 @@ impl EditObservationSink for CoreEditObservationSink {
                 record.rule_id,
                 auto_learn.undo_seconds,
             );
+            let _ = extracting_guard.extracting_until_ms.compare_exchange(
+                extracting_guard.expected_until_ms,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+            extracting_guard.published_terminal = true;
             // Same invalidation signal as a manual edit, so the dictionary page
             // shows the new entry without a refresh.
             let revision = vocabulary_revision.fetch_add(1, Ordering::AcqRel) + 1;
@@ -3657,6 +3726,7 @@ impl OpenLessBackend {
             local_migration_store,
             pending_corrections: Arc::new(Mutex::new(Vec::new())),
             pending_auto_learned: Arc::new(Mutex::new(Vec::new())),
+            auto_learn_extracting_until_ms: Arc::new(std::sync::atomic::AtomicI64::new(0)),
             edit_observation_generation: Arc::new(AtomicU64::new(0)),
             text_insertions: Arc::new(Mutex::new(HashMap::new())),
             voice_sessions,
@@ -7605,6 +7675,8 @@ impl OpenLessBackend {
     fn disarm_edit_observation(&self) {
         self.edit_observation_generation
             .fetch_add(1, Ordering::AcqRel);
+        self.auto_learn_extracting_until_ms
+            .store(0, Ordering::Release);
         self.deps.services.edit_observation.disarm();
     }
 
@@ -7661,6 +7733,7 @@ impl OpenLessBackend {
                 context: context.clone(),
                 undo_seconds: settings.suggestion_seconds,
                 refined_text: typed_text.to_string(),
+                extracting_until_ms: Arc::clone(&self.auto_learn_extracting_until_ms),
             }),
             vocabulary: Arc::clone(&self.vocabulary),
             correction_rules: Arc::clone(&self.correction_rules),
@@ -7818,6 +7891,12 @@ impl OpenLessBackend {
             .expect("pending auto-learned lock poisoned");
         pending.retain(|record| record.expires_at_ms > now);
         pending.clone()
+    }
+
+    pub fn auto_learn_extracting_until_ms(&self) -> Option<i64> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let until = self.auto_learn_extracting_until_ms.load(Ordering::Acquire);
+        (until > now).then_some(until)
     }
 
     /// Undo an unexpired learned pair by either id. Unknown, expired and repeated
@@ -10223,6 +10302,7 @@ mod tests {
                 context,
                 undo_seconds: 5,
                 refined_text: "我们用扣得克斯重构".into(),
+                extracting_until_ms: Arc::clone(&backend.auto_learn_extracting_until_ms),
             }),
             vocabulary: Arc::clone(&backend.vocabulary),
             correction_rules: Arc::clone(&backend.correction_rules),

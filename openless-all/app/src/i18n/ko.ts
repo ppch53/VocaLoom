@@ -887,6 +887,7 @@ export const ko: typeof zhCN = {
   },
   autoLearned: {
     title: '학습 완료',
+    analyzing: '수정 내용 분석 중…',
     undo: '{{pattern}} → {{replacement}} 학습 취소',
     undoLabel: '취소',
     retry: '취소하지 못했습니다. 다시 시도하세요.',

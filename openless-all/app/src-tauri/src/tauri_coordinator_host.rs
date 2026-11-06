@@ -1466,11 +1466,25 @@ impl TauriCapsuleWindow {
         &self,
         width: f64,
         height: f64,
-        edge_margin: f64,
+        _edge_margin: f64,
     ) -> tauri::Result<()> {
         let Some(window) = self.window() else {
             return Ok(());
         };
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(mon) = crate::capsule_target_monitor(&window) {
+                let scale = mon.scale.max(0.1);
+                let area_x = mon.work_x as f64 / scale;
+                let area_y = mon.work_y as f64 / scale;
+                let area_w = mon.work_width as f64 / scale;
+                let area_h = mon.work_height as f64 / scale;
+                return window.set_position(tauri::LogicalPosition::new(
+                    area_x + ((area_w - width) / 2.0).max(0.0),
+                    area_y + (area_h - height - 24.0).max(0.0),
+                ));
+            }
+        }
         let Some(monitor) = window.current_monitor()? else {
             return Ok(());
         };
@@ -1482,7 +1496,7 @@ impl TauriCapsuleWindow {
         let monitor_x = position.x as f64 / scale;
         let monitor_y = position.y as f64 / scale;
         window.set_position(tauri::LogicalPosition::new(
-            monitor_x + monitor_width - width - edge_margin,
+            monitor_x + (monitor_width - width) / 2.0,
             monitor_y + monitor_height - height - 80.0,
         ))
     }
@@ -1491,6 +1505,20 @@ impl TauriCapsuleWindow {
         let Some(window) = self.window() else {
             return Ok(());
         };
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(mon) = crate::capsule_target_monitor(&window) {
+                let scale = mon.scale.max(0.1);
+                let area_x = mon.work_x as f64 / scale;
+                let area_y = mon.work_y as f64 / scale;
+                let area_w = mon.work_width as f64 / scale;
+                let area_h = mon.work_height as f64 / scale;
+                return window.set_position(tauri::LogicalPosition::new(
+                    area_x + ((area_w - width) / 2.0).max(0.0),
+                    area_y + (area_h - height - 24.0).max(0.0),
+                ));
+            }
+        }
         let Some(monitor) = window.current_monitor()? else {
             return Ok(());
         };

@@ -927,6 +927,7 @@ export const fr: typeof zhCN = {
   },
   autoLearned: {
     title: 'Appris',
+    analyzing: 'Analyse de la correction…',
     undo: 'Annuler l’apprentissage {{pattern}} → {{replacement}}',
     undoLabel: 'Annuler',
     retry: 'Échec de l’annulation. Réessayez.',

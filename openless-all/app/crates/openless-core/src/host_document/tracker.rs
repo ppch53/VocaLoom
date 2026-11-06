@@ -328,6 +328,25 @@ impl EditTracker {
         outcome
     }
 
+    /// Settles when the host reaches its hard observation lifetime ceiling while
+    /// the user was still actively editing (so the sliding idle window had not
+    /// expired yet). Preserves edits made before the ceiling instead of dropping
+    /// the session without settlement.
+    pub fn settle_on_ceiling(&mut self, at: Instant) -> Outcome {
+        if self.finished {
+            return Outcome::Tracking;
+        }
+        if !self.anchored {
+            self.finished = true;
+            return Outcome::Discarded(DiscardReason::NotAnchored);
+        }
+        let outcome = self.settle(Trigger::TrackTimeout, at);
+        if !matches!(outcome, Outcome::Tracking) {
+            self.finished = true;
+        }
+        outcome
+    }
+
     fn on_snapshot(&mut self, text: String, at: Instant) -> Outcome {
         if text.encode_utf16().count() > self.config.max_field_utf16 {
             return Outcome::Discarded(DiscardReason::FieldTooLarge);

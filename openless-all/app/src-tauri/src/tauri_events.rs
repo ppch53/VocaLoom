@@ -515,6 +515,15 @@ pub(crate) fn vocabulary_notice_snapshot(backend: &OpenLessBackend) -> Vec<serde
         .into_iter()
         .map(|record| serde_json::to_value(record).expect("serialize learned pair"))
         .collect();
+    if let Some(expires_at_ms) = backend.auto_learn_extracting_until_ms() {
+        notices.push(serde_json::json!({
+            "ruleId": "__analyzing__",
+            "pattern": "",
+            "replacement": "",
+            "analyzing": true,
+            "expiresAtMs": expires_at_ms,
+        }));
+    }
     notices.extend(
         backend
             .pending_corrections()
