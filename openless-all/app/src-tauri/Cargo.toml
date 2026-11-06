@@ -196,6 +196,8 @@ custom-protocol = ["tauri/custom-protocol"]
 issue-1266-diagnostics = []
 # Explicit opt-in for the manual native learned-notice integration fixture.
 native-learned-notice-fixture = []
+# Explicit opt-in: fixed audio + real Qwen/cloud, isolated file destination.
+pipeline-stress-fixture = []
 
 [profile.release]
 # 之前没有 [profile.release] —— 发布版走 Cargo 默认（无 LTO、不 strip、
@@ -219,3 +221,9 @@ name = "learned-notice"
 harness = false
 test = false
 required-features = ["native-learned-notice-fixture"]
+
+[[example]]
+name = "pipeline-stress"
+harness = false
+test = false
+required-features = ["pipeline-stress-fixture"]

@@ -2302,6 +2302,10 @@ pub mod prompts {
 }
 
 #[cfg(test)]
+#[path = "step10_latency_bench.rs"]
+mod step10_latency_bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::ffi::OsString;
