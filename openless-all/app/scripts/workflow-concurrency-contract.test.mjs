@@ -50,7 +50,7 @@ assert.ok(
 );
 // Release workflows are tag-only: a per-branch push rebuilt a 1-2 GB cache entry
 // on every commit and evicted the beta scope, while `ci.yml` already builds the
-// same trees for the quality gate. A weekly scheduled run keeps them warm.
+// same trees for the quality gate. Private builds are explicitly requested.
 for (const [name, source] of [
   ['Android release', workflows.android],
   ['Tauri release', workflows.tauriRelease],
@@ -60,7 +60,7 @@ for (const [name, source] of [
     /push:[\s\S]{0,200}branches:/,
     `${name} workflow must not rebuild on every branch push`,
   );
-  assert.match(source, /schedule:/, `${name} workflow needs a warm-up schedule`);
+  assert.doesNotMatch(source, /^  schedule:/m, `${name} should run only on request or tag`);
   assert.match(source, /tags:[\s\S]{0,40}v\*-tauri/, `${name} workflow must still ship tags`);
 }
 
