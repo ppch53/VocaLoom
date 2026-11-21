@@ -18,6 +18,9 @@ import {
   openSystemSettings,
   requestAccessibilityPermission,
   requestMicrophonePermission,
+  reorderChannels,
+  setActiveStylePack,
+  setChannelEnabled,
   setDictationHotkey,
 } from '../lib/ipc';
 import type { CredentialsStatus, PermissionStatus } from '../lib/types';
@@ -33,6 +36,8 @@ import {
   type GuideProgress,
   type GuideStep,
 } from '../lib/desktopOnboarding';
+import { downloadPercent } from '../lib/experimentalAsr';
+import { useExperimentalAsr } from '../lib/useExperimentalAsr';
 import { getHotkeyUsageHint } from '../lib/hotkey';
 import { useHotkeySettings } from '../state/HotkeySettingsContext';
 import { setLocalePreference, SUPPORTED_LOCALES, type SupportedLocale } from '../i18n';
@@ -94,6 +99,9 @@ export function DesktopOnboarding({ onComplete }: { onComplete: () => void | Pro
   const steps = guideSteps(os === 'mac', multimodal);
   const step = steps.includes(progress.step) ? progress.step : 'recognition';
   const index = steps.indexOf(step);
+  const localSetup = os === 'mac' && step === 'recognition' && !multimodal;
+  const localModels = useExperimentalAsr(localSetup);
+  const qwen = localModels.models.find((model) => model.model === 'qwen3-asr-gguf');
   const currentMode = multimodal ? 'multimodal' : 'traditional';
 
   useEffect(() => {
@@ -227,6 +235,27 @@ export function DesktopOnboarding({ onComplete }: { onComplete: () => void | Pro
         return;
       }
       advance('done');
+    });
+  const useLocalRecognition = () =>
+    run(async () => {
+      if (!qwen) return;
+      if (qwen.phase !== 'ready' || !qwen.channelId) {
+        await localModels.toggle(qwen.model, true);
+        return;
+      }
+      await setChannelEnabled('asr', qwen.channelId, true);
+      await reorderChannels('asr', [qwen.channelId]);
+      await localModels.acknowledge([qwen]);
+      setCredentials(await getCredentials());
+      advance('done');
+    });
+  const skipService = () =>
+    run(async () => {
+      if (os === 'mac' && step === 'polish' && !multimodal && !credentials?.llmConfigured) {
+        await setActiveStylePack('builtin.raw');
+        await refreshPreferences();
+      }
+      advance('later');
     });
   const back = () =>
     run(() => {
@@ -442,6 +471,29 @@ export function DesktopOnboarding({ onComplete }: { onComplete: () => void | Pro
                         )}
                         {(id === 'recognition' || id === 'polish') && (
                           <>
+                            {id === 'recognition' && localSetup && qwen?.available && (
+                              <div>
+                                <p className="ol-guide-hint">{t('experimentalAsr.qwen3Description')}</p>
+                                <button
+                                  type="button"
+                                  className="ol-guide-secondary"
+                                  disabled={busy || localModels.pending.includes(qwen.model) ||
+                                    !['disabled', 'failed', 'ready'].includes(qwen.phase)}
+                                  onClick={() => void useLocalRecognition()}
+                                >
+                                  {qwen.phase === 'ready' ? t('localAsr.setActive')
+                                    : qwen.phase === 'disabled' ? t('localAsr.download')
+                                    : qwen.phase === 'failed' ? t('experimentalAsr.retry')
+                                    : t(`experimentalAsr.phases.${qwen.phase}`)}
+                                  {' · Qwen3-ASR'}
+                                  {qwen.phase === 'downloading' && qwen.totalBytes > 0 &&
+                                    ` · ${downloadPercent(qwen)}%`}
+                                </button>
+                                {(qwen.error || localModels.error) && (
+                                  <p role="alert">{qwen.error || localModels.error}</p>
+                                )}
+                              </div>
+                            )}
                             <div className="ol-guide-service-status">
                               <span>
                                 {t(
@@ -545,7 +597,7 @@ export function DesktopOnboarding({ onComplete }: { onComplete: () => void | Pro
                   type="button"
                   className="ol-guide-text-button"
                   disabled={busy}
-                  onClick={() => void run(() => advance('later'))}
+                  onClick={() => void skipService()}
                 >
                   {t('desktopGuide.later')}
                 </button>

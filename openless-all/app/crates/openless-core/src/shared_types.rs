@@ -2741,7 +2741,7 @@ impl PlatformCapabilities {
                 supports_local_asr: cfg!(target_os = "windows"),
                 supports_local_qwen3_mlx: false,
                 supports_in_app_dictation: false,
-                supports_auto_update: true,
+                supports_auto_update: !cfg!(target_os = "macos"),
                 supports_voice_edit: true,
             }
         }

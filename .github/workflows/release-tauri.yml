@@ -25,9 +25,6 @@ on:
     # The weekly schedule keeps that warm on the default branch instead.
     tags:
       - 'v*-tauri'
-  schedule:
-    # Monday 04:17 UTC: validate the release path and refresh the release caches.
-    - cron: '17 4 * * 1'
   workflow_dispatch:
     inputs:
       platform:

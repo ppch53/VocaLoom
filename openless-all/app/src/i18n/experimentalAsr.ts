@@ -38,7 +38,7 @@ export const experimentalAsrEn = {
     'To use a downloaded experimental model, enable its channel and drag it to the top. The top enabled speech channel is used.',
   senseVoiceLabel: 'SenseVoice Small (local experiment)',
   qwen3Description:
-    'About 1.6 GB · 30 languages, detected automatically · adopted from the GGUF already on disk, no download needed · Apple Silicon GPU (Metal).',
+    'About 1.7 GB · automatic language detection · download once or reuse a local GGUF · Apple Silicon GPU (Metal).',
   qwen3Label: 'Qwen3-ASR 1.7B (local · Metal)',
   gemmaLabel: 'Embedding Gemma (local · English)',
   phases: {
@@ -84,7 +84,7 @@ export const experimentalAsrZhCN: typeof experimentalAsrEn = {
   channelsHint:
     '要使用刚下载的实验模型，请开启对应渠道并拖到最上方。排在最前的已开启语音渠道才会生效。',
   senseVoiceLabel: 'SenseVoice Small（本地实验）',
-  qwen3Description: '约 1.6 GB · 30 种语言自动识别 · 从本机已有的 GGUF 直接采纳、无需下载 · Apple Silicon Metal 推理。',
+  qwen3Description: '约 1.7 GB · 自动识别语言 · 下载一次即可离线听写，也可复用已有的 GGUF · Apple Silicon Metal 推理。',
   qwen3Label: 'Qwen3-ASR 1.7B（本地 · Metal）',
   gemmaLabel: 'Embedding Gemma（本地 · 英语）',
   phases: {
@@ -130,7 +130,7 @@ export const experimentalAsrZhTW: typeof experimentalAsrEn = {
   channelsHint:
     '要使用剛下載的實驗模型，請開啟對應管道並拖到最上方。排在最前的已開啟語音管道才會生效。',
   senseVoiceLabel: 'SenseVoice Small（本機實驗）',
-  qwen3Description: '約 1.6 GB · 30 種語言自動辨識 · 從本機既有的 GGUF 直接採用、無需下載 · Apple Silicon Metal 推論。',
+  qwen3Description: '約 1.7 GB · 自動辨識語言 · 下載一次即可離線聽寫，也可沿用已有的 GGUF · Apple Silicon Metal 推論。',
   qwen3Label: 'Qwen3-ASR 1.7B（本機 · Metal）',
   gemmaLabel: 'Embedding Gemma（本機 · 英語）',
   phases: {

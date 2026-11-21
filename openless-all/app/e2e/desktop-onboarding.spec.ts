@@ -13,6 +13,16 @@ async function reachMode(page: Page) {
   await expect(active(page)).toHaveAttribute('data-guide-step', 'mode');
 }
 
+test('mac: first run can download and choose Qwen from the speech step', async ({ page }) => {
+  await reachMode(page);
+  await page.getByRole('button', { name: '继续', exact: true }).click();
+  await active(page).getByRole('button', { name: '下载 · Qwen3-ASR' }).click();
+  await active(page).getByRole('button', { name: '设为默认 · Qwen3-ASR' }).click({ timeout: 15000 });
+  await expect(active(page)).toHaveAttribute('data-guide-step', 'polish');
+  await page.getByRole('button', { name: '稍后配置', exact: true }).click();
+  await expect(active(page)).toHaveAttribute('data-guide-step', 'shortcut');
+});
+
 for (const os of ['mac', 'win']) {
   test(`${os}: the complete standard guide retains answers, saves a shortcut, and hands off to the app`, async ({
     page,

@@ -1,3 +1,35 @@
+# OpenLess 个人 Mac 版
+
+[下载 M 系列 Mac 私有测试版](https://github.com/ppch53/openless-mac/releases/tag/v2.0.2-private.1) · [全部版本](https://github.com/ppch53/openless-mac/releases)
+
+适用机型为 Apple Silicon（M 系列），应用最低系统要求为 macOS 14。登录有此仓库访问权限的 GitHub 账号后，在版本页面的 **Assets** 中下载以 `.dmg` 结尾的安装包。
+
+## 第一次安装
+
+1. 打开 DMG，把 **OpenLess** 拖进「应用程序」，从「应用程序」启动。这个测试版尚未经过 Apple 公证。如果系统提示无法验证开发者，确认文件来自上面的私有发布页后，按 Apple 官方指引在「系统设置 → 隐私与安全性」选择「仍要打开」。[Apple 安装说明](https://support.apple.com/zh-cn/102445)
+2. 按首次设置向导开启麦克风和辅助功能权限，再选择传统听写模式。
+3. 到语音识别这一步，点击 **下载 · Qwen3-ASR**。首次下载约 1.7 GB，已下载的模型可复用。就绪后点击 **设为默认 · Qwen3-ASR**。
+4. 只需本地转写时，在润色步骤点「稍后配置」。首次安装且尚未配置润色服务时，这会启用原文输出。需要 AI 润色时，点「配置服务」并填写自己的服务密钥，使用润色风格时识别文本会发送到所选服务。
+5. 确认向导显示的听写快捷键，打开「文本编辑」，把光标放在空白文档里，按该快捷键说一句话，检查是否只插入一次。
+
+设置中的「关于 → 版本说明」打开本仓库的发布页。升级时退出 OpenLess，下载新版 DMG，再将它拖入「应用程序」替换旧版。安装包不含个人词库、历史、网关密钥或语音模型。
+
+## 源码
+
+本分支保留 [Open-Less/openless](https://github.com/Open-Less/openless) 的提交历史和 [AGPL-3.0-only 许可证](LICENSE)。本地定制的原始基线为 `f076080a`。上游的中文使用说明见 [README.zh.md](README.zh.md)。在安装了 Xcode 命令行工具、Node.js 22、Rust 与 CMake 的 M 系列 Mac 上，可在项目根目录执行以下命令构建本机测试包：
+
+```sh
+cd openless-all/app
+npm ci
+export RUSTC_WRAPPER="$PWD/scripts/rustc-macos-proc-macro-wrapper.sh"
+export CARGO_PROFILE_RELEASE_STRIP=none
+npm run tauri -- build --bundles app --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
+```
+
+生成的应用位于 `src-tauri/target/release/bundle/macos/OpenLess.app`。原项目说明保留在下方，其中的发布链接指向上游。
+
+---
+
 <p align="center">
   <img src="openless-all/app/src-tauri/icons/128x128@2x.png" alt="OpenLess" width="128" height="128" />
 </p>

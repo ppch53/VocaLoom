@@ -1,8 +1,6 @@
 name: Sync MicYou DSP
 
 on:
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
       revision:

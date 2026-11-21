@@ -779,6 +779,11 @@ pub async fn app_check_update_with_channel<R: tauri::Runtime>(
 ) -> Result<Option<AppUpdateMetadata>, String> {
     use tauri_plugin_updater::UpdaterExt;
 
+    // Private macOS builds are updated from the authenticated Releases page.
+    if cfg!(target_os = "macos") {
+        return Ok(None);
+    }
+
     let prefs = coord.backend().get_preferences();
     let channel = effective_update_channel(channel, &prefs, env!("CARGO_PKG_VERSION"));
     let mut builder = webview.updater_builder();

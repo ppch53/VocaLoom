@@ -9,9 +9,6 @@ name: Cache maintenance
 # It runs weekly and on demand. It never touches branch or tag scopes, so the
 # caches the release path depends on are safe.
 on:
-  schedule:
-    # Monday 03:17 UTC: after the weekend, before the working week.
-    - cron: '17 3 * * 1'
   workflow_dispatch:
 
 permissions:

@@ -19,10 +19,6 @@ use openless_core::{
     ChannelKind, CredentialKey, CredentialNamespace, OpenLessBackend, SecretValue,
 };
 
-/// 工作区里的位置（与 `steps/step-03-kickoff.md` 的约定一致）。注意它在 `~/Documents` 下，
-/// 属于 macOS 的受保护目录：应用第一次读它会弹「访问文稿文件夹」的 TCC 授权框，而 `open()`
-/// **会一直被阻塞到用户作答**。所以它只是第二候选，前面先试应用自己的目录。
-const WORKSPACE_ENV_FILE: &str = "Documents/voice-input/.env";
 /// 应用自己目录里的 `.env`（不受 TCC 保护，启动路径上永远不会被拦住）。
 const APP_ENV_FILE: &str = ".env";
 /// 装载 `.env` 的等待上限：超时只损失"这次种入"，绝不拖住启动。
@@ -81,22 +77,16 @@ fn parse_env_file(contents: &str) -> BTreeMap<String, String> {
     values
 }
 
-/// 候选路径，按优先级：显式覆盖 > 应用目录 > 工作区。
+/// An explicit override takes precedence over the application data directory.
 fn env_file_paths() -> Vec<PathBuf> {
     if let Ok(configured) = std::env::var(ENV_FILE_OVERRIDE) {
         if !configured.trim().is_empty() {
             return vec![PathBuf::from(configured.trim())];
         }
     }
-    let mut paths = Vec::new();
-    if let Ok(directory) = crate::persistence::data_dir() {
-        paths.push(directory.join(APP_ENV_FILE));
-    }
-    match std::env::var("HOME") {
-        Ok(home) => paths.push(Path::new(&home).join(WORKSPACE_ENV_FILE)),
-        Err(_) => paths.push(PathBuf::from(WORKSPACE_ENV_FILE)),
-    }
-    paths
+    crate::persistence::data_dir()
+        .map(|directory| vec![directory.join(APP_ENV_FILE)])
+        .unwrap_or_default()
 }
 
 /// 载入一个 `.env` 到进程环境（已有变量优先）。返回 `(路径, 载入的键数量)`；文件不存在返回 `None`。

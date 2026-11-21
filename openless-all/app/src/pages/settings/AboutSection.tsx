@@ -15,8 +15,8 @@ import { useConservativeLayout, useLayoutStack } from '../../lib/useMobileLayout
 import { btnGhostStyle, SectionTitle } from './shared';
 import { CheckUpdateButton } from './CheckUpdateButton';
 
-const HELP_URL = 'https://github.com/Open-Less/openless#readme';
-const RELEASE_NOTES_URL = 'https://github.com/Open-Less/openless/releases';
+const HELP_URL = 'https://github.com/ppch53/openless-mac#readme';
+const RELEASE_NOTES_URL = 'https://github.com/ppch53/openless-mac/releases';
 
 export function AboutSection() {
   const { t } = useTranslation();
@@ -111,7 +111,7 @@ export function AboutSection() {
         <Row label={t('modal.about.source')}>
           <button
             style={btnGhostStyle}
-            onClick={() => openExternal('https://github.com/Open-Less/openless')}
+            onClick={() => openExternal('https://github.com/ppch53/openless-mac')}
           >
             GitHub
           </button>
@@ -134,7 +134,7 @@ export function AboutSection() {
         <Row label={t('modal.about.feedback')}>
           <button
             style={btnGhostStyle}
-            onClick={() => openExternal('https://github.com/Open-Less/openless/issues')}
+            onClick={() => openExternal('https://github.com/ppch53/openless-mac/issues')}
           >
             {t('modal.about.feedbackBtn')}
           </button>
