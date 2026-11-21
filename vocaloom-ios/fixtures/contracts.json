@@ -1,0 +1,65 @@
+{
+  "sigv4": {
+    "authorization": "AWS4-HMAC-SHA256 Credential=EXAMPLE/20261121/auto/s3/aws4_request, SignedHeaders=host;if-none-match;x-amz-content-sha256;x-amz-date, Signature=3b91e93837d77fbfe50be0cdd82aca2d6c2f1c58371ddf39f8e5da21e0f2f6e1"
+  },
+  "correction": [
+    {
+      "input": "app pineapple 第十二次",
+      "pattern": "第{num}次",
+      "replacement": "#{num}",
+      "output": "app pineapple #十二"
+    },
+    {
+      "input": "app pineapple APP",
+      "pattern": "app",
+      "replacement": "应用",
+      "output": "应用 pineapple 应用"
+    }
+  ],
+  "context": {
+    "text": "测试一二三四五六七八九十甲",
+    "tokens": 10
+  },
+  "guard": {
+    "source": "苹果",
+    "output": "苹果苹果苹果"
+  },
+  "merge": {
+    "base": [
+      {
+        "id": "a",
+        "phrase": "Alpha",
+        "enabled": true,
+        "hits": 4,
+        "note": "base"
+      }
+    ],
+    "local": [
+      {
+        "id": "a",
+        "phrase": "Alpha",
+        "enabled": true,
+        "hits": 5,
+        "note": "mobile"
+      }
+    ],
+    "remote": [
+      {
+        "id": "a",
+        "phrase": "Alpha",
+        "enabled": false,
+        "hits": 6,
+        "note": "base"
+      }
+    ],
+    "expected": [
+      {
+        "id": "a",
+        "phrase": "Alpha",
+        "enabled": false,
+        "hits": 6,
+        "note": "mobile"
+      }
+    ]
+  }
+}

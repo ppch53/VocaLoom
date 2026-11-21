@@ -1,0 +1,8 @@
+# Use the same endpoint, bucket and prefix as the mobile app.
+direct = true
+endpoint = "https://ACCOUNT_ID.r2.cloudflarestorage.com"
+bucket = "YOUR_BUCKET"
+prefix = "vocaloom/sync/v2"
+access_key = ""
+secret = ""
+# For a custom HTTPS object service, set direct=false and use secret as its Bearer token.
