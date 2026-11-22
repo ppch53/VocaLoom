@@ -1,14 +1,9 @@
 name: iOS tests and device build
 
+# Manual only in this fork: the upstream iOS app under openless-all/ios is not
+# maintained here, and its Core patch no longer applies to the private Mac changes.
+# The mobile app that is maintained is checked by check-vocaloom-ios.yml.
 on:
-  pull_request:
-    paths:
-      - 'openless-all/ios/**'
-      - 'openless-all/app/crates/openless-core/**'
-      - 'openless-all/app/crates/micyou-*/**'
-      - 'openless-all/app/contract/**'
-      - 'openless-all/app/assets/**'
-      - '.github/workflows/check-ios.yml'
   workflow_dispatch:
 
 permissions:
