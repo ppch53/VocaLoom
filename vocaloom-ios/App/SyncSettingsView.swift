@@ -7,6 +7,8 @@ import VocaLoomCore
   static let shared = MobileSync()
   var busy = false
   var status = ""
+  /// Reason the latest sync run failed; empty after a successful run.
+  var failure = ""
   var savedConflicts: [CollectionName: [Record]] = [:]
   private var scheduled: Task<Void, Never>?
   func scheduleIfConfigured() {
@@ -89,7 +91,11 @@ import VocaLoomCore
         guard applied else { throw CoreFailure("检测到持续并发修改，请稍后重试") }
       }
       status = "同步完成 · 可恢复冲突版本 \(count)"
-    } catch { status = error.localizedDescription }
+      failure = ""
+    } catch {
+      status = error.localizedDescription
+      failure = status
+    }
   }
 }
 struct SyncSettingsView: View {

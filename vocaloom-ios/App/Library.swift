@@ -164,9 +164,13 @@ enum Vault {
     try FileManager.default.removeItem(at: folder(session.id))
     sessions.removeAll { $0.id == session.id }
   }
+  /// Keeps the newest 20 finished rows; unfinished recordings stay retryable for 30 days.
   func prune() {
-    for row in sessions.filter({ $0.finished != nil }).dropFirst(20) where !running.contains(row.id)
-    {
+    let cutoff = Date().addingTimeInterval(-30 * 86_400)
+    let expired =
+      Array(sessions.filter { $0.finished != nil }.dropFirst(20))
+      + sessions.filter { $0.finished == nil && $0.created < cutoff }
+    for row in expired where !running.contains(row.id) {
       do { try discard(row) } catch { message = error.localizedDescription }
     }
   }

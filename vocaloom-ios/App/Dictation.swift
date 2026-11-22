@@ -109,6 +109,8 @@ enum ScreenContext {
       return result
     } catch {
       if library.sessions.contains(where: { $0.id == session.id }) {
+        // A failed re-recognition keeps the transcript the saved result was built from.
+        if session.raw.trimmed.isEmpty { session.raw = item.raw }
         session.note = error.localizedDescription
         try library.update(session)
       }

@@ -71,8 +71,18 @@ struct RootView: View {
 
 struct HistoryView: View {
   @Environment(Library.self) private var library
+  @State private var sync = MobileSync.shared
   var body: some View {
     List {
+      if !sync.failure.isEmpty {
+        Section {
+          Button {
+            Task { await sync.sync() }
+          } label: {
+            Label("词库同步失败，轻点重试：" + sync.failure, systemImage: "exclamationmark.icloud")
+          }.disabled(sync.busy)
+        }
+      }
       if library.sessions.isEmpty {
         Section("第一次听写") {
           Text("在设置中准备中文语音资源。打开快捷指令，把“录制音频”的结果交给“处理听写录音”，再添加“拷贝至剪贴板”。")
@@ -82,22 +92,66 @@ struct HistoryView: View {
         NavigationLink {
           HistoryDetail(id: row.id)
         } label: {
-          VStack(alignment: .leading, spacing: 6) {
-            Text(row.finished == nil ? "待处理录音" : row.result).lineLimit(2)
-            Text(row.created.formatted()).font(.caption).foregroundStyle(.secondary)
+          SessionRow(row: row, running: library.running.contains(row.id))
+        }
+      }.onDelete { offsets in
+        for row in offsets.map({ library.sessions[$0] }) {
+          guard !library.running.contains(row.id) else {
+            library.message = "这条录音正在处理中"
+            continue
           }
+          do { try library.discard(row) } catch { library.message = error.localizedDescription }
         }
       }
     }.navigationTitle("听写")
   }
 }
+struct SessionRow: View {
+  let row: Session
+  let running: Bool
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if running {
+        HStack {
+          ProgressView()
+          Text("正在处理…")
+        }
+      } else if row.finished == nil {
+        Text(row.note.isEmpty ? "待处理录音" : "未完成：" + row.note).lineLimit(2)
+      } else {
+        Text(row.result).lineLimit(2)
+        if !row.note.isEmpty {
+          Text(row.note).font(.caption).foregroundStyle(.orange).lineLimit(1)
+        }
+      }
+      Text(row.created.formatted()).font(.caption).foregroundStyle(.secondary)
+    }
+  }
+}
 struct HistoryDetail: View {
   let id: UUID
   @Environment(Library.self) private var library
+  @Environment(\.dismiss) private var dismiss
   @State private var edit: CollectionName?
+  func process(_ row: Session, renewASR: Bool = false) {
+    Task {
+      do { _ = try await Dictation.run(row, renewASR: renewASR) } catch {
+        library.message = error.localizedDescription
+      }
+    }
+  }
   var body: some View {
     if let row = library.sessions.first(where: { $0.id == id }) {
+      let running = library.running.contains(id)
       Form {
+        if running {
+          Section {
+            HStack {
+              ProgressView()
+              Text("正在处理…")
+            }
+          }
+        }
         if !row.result.isEmpty {
           Section("结果") {
             Text(row.result).textSelection(.enabled)
@@ -110,16 +164,21 @@ struct HistoryDetail: View {
           Section("当时的屏幕上下文") { Text(row.context).textSelection(.enabled) }
         }
         Section {
-          Button(row.finished == nil ? "重试" : "按当前风格重新润色") {
-            Task {
-              do { _ = try await Dictation.run(row) } catch {
-                library.message = error.localizedDescription
-              }
-            }
-          }.disabled(library.running.contains(id))
+          Button(row.finished == nil ? "重试" : "按当前风格重新润色") { process(row) }.disabled(running)
+          if !row.raw.isEmpty {
+            Button("按当前设置重新识别") { process(row, renewASR: true) }.disabled(running)
+          }
           Button("加入词库") { edit = .dictionary }
           Button("创建纠错规则") { edit = .corrections }
           ShareLink("导出录音", item: library.folder(row.id).appending(path: row.audio))
+        }
+        Section {
+          Button("删除这条听写", role: .destructive) {
+            do {
+              try library.discard(row)
+              dismiss()
+            } catch { library.message = error.localizedDescription }
+          }.disabled(running)
         }
       }.navigationTitle("听写详情").sheet(item: $edit) { kind in
         RecordEditor(kind: kind, existing: nil, seed: row.raw)

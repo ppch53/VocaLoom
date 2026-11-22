@@ -6,6 +6,7 @@ struct SettingsView: View {
   @Environment(Library.self) var library
   @State private var busy = false
   @State private var editing: Channel?
+  @State private var sync = MobileSync.shared
   func option<T>(_ key: WritableKeyPath<Options, T>) -> Binding<T> {
     Binding(
       get: { library.options[keyPath: key] },
@@ -59,7 +60,15 @@ struct SettingsView: View {
       } footer: {
         Text("启用云端润色时，识别出的屏幕文字会发送至所选渠道。请在快捷指令截图前过滤敏感应用，使用外接键盘时可关闭底部裁剪。")
       }
-      Section { NavigationLink("R2 词库同步") { SyncSettingsView() } }
+      Section {
+        NavigationLink {
+          SyncSettingsView()
+        } label: {
+          LabeledContent("R2 词库同步") {
+            if !sync.failure.isEmpty { Text("同步失败").foregroundStyle(.orange) }
+          }
+        }
+      }
     }.navigationTitle("设置").sheet(item: $editing) { ChannelEditor(channel: $0) }
   }
 }
