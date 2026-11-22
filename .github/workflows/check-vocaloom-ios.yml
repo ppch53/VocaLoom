@@ -1,0 +1,53 @@
+name: VocaLoom iOS checks
+
+on:
+  push:
+    branches: [mac-private]
+    paths:
+      - 'vocaloom-ios/**'
+      - '.github/workflows/check-vocaloom-ios.yml'
+  pull_request:
+    paths:
+      - 'vocaloom-ios/**'
+      - '.github/workflows/check-vocaloom-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vocaloom-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac-sync:
+    name: Mac sync tool
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Test
+        run: cargo test --locked --manifest-path vocaloom-ios/mac-sync/Cargo.toml
+      - name: Lint
+        run: cargo clippy --locked --manifest-path vocaloom-ios/mac-sync/Cargo.toml --all-targets -- -D warnings
+
+  app:
+    name: Core tests and unsigned app build
+    # The package and the app both require the iOS/macOS 26 SDK.
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vocaloom-ios
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test VocaLoomCore
+        run: swift test --package-path Packages/VocaLoomCore
+      - name: Build and validate the unsigned IPA
+        run: |
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install xcodegen
+          ./scripts/build-sidestore-ipa.sh "$RUNNER_TEMP/VocaLoom-ci-unsigned.ipa"

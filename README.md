@@ -14,6 +14,10 @@
 
 设置中的「关于 → 版本说明」打开本仓库的发布页。升级时退出 OpenLess，下载新版 DMG，再将它拖入「应用程序」替换旧版。安装包不含个人词库、历史、网关密钥或语音模型。
 
+## iPhone 与 iPad
+
+移动端是独立的原生应用 VocaLoom（语织），源码在 [`vocaloom-ios`](vocaloom-ios)，最低系统要求为 iOS 26。构建、侧载和快捷指令配置见 [vocaloom-ios/README.md](vocaloom-ios/README.md) 与 [快捷指令配置说明](vocaloom-ios/docs/shortcuts-setup.md)。词库、纠错规则和风格通过同一目录下的 `mac-sync` 工具与 Mac 版同步。
+
 ## 源码
 
 本分支保留 [Open-Less/openless](https://github.com/Open-Less/openless) 的提交历史和 [AGPL-3.0-only 许可证](LICENSE)。本地定制的原始基线为 `f076080a`。上游的中文使用说明见 [README.zh.md](README.zh.md)。在安装了 Xcode 命令行工具、Node.js 22、Rust 与 CMake 的 M 系列 Mac 上，可在项目根目录执行以下命令构建本机测试包：
