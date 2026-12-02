@@ -8893,7 +8893,11 @@ impl OpenLessBackend {
             context.polish.chinese_script_preference,
         );
         let correction_rules = match self.correction_rules.list() {
-            Ok(rules) => rules,
+            Ok(mut rules) => {
+                rules
+                    .retain(|rule| rule.enabled && rule.source == crate::types::RuleSource::Manual);
+                rules
+            }
             Err(error) => {
                 log::warn!(
                     "failed to load correction rules for completed dictation: {error}; continuing without correction"
@@ -16227,7 +16231,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn completed_dictation_applies_enabled_correction_rules_before_insert_and_history() {
+    async fn completed_dictation_applies_only_enabled_manual_rules_before_insert_and_history() {
         let data_dir = std::env::temp_dir().join(format!(
             "openless-core-completed-correction-{}",
             uuid::Uuid::new_v4().simple()
@@ -16242,8 +16246,8 @@ mod tests {
                 host_actions: Arc::new(FakeHost::default()),
                 text_inserter: Arc::new(inserter.clone()),
                 dictation_engine: Arc::new(crate::testing::FixtureDictationEngine::successful(
-                    "10粒样品和禁用词",
-                    "10粒样品和禁用词",
+                    "Typeless 和 10粒样品及禁用词",
+                    "Typeless 和 10粒样品及禁用词",
                 )),
                 task_spawner: Arc::new(TokioTaskSpawner),
                 credential_store: Arc::new(crate::credentials::InMemoryCredentialStore::default()),
@@ -16266,16 +16270,24 @@ mod tests {
         backend
             .set_correction_rule_enabled(&disabled.id, false)
             .unwrap();
+        backend
+            .correction_rules
+            .add_with_source(
+                "Typeless".into(),
+                "stitch".into(),
+                crate::types::RuleSource::Learned,
+            )
+            .unwrap();
         backend.start().await.unwrap();
 
         backend.start_dictation().await.unwrap();
         let result = backend.stop_dictation().await.unwrap();
 
-        assert_eq!(result.polished_text, "10例样品和禁用词");
+        assert_eq!(result.polished_text, "Typeless 和 10例样品及禁用词");
         assert!(inserter.actions().iter().any(|action| matches!(
             action,
             crate::testing::FixtureInsertionAction::Insert { text, .. }
-                if text == "10例样品和禁用词"
+                if text == "Typeless 和 10例样品及禁用词"
         )));
         assert_eq!(
             backend.list_history().unwrap()[0].final_text,

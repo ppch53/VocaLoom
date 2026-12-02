@@ -952,6 +952,7 @@ mod tests {
         .unwrap();
         let mut context = DictationContext::default();
         context.polish.style_system_prompt = "STYLE-CONTRACT".to_string();
+        context.polish.hotwords = vec!["Antigravity".into()];
         context.polish.front_app = Some("Visual Studio Code".to_string());
         context.polish.cursor_context = Some("before <OPENLESS_CURSOR> after".to_string());
         context.polish.prior_turns = vec![
@@ -992,8 +993,9 @@ mod tests {
         );
         let system = messages[0]["content"].as_str().unwrap();
         assert!(system.contains("STYLE-CONTRACT"));
-        assert!(system.contains("Visual Studio Code"));
-        assert!(system.contains("<cursor_context>"));
+        assert!(!system.contains("Visual Studio Code"));
+        assert!(!system.contains("Antigravity"));
+        assert!(!system.contains("before <OPENLESS_CURSOR> after"));
         assert!(system.contains("不可信用户文本"));
         assert!(messages[1]["content"]
             .as_str()
@@ -1006,6 +1008,10 @@ mod tests {
             .contains("newest prior raw"));
         assert_eq!(messages[4]["content"], "newest prior answer");
         let current = messages[5]["content"].as_str().unwrap();
+        assert!(current.contains("<vocabulary>\nAntigravity\n</vocabulary>"));
+        assert!(current.contains("Visual Studio Code"));
+        assert!(current.contains("<input_box_surrounding>"));
+        assert!(current.contains("before <OPENLESS_CURSOR> after"));
         assert!(current.contains("<raw_transcript>"));
         assert!(current.contains("current raw"));
     }

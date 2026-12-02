@@ -226,7 +226,7 @@ fn linux_facade_fields_follow_the_production_core_dtos() {
 }
 
 #[tokio::test]
-async fn core_streams_polish_deltas_through_one_insertion_session() {
+async fn core_buffers_polish_deltas_until_one_final_insertion() {
     use std::sync::Arc;
 
     use openless_core::shared_types::WindowsInsertionMode;
@@ -294,16 +294,19 @@ async fn core_streams_polish_deltas_through_one_insertion_session() {
         )
         .unwrap();
     backend.start().await.unwrap();
-    backend.start_dictation().await.unwrap();
+    let session_id = backend.start_dictation().await.unwrap();
     backend.stop_dictation().await.unwrap();
 
-    assert!(inserter.actions().iter().any(|action| matches!(
-        action,
-        FixtureInsertionAction::Write { text, .. } if text == "你好"
-    )));
-    assert!(inserter.actions().iter().any(|action| matches!(
-        action,
-        FixtureInsertionAction::Insert { text, .. } if text.is_empty()
-    )));
+    // Generated output is buffered for validation before it reaches the target.
+    assert_eq!(
+        inserter.actions(),
+        vec![
+            FixtureInsertionAction::Prepare(session_id),
+            FixtureInsertionAction::Insert {
+                session_id,
+                text: "你好".into(),
+            },
+        ]
+    );
     let _ = std::fs::remove_dir_all(data_dir);
 }

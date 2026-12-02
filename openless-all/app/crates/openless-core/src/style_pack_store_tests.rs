@@ -621,7 +621,7 @@ fn reconcile_builtin_packs_upgrades_prompt_only_and_preserves_user_fields() {
         .iter_mut()
         .find(|p| p.id == "builtin.structured")
         .expect("builtin structured pack");
-    local.version = "2.0.0".into();
+    local.version = "3.0.0".into();
     local.prompt = "用户自定义的旧 prompt".into();
     local.name = "我的清晰结构".into();
     local.enabled = false; // disabled manually by the user
@@ -632,10 +632,13 @@ fn reconcile_builtin_packs_upgrades_prompt_only_and_preserves_user_fields() {
         .iter()
         .find(|p| p.id == "builtin.structured")
         .expect("builtin structured pack");
-    assert_eq!(upgraded.version, "3.0.0", "版本应推进到官方 3.0.0");
+    assert_eq!(
+        upgraded.version, "3.1.0",
+        "现有 3.0.0 安装应升级到精简提示词"
+    );
     assert!(
-        upgraded.prompt.contains("# 场景优先级"),
-        "prompt 应推进为 v3.0 Beta"
+        upgraded.prompt.contains("# 核心铁律（严禁违背）"),
+        "prompt 应升级为 Task 1 静态润色正文"
     );
     assert_eq!(upgraded.name, "我的清晰结构", "用户改名必须保留");
     assert!(!upgraded.enabled, "用户 enabled 状态必须保留");
@@ -643,7 +646,7 @@ fn reconcile_builtin_packs_upgrades_prompt_only_and_preserves_user_fields() {
 
 #[test]
 fn reconcile_builtin_packs_skips_equal_version_and_adds_missing() {
-    // Equal versions (builtin 3.0.0 vs local 3.0.0) -> no upgrade, no write
+    // Equal versions -> no upgrade, no write
     let mut packs = builtin_style_packs();
     assert!(!super::reconcile_builtin_packs(&mut packs));
 

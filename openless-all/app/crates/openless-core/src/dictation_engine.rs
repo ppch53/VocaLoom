@@ -974,10 +974,15 @@ impl DictationEngine for PipelineDictationEngine {
                 transcript.text = commands.clean(&transcript.text);
             }
             let original_asr_text = transcript.text.clone();
-            transcript.text = crate::correction::apply_correction_rules(
-                &transcript.text,
-                &context.correction_rules,
-            );
+            // Learned corrections are contextual hints, never hard replacements.
+            let manual_rules: Vec<_> = context
+                .correction_rules
+                .iter()
+                .filter(|rule| rule.enabled && rule.source == crate::types::RuleSource::Manual)
+                .cloned()
+                .collect();
+            transcript.text =
+                crate::correction::apply_correction_rules(&transcript.text, &manual_rules);
             log::info!(
                 "[asr-diagnostics] session_id={} asr_chars={} asr_hash={} asr_near_duplicates={} corrected_chars={} corrected_hash={} corrected_near_duplicates={}",
                 session_id,
@@ -2855,6 +2860,61 @@ mod tests {
         let result = result_rx.await.expect("finish task must return").unwrap();
         assert_eq!(result.raw_text, "raw text");
         assert_eq!(result.polished_text, "polished final");
+    }
+
+    #[tokio::test]
+    async fn learned_rules_never_rewrite_the_asr_input_to_polish() {
+        use crate::testing::{
+            FixtureAudioRecorder, FixtureTextPolisher, FixtureTranscriptionEngine,
+        };
+        let polisher = Arc::new(FixtureTextPolisher::successful("Typeless 正文 禁用词"));
+        let engine = PipelineDictationEngine::new(
+            Arc::new(FixtureAudioRecorder::new(vec![vec![1, 0, 2, 0]], vec![])),
+            Arc::new(FixtureTranscriptionEngine::successful(
+                "Typeless 错字 禁用词",
+                1_000,
+            )),
+            polisher.clone(),
+        );
+        let mut context = DictationContext::default();
+        context.polish.polish_skip_max_chars = 0;
+        for (pattern, replacement, source, enabled) in [
+            (
+                "Typeless",
+                "stitch",
+                crate::types::RuleSource::Learned,
+                true,
+            ),
+            ("错字", "正文", crate::types::RuleSource::Manual, true),
+            (
+                "禁用词",
+                "不应出现",
+                crate::types::RuleSource::Manual,
+                false,
+            ),
+        ] {
+            context.correction_rules.push(crate::types::CorrectionRule {
+                id: pattern.into(),
+                pattern: pattern.into(),
+                replacement: replacement.into(),
+                enabled,
+                created_at: String::new(),
+                source,
+            });
+        }
+        let session_id = SessionId::new();
+        let progress = Arc::new(RecordingProgress::default());
+        engine
+            .start(session_id, Arc::new(context), progress.clone())
+            .await
+            .unwrap();
+        let result = engine.finish(session_id, progress).await.unwrap();
+        assert_eq!(polisher.inputs(), vec!["Typeless 正文 禁用词"]);
+        assert_eq!(result.raw_text, "Typeless 正文 禁用词");
+        assert_eq!(
+            result.asr_transcript.as_deref(),
+            Some("Typeless 错字 禁用词")
+        );
     }
 
     #[tokio::test]
