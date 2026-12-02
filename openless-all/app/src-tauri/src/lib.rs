@@ -544,6 +544,8 @@ macro_rules! app_invoke_handler_desktop {
             commands::debug_read_cursor_context,
             commands::accept_pending_correction,
             commands::add_learned_vocab,
+            commands::clean_up_vocab,
+            commands::restore_vocab_cleanup,
             commands::reject_pending_correction,
             commands::dismiss_vocab_suggestions,
             commands::list_auto_learned,
@@ -668,6 +670,8 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::list_vocab,
             $crate::commands::add_vocab,
             $crate::commands::add_learned_vocab,
+            $crate::commands::clean_up_vocab,
+            $crate::commands::restore_vocab_cleanup,
             $crate::commands::list_auto_learned,
             $crate::commands::undo_auto_learned,
             $crate::commands::report_auto_learned_notice_rendered,
@@ -919,6 +923,22 @@ fn run_desktop() {
         .manage(TrayMicrophoneDeviceCache(parking_lot::Mutex::new(Vec::new())))
         .setup(move |app| {
             log::info!("=== OpenLess 启动 ===");
+
+            #[cfg(target_os = "macos")]
+            if let Some(backend) = app.try_state::<Arc<openless_core::OpenLessBackend>>() {
+                let backend = Arc::downgrade(&*backend);
+                tauri::async_runtime::spawn(async move {
+                    let mut clock = tokio::time::interval(std::time::Duration::from_secs(60));
+                    clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                    loop {
+                        clock.tick().await;
+                        let Some(backend) = backend.upgrade() else { break; };
+                        if let Err(error) = backend.maintain_vocabulary(false).await {
+                            log::debug!("[vocab-maintenance] {:?}", error.code);
+                        }
+                    }
+                });
+            }
 
             #[cfg(target_os = "macos")]
             if !desktop_resources::active() {

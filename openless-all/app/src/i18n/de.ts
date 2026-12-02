@@ -935,6 +935,9 @@ export const de: typeof zhCN = {
     dismiss: 'Ausblenden',
   },
   vocab: {
+    cleanUp: 'Aufräumen',
+    restoreCleanup: 'Aufräumen rückgängig',
+    noCleanupSnapshot: 'Es gibt noch keinen Sicherungsstand.',
     selectAllVisible: 'Aktuelle Ergebnisse auswählen',
     selecting: 'Auswählen',
     doneSelecting: 'Fertig',

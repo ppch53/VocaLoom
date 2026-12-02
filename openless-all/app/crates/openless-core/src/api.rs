@@ -2638,6 +2638,7 @@ pub struct OpenLessBackend {
     /// Permanent words whose short undo window is still open.
     pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
     vocabulary_learning_epoch: Arc<AtomicU64>,
+    vocabulary_maintenance_gate: tokio::sync::Mutex<()>,
     window_temp_vocab: Arc<Mutex<WindowTempVocab>>,
     recent_learning_audio: Arc<Mutex<RecentLearningAudio>>,
     edit_observation_generation: Arc<AtomicU64>,
@@ -3657,6 +3658,7 @@ impl OpenLessBackend {
             pending_corrections: Arc::new(Mutex::new(Vec::new())),
             pending_auto_learned: Arc::new(Mutex::new(Vec::new())),
             vocabulary_learning_epoch: Arc::new(AtomicU64::new(0)),
+            vocabulary_maintenance_gate: tokio::sync::Mutex::new(()),
             window_temp_vocab: Arc::new(Mutex::new(WindowTempVocab::default())),
             recent_learning_audio: Arc::new(Mutex::new(RecentLearningAudio::default())),
             edit_observation_generation: Arc::new(AtomicU64::new(0)),
@@ -5411,6 +5413,12 @@ impl OpenLessBackend {
         self.vocabulary_learning_epoch
             .fetch_add(1, Ordering::AcqRel);
         self.disarm_edit_observation();
+        if let Err(error) = self.vocabulary.flush_dictionary_hits() {
+            log::debug!(
+                "[vocab-maintenance] could not save hit times: {:?}",
+                error.code
+            );
+        }
         // Start native teardown before awaiting unrelated domain shutdown.
         // This also retains a cleanup hold if the shutdown caller disappears.
         let dictation_cleanup =
@@ -7542,6 +7550,73 @@ impl OpenLessBackend {
 
     pub fn list_vocabulary(&self) -> Result<Vec<DictionaryEntry>, BackendError> {
         self.vocabulary.list()
+    }
+
+    /// Scheduled maintenance runs while idle and uses the main polish channel.
+    /// The dictionary is checked again after the request, before applying a plan.
+    pub async fn maintain_vocabulary(&self, manual: bool) -> Result<bool, BackendError> {
+        if !manual && !self.vocabulary_maintenance_idle() {
+            return Ok(false);
+        }
+        let _job = match self.vocabulary_maintenance_gate.try_lock() {
+            Ok(job) => job,
+            Err(_) if !manual => return Ok(false),
+            Err(_) => {
+                return Err(BackendError::new(
+                    BackendErrorCode::Busy,
+                    "dictionary cleanup is running",
+                ))
+            }
+        };
+        let Some(input) = self
+            .vocabulary
+            .maintenance_input(self.clock.now_utc(), manual)?
+        else {
+            return Ok(false);
+        };
+        let preferences = self.get_preferences();
+        let context = DictationContext {
+            llm: self
+                .resolve_session_provider(ProviderSlot::Llm, &preferences.active_llm_provider)
+                .await?,
+            ..DictationContext::default()
+        };
+        let response = crate::cloud_providers::complete_background_prompt(
+            self.deps.credential_store.as_ref(),
+            &context,
+            crate::vocabulary::CLEANUP_PROMPT,
+            &input.prompt,
+        )
+        .await?;
+        if !manual && !self.vocabulary_maintenance_idle() {
+            return Ok(false);
+        }
+        let changed = self
+            .vocabulary
+            .apply_maintenance(input, &response, self.clock.now_utc())?;
+        if changed {
+            self.publish_vocabulary_changed();
+        }
+        Ok(changed)
+    }
+
+    pub fn restore_vocabulary_cleanup(&self) -> Result<bool, BackendError> {
+        let _job = self.vocabulary_maintenance_gate.try_lock().map_err(|_| {
+            BackendError::new(BackendErrorCode::Busy, "dictionary cleanup is running")
+        })?;
+        let restored = self.vocabulary.roll_back_maintenance()?;
+        if restored {
+            self.publish_vocabulary_changed();
+        }
+        Ok(restored)
+    }
+
+    fn vocabulary_maintenance_idle(&self) -> bool {
+        let idle = {
+            let state = self.state.read().expect("backend state lock poisoned");
+            state.running && state.dictation.phase == DictationPhase::Idle
+        };
+        idle && self.voice_sessions.runtime_restore_idle()
     }
 
     /// Return enabled vocabulary phrases in persisted order. Hosts reuse this
@@ -10062,6 +10137,111 @@ mod tests {
     }
 
     /// Step 9's write path: silent, idempotent, and undoable by either id.
+    #[tokio::test]
+    async fn dictionary_cleanup_uses_the_primary_model_and_can_roll_back() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let (backend, _) = backend();
+        let manual = backend.add_vocabulary("KeepMe".into(), None).unwrap();
+        let automatic = backend
+            .add_learned_vocabulary("连续".into())
+            .unwrap()
+            .unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for plan in [
+                "unparseable".to_string(),
+                serde_json::json!({
+                    "keep": [], "merges": [], "archived": [],
+                    "dropped": [
+                        {"phrase": "KeepMe", "reason": "test manual protection"},
+                        {"phrase": "连续", "reason": "ordinary term"},
+                    ],
+                })
+                .to_string(),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut reader = BufReader::new(&mut socket);
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).unwrap();
+                assert!(request_line.starts_with("POST /v1/chat/completions "));
+                let mut length = None;
+                loop {
+                    let mut line = String::new();
+                    assert!(reader.read_line(&mut line).unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = Some(value.trim().parse::<usize>().unwrap());
+                    }
+                }
+                let mut request = vec![0; length.unwrap()];
+                reader.read_exact(&mut request).unwrap();
+                let request: serde_json::Value = serde_json::from_slice(&request).unwrap();
+                assert_eq!(request["model"], "fixture-primary");
+                assert!(request["messages"][0]["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("archived"));
+                let user: serde_json::Value =
+                    serde_json::from_str(request["messages"][1]["content"].as_str().unwrap())
+                        .unwrap();
+                assert_eq!(user["dictionary"][0]["source"], "manual");
+                assert_eq!(user["dictionary"][1]["source"], "auto");
+                let response = serde_json::json!({
+                    "choices":[{"message":{"content":plan}}]
+                })
+                .to_string();
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+            }
+        });
+        for (account, value) in [
+            (
+                crate::credentials::LLM_API_KEY_ACCOUNT,
+                "fixture-key".to_string(),
+            ),
+            (
+                crate::credentials::LLM_ENDPOINT_ACCOUNT,
+                format!("http://{address}/v1"),
+            ),
+            (
+                crate::credentials::LLM_MODEL_ACCOUNT,
+                "fixture-primary".to_string(),
+            ),
+        ] {
+            backend
+                .deps
+                .credential_store
+                .write(
+                    CredentialKey::new(
+                        crate::CredentialNamespace::Llm,
+                        Some("ark".into()),
+                        account,
+                    )
+                    .unwrap(),
+                    crate::SecretValue::new(value),
+                )
+                .await
+                .unwrap();
+        }
+
+        assert!(backend.maintain_vocabulary(true).await.is_err());
+        assert_eq!(
+            backend.list_vocabulary().unwrap(),
+            [manual.clone(), automatic.clone()]
+        );
+        assert!(!backend.restore_vocabulary_cleanup().unwrap());
+        assert!(backend.maintain_vocabulary(true).await.unwrap());
+        assert_eq!(backend.list_vocabulary().unwrap(), [manual.clone()]);
+        assert!(backend.restore_vocabulary_cleanup().unwrap());
+        assert_eq!(backend.list_vocabulary().unwrap(), [manual, automatic]);
+        server.join().unwrap();
+    }
+
     #[test]
     fn recent_learning_audio_is_one_clip_per_backend_and_expires() {
         let mut audio = RecentLearningAudio::default();

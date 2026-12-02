@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '../components/Icon';
 import { Tooltip } from '../components/Tooltip';
 import { SavedToast } from '../components/SavedToast';
+import { detectOS } from '../components/WindowChrome';
 import {
   addVocab,
   isTauri,
@@ -23,6 +24,7 @@ import {
   setVocabEnabled,
   updateVocab,
 } from '../lib/ipc';
+import { cleanUpVocab, restoreVocabCleanup } from '../lib/ipc/vocab';
 import type { DictionaryEntry, VocabPreset } from '../lib/types';
 import { DEFAULT_VOCAB_PRESETS, loadVocabPresets, persistVocabPresets } from '../lib/vocabPresets';
 import { useExitMount } from '../lib/useExitMount';
@@ -62,6 +64,7 @@ export function Vocab() {
   const [newWordDraft, setNewWordDraft] = useState('');
   const [newWordTemplateIds, setNewWordTemplateIds] = useState<string[]>([]);
   const [saveState, setSaveState] = useState<'idle' | 'saved'>('idle');
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
   const editMount = useExitMount(editingEntry !== null);
   const newWordMount = useExitMount(newWordOpen);
 
@@ -118,6 +121,21 @@ export function Vocab() {
   const flashSaved = () => {
     setSaveState('saved');
     window.setTimeout(() => setSaveState('idle'), 1600);
+  };
+
+  const runMaintenance = async (restore: boolean) => {
+    setMaintenanceBusy(true);
+    setError(null);
+    try {
+      const changed = await (restore ? restoreVocabCleanup() : cleanUpVocab());
+      if (changed) await refresh();
+      if (restore && !changed) setError(t('vocab.noCleanupSnapshot'));
+      else flashSaved();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setMaintenanceBusy(false);
+    }
   };
 
   const onAdd = async () => {
@@ -407,7 +425,17 @@ export function Vocab() {
         title={t('vocab.title')}
         desc={t('vocab.desc')}
         right={
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {detectOS() === 'mac' && (
+              <>
+                <Btn disabled={maintenanceBusy} onClick={() => void runMaintenance(false)}>
+                  {t('vocab.cleanUp')}
+                </Btn>
+                <Btn disabled={maintenanceBusy} onClick={() => void runMaintenance(true)}>
+                  {t('vocab.restoreCleanup')}
+                </Btn>
+              </>
+            )}
             {selectedIds.size > 0 && (
               <button
                 type="button"

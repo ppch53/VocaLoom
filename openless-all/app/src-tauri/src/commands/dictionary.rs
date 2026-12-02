@@ -13,6 +13,19 @@ pub fn list_vocab(core: CoreState<'_>) -> Result<Vec<DictionaryEntry>, String> {
 }
 
 #[tauri::command]
+pub async fn clean_up_vocab(core: CoreState<'_>) -> Result<bool, String> {
+    core.maintain_vocabulary(true)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn restore_vocab_cleanup(core: CoreState<'_>) -> Result<bool, String> {
+    core.restore_vocabulary_cleanup()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn add_vocab(
     core: CoreState<'_>,
     phrase: String,

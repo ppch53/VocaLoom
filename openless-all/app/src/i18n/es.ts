@@ -931,6 +931,9 @@ export const es: typeof zhCN = {
     dismiss: 'Descartar',
   },
   vocab: {
+    cleanUp: 'Depurar',
+    restoreCleanup: 'Deshacer depuración',
+    noCleanupSnapshot: 'Aún no hay una copia de la depuración.',
     selectAllVisible: 'Seleccionar resultados actuales',
     selecting: 'Seleccionar',
     doneSelecting: 'Listo',

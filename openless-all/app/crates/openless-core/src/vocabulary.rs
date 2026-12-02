@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
 use crate::errors::{BackendError, BackendErrorCode};
 use crate::persistence::{atomic_write, persistence_error};
@@ -69,6 +69,9 @@ impl WindowTempVocab {
 }
 use crate::types::{DictionaryEntry, VocabPreset, VocabPresetStore};
 
+mod maintenance;
+pub(crate) use maintenance::CLEANUP_PROMPT;
+
 /// Number of recently added manual entries that are guaranteed ASR hotword
 /// seats before hit-count ranking is applied.
 pub(crate) const FRESH_VOCAB_SEATS: usize = 5;
@@ -124,6 +127,7 @@ pub(crate) fn prioritize_vocabulary_for_asr(entries: Vec<DictionaryEntry>) -> Ve
 pub struct DictionaryStore {
     path: PathBuf,
     lock: Mutex<()>,
+    recent_hits: Mutex<HashMap<String, DateTime<Utc>>>,
 }
 
 impl DictionaryStore {
@@ -135,6 +139,7 @@ impl DictionaryStore {
         Self {
             path,
             lock: Mutex::new(()),
+            recent_hits: Mutex::new(HashMap::new()),
         }
     }
 
@@ -184,6 +189,9 @@ impl DictionaryStore {
                 let _guard = self.lock_store()?;
                 let mut entries = self.read_locked()?;
                 let entry = new_entry(phrase, note);
+                if entry.note.as_deref() == Some(LEARNED_VOCAB_NOTE) {
+                    self.protect_manual_source(&entry.id)?;
+                }
                 entries.insert(0, entry.clone());
                 self.write_locked(&entries)?;
                 Ok(entry)
@@ -319,18 +327,23 @@ impl DictionaryStore {
                 let mut entries = self.read_locked()?;
                 let haystack = text.to_lowercase();
                 let mut total = 0_u64;
-                let mut changed = false;
+                let mut hit_ids = Vec::new();
                 for entry in entries.iter_mut().filter(|entry| entry.enabled) {
                     let needle = entry.phrase.trim().to_lowercase();
                     let count = count_occurrences(&haystack, &needle);
                     if count > 0 {
                         entry.hits = entry.hits.saturating_add(count);
                         total = total.saturating_add(count);
-                        changed = true;
+                        hit_ids.push(entry.id.clone());
                     }
                 }
-                if changed {
+                if !hit_ids.is_empty() {
                     self.write_locked(&entries)?;
+                    let now = Utc::now();
+                    self.recent_hits
+                        .lock()
+                        .expect("dictionary hit lock poisoned")
+                        .extend(hit_ids.into_iter().map(|id| (id, now)));
                 }
                 Ok(total)
             },
@@ -354,7 +367,12 @@ impl DictionaryStore {
                 };
                 if entry.enabled {
                     entry.hits = entry.hits.saturating_add(1);
+                    let id = entry.id.clone();
                     self.write_locked(&entries)?;
+                    self.recent_hits
+                        .lock()
+                        .expect("dictionary hit lock poisoned")
+                        .insert(id, Utc::now());
                 }
                 Ok(true)
             },

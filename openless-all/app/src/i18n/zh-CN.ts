@@ -880,6 +880,9 @@ export const zhCN = {
     dismiss: '关闭',
   },
   vocab: {
+    cleanUp: '整理词典',
+    restoreCleanup: '撤销整理',
+    noCleanupSnapshot: '暂无整理快照。',
     selectAllVisible: '选择当前结果',
     selecting: '选择',
     doneSelecting: '完成',

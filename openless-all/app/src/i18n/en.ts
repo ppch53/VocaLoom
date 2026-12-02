@@ -921,6 +921,9 @@ export const en: typeof zhCN = {
     dismiss: 'Dismiss',
   },
   vocab: {
+    cleanUp: 'Clean up',
+    restoreCleanup: 'Undo cleanup',
+    noCleanupSnapshot: 'There is no cleanup snapshot yet.',
     selectAllVisible: 'Select current results',
     selecting: 'Select',
     doneSelecting: 'Done',

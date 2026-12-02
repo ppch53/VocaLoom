@@ -905,6 +905,9 @@ export const ko: typeof zhCN = {
     dismiss: '닫기',
   },
   vocab: {
+    cleanUp: '사전 정리',
+    restoreCleanup: '정리 취소',
+    noCleanupSnapshot: '아직 정리 스냅샷이 없습니다.',
     selectAllVisible: '현재 결과 선택',
     selecting: '선택',
     doneSelecting: '완료',

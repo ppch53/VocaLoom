@@ -11,6 +11,14 @@ export function listVocab(): Promise<DictionaryEntry[]> {
   return invokeOrMock('list_vocab', undefined, () => mockVocab.map((entry) => ({ ...entry })));
 }
 
+export function cleanUpVocab(): Promise<boolean> {
+  return invokeOrMock('clean_up_vocab', undefined, () => false);
+}
+
+export function restoreVocabCleanup(): Promise<boolean> {
+  return invokeOrMock('restore_vocab_cleanup', undefined, () => false);
+}
+
 export function addLearnedVocab(phrase: string): Promise<void> {
   return invokeOrMock('add_learned_vocab', { phrase }, () => {
     if (!mockVocab.some((entry) => entry.phrase === phrase.trim())) {

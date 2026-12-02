@@ -911,6 +911,9 @@ export const ja: typeof zhCN = {
     dismiss: '閉じる',
   },
   vocab: {
+    cleanUp: '辞書を整理',
+    restoreCleanup: '整理を取り消す',
+    noCleanupSnapshot: '整理前のスナップショットはまだありません。',
     selectAllVisible: '現在の結果を選択',
     selecting: '選択',
     doneSelecting: '完了',

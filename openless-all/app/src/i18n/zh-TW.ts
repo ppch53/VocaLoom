@@ -880,6 +880,9 @@ export const zhTW: typeof zhCN = {
     dismiss: '關閉',
   },
   vocab: {
+    cleanUp: '整理詞典',
+    restoreCleanup: '撤銷整理',
+    noCleanupSnapshot: '目前沒有整理快照。',
     selectAllVisible: '選取目前結果',
     selecting: '選取',
     doneSelecting: '完成',
