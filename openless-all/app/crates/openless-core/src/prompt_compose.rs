@@ -1,6 +1,6 @@
 //! Framework-independent polish, translation, and QA prompt composition.
 
-use crate::prompts;
+use crate::{context_distill::distill_window_visible, prompts};
 use crate::shared_types::{ChineseScriptPreference, OutputLanguagePreference};
 use crate::types::PolishMode;
 
@@ -268,13 +268,15 @@ pub struct RenderedEnvelope {
 /// Token budget for the whole envelope. The plan's ceiling: the envelope rides in
 /// the user message, so it shares the model's context window with the style pack
 /// and the chat history.
-pub const ENVELOPE_TOKEN_BUDGET: usize = 5_000;
+pub const ENVELOPE_TOKEN_BUDGET: usize = 1_500;
 /// The caret layer is the most valuable block: it is the one that resolves
 /// homophones, so it gets the largest share.
-const SURROUNDING_TOKEN_BUDGET: usize = 2_500;
+const SURROUNDING_TOKEN_BUDGET: usize = 400;
+const SURROUNDING_BEFORE_CHARS: usize = 250;
+const SURROUNDING_AFTER_CHARS: usize = 100;
 /// Visible window text is supporting material; it is also the block that can be
 /// tens of thousands of characters, so it is capped well below its share.
-const WINDOW_VISIBLE_TOKEN_BUDGET: usize = 1_500;
+const WINDOW_VISIBLE_TOKEN_BUDGET: usize = 450;
 
 /// Render the envelope, or `None` when there is nothing worth sending.
 ///
@@ -282,9 +284,7 @@ const WINDOW_VISIBLE_TOKEN_BUDGET: usize = 1_500;
 /// tag: an empty envelope only burns tokens and invites the model to wonder what
 /// went missing.
 ///
-/// Truncation is per block, so each block keeps its own head and tail. The final
-/// whole-envelope check is a hard ceiling that in practice never fires — it exists
-/// so the budget cannot be blown by a block whose wording grows later.
+/// Window text keeps recent lines and the caret block keeps text nearest the cursor.
 pub fn render_context_envelope(envelope: &ContextEnvelope) -> Option<RenderedEnvelope> {
     let mut blocks = Vec::new();
     let mut truncated = false;
@@ -301,22 +301,31 @@ pub fn render_context_envelope(envelope: &ContextEnvelope) -> Option<RenderedEnv
         blocks.push(block);
     }
     if let Some(text) = envelope.window_visible.as_deref() {
-        let fitted = crate::context_fit::truncate_middle(
-            text,
-            WINDOW_VISIBLE_TOKEN_BUDGET,
-            ELLIPSIS,
-        );
-        truncated |= fitted != text;
+        let (distilled, cropped) = distill_window_visible(text);
+        let fitted =
+            crate::context_fit::truncate_middle(&distilled, WINDOW_VISIBLE_TOKEN_BUDGET, ELLIPSIS);
+        truncated |= cropped || fitted != distilled;
         if let Some(block) = prompts::window_visible_block(&fitted) {
             blocks.push(block);
         }
     }
     if let Some(text) = envelope.input_box_surrounding.as_deref() {
-        let fitted = crate::context_fit::truncate_middle(
-            text,
-            SURROUNDING_TOKEN_BUDGET,
-            ELLIPSIS,
-        );
+        let nearby = if let Some((before, after)) = text.split_once(prompts::CURSOR_MARKER) {
+            let start = before
+                .char_indices()
+                .rev()
+                .nth(SURROUNDING_BEFORE_CHARS - 1)
+                .map_or(0, |(index, _)| index);
+            let end = after
+                .char_indices()
+                .nth(SURROUNDING_AFTER_CHARS)
+                .map_or(after.len(), |(index, _)| index);
+            prompts::cursor_context_input(&before[start..], &after[..end])
+        } else {
+            text.to_owned()
+        };
+        let fitted =
+            crate::context_fit::truncate_middle(&nearby, SURROUNDING_TOKEN_BUDGET, ELLIPSIS);
         truncated |= fitted != text;
         if let Some(block) = prompts::input_box_surrounding_block(&fitted) {
             blocks.push(block);
@@ -675,22 +684,26 @@ mod tests {
     }
 
     #[test]
-    fn window_text_is_middle_truncated_and_says_so() {
-        // The two ends are distinguishable, so the test can tell "kept both ends"
-        // from "kept the first N characters".
-        let window = format!("{}{}", "头".repeat(10_000), "尾".repeat(10_000));
+    fn the_envelope_keeps_recent_window_and_caret_text() {
+        let window = format!("Antigravity，{}\n{}", "头".repeat(3_000), "尾".repeat(300));
+        let before = format!("{}{}", "远".repeat(100), "前".repeat(250));
+        let after = format!("{}{}", "后".repeat(100), "远".repeat(100));
         let envelope = ContextEnvelope {
             window_visible: Some(window),
+            input_box_surrounding: Some(prompts::cursor_context_input(&before, &after)),
             ..ContextEnvelope::default()
         };
         let rendered = render_context_envelope(&envelope).unwrap();
         assert!(rendered.truncated);
-        assert!(rendered.text.contains("[上下文过长，此处省略]"));
         assert!(rendered.tokens <= ENVELOPE_TOKEN_BUDGET);
-        assert!(rendered.text.contains('头'));
-        assert!(rendered.text.contains('尾'));
-        let kept = rendered.text.matches('头').count() + rendered.text.matches('尾').count();
-        assert!(kept < 4_000, "kept {kept} characters of a 20k window");
+        assert!(rendered.text.contains("页面专名：Antigravity"));
+        assert!(!rendered.text.contains('头'));
+        assert_eq!(rendered.text.matches('尾').count(), 300);
+        assert!(rendered.text.contains(&prompts::cursor_context_input(
+            &"前".repeat(250),
+            &"后".repeat(100)
+        )));
+        assert!(!rendered.text.contains('远'));
     }
 
     #[test]
