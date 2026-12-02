@@ -432,6 +432,7 @@ export interface UserPreferences {
   microphoneDeviceName: string;
   activeAsrProvider: string;
   activeLlmProvider: string;
+  fastPolishModel?: string | null;
   /** Recognition pipeline mode (experimental, issue #902). In multimodal mode, voice pipelines use the omni config. */
   pipelineMode: PipelineMode;
   /** Legacy capability gate; the Services pipeline selector enables it when selecting multimodal. */

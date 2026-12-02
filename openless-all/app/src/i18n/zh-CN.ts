@@ -1865,6 +1865,8 @@ export const zhCN = {
       apiKeyOptionalLabel: 'API 密钥（可选）',
       baseUrlLabel: '接口地址',
       modelLabel: '模型',
+      fastPolishModelLabel: '短句快模型',
+      fastPolishModelPlaceholder: '留空时使用主模型',
       customModelLabel: '自定义模型…',
       presetListLabel: '返回预设列表',
       searchModels: '搜索模型…',

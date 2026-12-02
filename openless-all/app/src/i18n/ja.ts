@@ -1954,6 +1954,8 @@ export const ja: typeof zhCN = {
       apiKeyOptionalLabel: 'API キー（任意）',
       baseUrlLabel: 'エンドポイント',
       modelLabel: 'モデル',
+      fastPolishModelLabel: '短い音声入力用の高速モデル',
+      fastPolishModelPlaceholder: '空欄の場合はメインモデルを使用',
       customModelLabel: 'カスタムモデル…',
       presetListLabel: 'プリセットに戻る',
       searchModels: 'モデルを検索…',

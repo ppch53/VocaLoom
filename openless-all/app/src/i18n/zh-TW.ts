@@ -1865,6 +1865,8 @@ export const zhTW: typeof zhCN = {
       apiKeyOptionalLabel: 'API 密鑰（選填）',
       baseUrlLabel: '介面地址',
       modelLabel: '模型',
+      fastPolishModelLabel: '短句快模型',
+      fastPolishModelPlaceholder: '留空時使用主模型',
       customModelLabel: '自訂模型…',
       presetListLabel: '返回預設清單',
       searchModels: '搜尋模型…',

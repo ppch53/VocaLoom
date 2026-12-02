@@ -3,6 +3,8 @@
 //! Hosts and provider adapters receive this snapshot instead of re-reading
 //! mutable preferences while recording, transcribing, polishing or inserting.
 
+use std::sync::Arc;
+
 use crate::audio::AudioProcessingConfig;
 use crate::shared_types::{
     AndroidInsertStrategy, ChineseScriptPreference, MacosNewlineMode, OutputLanguagePreference,
@@ -13,6 +15,29 @@ use crate::style_packs::{translation_effective, StylePack};
 use crate::types::{DictationSession, PolishMode};
 
 pub const ASR_PROMPT_CHAR_BUDGET: usize = 240;
+
+fn select_polish_model<'a>(
+    raw_transcript: &str,
+    primary_model: Option<&'a str>,
+    fast_model: Option<&'a str>,
+) -> (Option<&'a str>, &'static str, &'static str) {
+    let Some(fast_model) = fast_model.map(str::trim).filter(|model| !model.is_empty()) else {
+        return (primary_model, "primary", "fast_not_configured");
+    };
+    let transcript = raw_transcript.trim();
+    let chars = transcript.chars().take(75).count();
+    if chars >= 75 {
+        (primary_model, "primary", "long")
+    } else if chars >= 35
+        && ["不对", "呸", "重来", "不是，", "不是,", "改成"]
+            .iter()
+            .any(|cue| transcript.contains(cue))
+    {
+        (primary_model, "primary", "self_correction")
+    } else {
+        (Some(fast_model), "fast", "short")
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DictationAudioSource {
@@ -192,6 +217,7 @@ pub struct DictationPolishContext {
     pub chinese_script_preference: ChineseScriptPreference,
     pub output_language_preference: OutputLanguagePreference,
     pub llm_thinking_enabled: bool,
+    pub fast_polish_model: Option<String>,
     pub context_window_minutes: u32,
     /// Transcripts with at most this many non-whitespace characters skip
     /// polish (0 = off). See `DictationContext::skips_polish_for_short_text`.
@@ -463,6 +489,7 @@ impl DictationContext {
                 chinese_script_preference: preferences.chinese_script_preference,
                 output_language_preference: preferences.output_language_preference,
                 llm_thinking_enabled: preferences.llm_thinking_enabled,
+                fast_polish_model: preferences.fast_polish_model.clone(),
                 context_window_minutes: preferences.polish_context_window_minutes,
                 polish_skip_max_chars: preferences.polish_skip_max_chars,
                 front_app: options.front_app.clone().and_then(non_blank_owned),
@@ -795,6 +822,31 @@ impl DictationContext {
             && !self.polish.selection_input
     }
 
+    pub(crate) fn route_polish_model(mut self: Arc<Self>, raw_transcript: &str) -> Arc<Self> {
+        if !self.is_plain_dictation_output() {
+            return self;
+        }
+        let primary = self
+            .llm
+            .model
+            .as_deref()
+            .or_else(|| crate::provider_rules::default_llm_model(&self.llm.provider_type));
+        let (model, route, reason) = select_polish_model(
+            raw_transcript,
+            primary,
+            self.polish.fast_polish_model.as_deref(),
+        );
+        log::info!(
+            "[polish-route] route={route} reason={reason} model={}",
+            model.unwrap_or("(provider default)")
+        );
+        if route == "fast" {
+            let selected = model.map(str::to_owned);
+            Arc::make_mut(&mut self).llm.model = selected;
+        }
+        self
+    }
+
     /// Issue #1032: a short transcript (at most `polish_skip_max_chars`
     /// non-whitespace characters) is inserted as raw ASR text without an LLM
     /// call. Translation is never skipped because its output language differs
@@ -1066,6 +1118,34 @@ fn rule_matches_transcript(raw_text: &str, pattern: &str, replacement: &str) -> 
 mod tests {
     use super::*;
     use crate::style_packs::builtin_style_pack_for_mode;
+
+    #[test]
+    fn model_routing_obeys_unicode_length_and_self_correction_thresholds() {
+        let primary = Some("sol");
+        let fast = Some("luna");
+        for unconfigured in [None, Some(" ")] {
+            assert_eq!(
+                select_polish_model("短句", primary, unconfigured),
+                (primary, "primary", "fast_not_configured")
+            );
+        }
+        assert_eq!(
+            select_polish_model(&"字".repeat(74), primary, fast),
+            (fast, "fast", "short")
+        );
+        assert_eq!(
+            select_polish_model(&"字".repeat(75), primary, fast),
+            (primary, "primary", "long")
+        );
+        assert_eq!(
+            select_polish_model(&format!("{}不对", "字".repeat(32)), primary, fast),
+            (fast, "fast", "short")
+        );
+        assert_eq!(
+            select_polish_model(&format!("{}不对", "字".repeat(33)), primary, fast),
+            (primary, "primary", "self_correction")
+        );
+    }
 
     fn fallback_preferences() -> UserPreferences {
         UserPreferences {

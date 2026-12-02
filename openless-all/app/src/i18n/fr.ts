@@ -2021,6 +2021,8 @@ export const fr: typeof zhCN = {
       apiKeyOptionalLabel: 'Clé API (facultative)',
       baseUrlLabel: 'URL de base',
       modelLabel: 'Modèle',
+      fastPolishModelLabel: 'Modèle rapide pour les dictées courtes',
+      fastPolishModelPlaceholder: 'Laisser vide pour utiliser le modèle principal',
       customModelLabel: 'Modèle personnalisé…',
       presetListLabel: 'Retour aux préréglages',
       temperatureLabel: 'Température',

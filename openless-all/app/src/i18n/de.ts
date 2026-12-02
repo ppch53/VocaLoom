@@ -2010,6 +2010,8 @@ export const de: typeof zhCN = {
       apiKeyOptionalLabel: 'API-Schlüssel (optional)',
       baseUrlLabel: 'Basis-URL',
       modelLabel: 'Modell',
+      fastPolishModelLabel: 'Schnellmodell für kurze Diktate',
+      fastPolishModelPlaceholder: 'Leer lassen für das Hauptmodell',
       customModelLabel: 'Eigenes Modell…',
       presetListLabel: 'Zurück zu den Vorlagen',
       temperatureLabel: 'Temperatur',

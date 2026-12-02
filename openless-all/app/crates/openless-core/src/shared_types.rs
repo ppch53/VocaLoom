@@ -500,6 +500,8 @@ pub struct UserPreferences {
     pub voice_activation_timeout_seconds: u32,
     pub active_asr_provider: String, // "volcengine" | "apple-speech" | ...
     pub active_llm_provider: String, // "ark" | "openai" | ...
+    /// Optional model for short dictations on the active LLM channel.
+    pub fast_polish_model: Option<String>,
     /// Recognition pipeline mode (experimental, issue #902). With
     /// `multimodal`, voice pipelines switch to the separately isolated
     /// multimodal model config (`omni.*` credential namespace) instead of
@@ -1111,6 +1113,7 @@ struct UserPreferencesWire {
     voice_activation_timeout_seconds: u32,
     active_asr_provider: String,
     active_llm_provider: String,
+    fast_polish_model: Option<String>,
     #[serde(default = "default_pipeline_mode")]
     pipeline_mode: PipelineMode,
     #[serde(default = "default_multimodal_pipeline_enabled")]
@@ -1393,6 +1396,7 @@ impl Default for UserPreferencesWire {
             voice_activation_timeout_seconds: prefs.voice_activation_timeout_seconds,
             active_asr_provider: prefs.active_asr_provider,
             active_llm_provider: prefs.active_llm_provider,
+            fast_polish_model: prefs.fast_polish_model,
             pipeline_mode: prefs.pipeline_mode,
             multimodal_pipeline_enabled: prefs.multimodal_pipeline_enabled,
             active_omni_provider: prefs.active_omni_provider,
@@ -1622,6 +1626,7 @@ impl<'de> Deserialize<'de> for UserPreferences {
             ),
             active_asr_provider: wire.active_asr_provider,
             active_llm_provider: wire.active_llm_provider,
+            fast_polish_model: wire.fast_polish_model,
             pipeline_mode: wire.pipeline_mode,
             multimodal_pipeline_enabled: wire.multimodal_pipeline_enabled,
             active_omni_provider: wire.active_omni_provider,
@@ -2023,6 +2028,7 @@ impl Default for UserPreferences {
             voice_activation_timeout_seconds: default_voice_activation_timeout_seconds(),
             active_asr_provider: default_active_asr_provider(),
             active_llm_provider: "ark".into(),
+            fast_polish_model: None,
             pipeline_mode: PipelineMode::Traditional,
             multimodal_pipeline_enabled: false,
             active_omni_provider: "custom".into(),
@@ -3802,6 +3808,19 @@ mod tests {
         assert_eq!(configured.polish_skip_max_chars, 8);
         let saved = serde_json::to_value(&configured).unwrap();
         assert_eq!(saved["polishSkipMaxChars"], 8);
+    }
+
+    #[test]
+    fn fast_polish_model_is_optional_and_uses_the_settings_wire_format() {
+        let old: UserPreferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.fast_polish_model, None);
+        let configured: UserPreferences =
+            serde_json::from_str(r#"{"fastPolishModel":"luna"}"#).unwrap();
+        assert_eq!(configured.fast_polish_model.as_deref(), Some("luna"));
+        assert_eq!(
+            serde_json::to_value(configured).unwrap()["fastPolishModel"],
+            "luna"
+        );
     }
 
     /// issue #440: old versions wrote the default `streamingInsert:false`

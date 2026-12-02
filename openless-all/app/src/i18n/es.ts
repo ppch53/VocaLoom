@@ -1996,6 +1996,8 @@ export const es: typeof zhCN = {
       apiKeyOptionalLabel: 'Clave API (opcional)',
       baseUrlLabel: 'URL base',
       modelLabel: 'Modelo',
+      fastPolishModelLabel: 'Modelo rápido para dictados breves',
+      fastPolishModelPlaceholder: 'Vacío para usar el modelo principal',
       customModelLabel: 'Modelo personalizado…',
       presetListLabel: 'Volver a los preajustes',
       temperatureLabel: 'Temperatura',

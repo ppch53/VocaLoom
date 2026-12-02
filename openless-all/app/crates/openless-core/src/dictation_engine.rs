@@ -1060,6 +1060,9 @@ impl DictationEngine for PipelineDictationEngine {
                 let output = if let Some(error) = context.deferred_llm_error.clone() {
                     Err(error)
                 } else {
+                    let context = context.route_polish_model(
+                        asr_transcript.as_deref().unwrap_or(&transcript.text),
+                    );
                     polisher
                         .polish(
                             session_id,
@@ -3306,6 +3309,34 @@ mod tests {
 
         let contexts = fixture.polish_contexts.lock().unwrap();
         assert_eq!(contexts.as_slice(), &[updated]);
+    }
+
+    #[tokio::test]
+    async fn pipeline_passes_the_fast_model_to_the_polisher_for_short_dictation() {
+        let fixture = fixture_engine(
+            false,
+            Ok(crate::ports::PolishOutput::text("polished text")),
+            None,
+            None,
+        );
+        let mut context = DictationContext::default();
+        context.polish.mode = crate::types::PolishMode::Light;
+        context.polish.fast_polish_model = Some("luna".into());
+        context.llm.model = Some("sol".into());
+        let session_id = SessionId::new();
+        fixture
+            .engine
+            .start(session_id, Arc::new(context), fixture.progress.clone())
+            .await
+            .unwrap();
+        fixture
+            .engine
+            .finish(session_id, fixture.progress.clone())
+            .await
+            .unwrap();
+        let contexts = fixture.polish_contexts.lock().unwrap();
+        assert_eq!(contexts.len(), 1);
+        assert_eq!(contexts[0].llm.model.as_deref(), Some("luna"));
     }
 
     #[tokio::test]

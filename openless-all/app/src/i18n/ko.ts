@@ -1940,6 +1940,8 @@ export const ko: typeof zhCN = {
       apiKeyOptionalLabel: 'API 키 (선택 사항)',
       baseUrlLabel: '엔드포인트',
       modelLabel: '모델',
+      fastPolishModelLabel: '짧은 받아쓰기용 빠른 모델',
+      fastPolishModelPlaceholder: '비워 두면 기본 모델 사용',
       customModelLabel: '사용자 정의 모델…',
       presetListLabel: '프리셋으로 돌아가기',
       searchModels: '모델 검색…',

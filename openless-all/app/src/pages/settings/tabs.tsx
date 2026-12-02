@@ -39,7 +39,7 @@ import type { PlatformCapabilities } from '../../lib/types';
 import { type OS } from '../../components/WindowChrome';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
 import { emitSaved } from '../../lib/savedEvent';
-import { SettingRow, Toggle, ExperimentalSectionTitle } from './shared';
+import { SettingRow, Toggle, ExperimentalSectionTitle, inputStyle } from './shared';
 import { Segmented } from '../../components/ui/Segmented';
 import { Card } from '../_atoms';
 import { useSelectionMotion } from '../../lib/motion';
@@ -119,6 +119,38 @@ export function AppearanceTab() {
       <TypographySection />
       <LanguageSection />
     </>
+  );
+}
+
+function FastPolishModelField() {
+  const { t } = useTranslation();
+  const { prefs, updatePrefs } = useHotkeySettings();
+  const label = t('settings.providers.fastPolishModelLabel');
+  const value = prefs?.fastPolishModel ?? '';
+  return (
+    <SettingRow label={label}>
+      <input
+        key={value}
+        style={inputStyle}
+        aria-label={label}
+        disabled={!prefs}
+        defaultValue={value}
+        placeholder={t('settings.providers.fastPolishModelPlaceholder')}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+        onBlur={(event) => {
+          const model = event.currentTarget.value.trim();
+          event.currentTarget.value = model;
+          if (model !== value) {
+            void updatePrefs((current) => ({
+              ...current,
+              fastPolishModel: model || null,
+            })).catch(() => undefined);
+          }
+        }}
+      />
+    </SettingRow>
   );
 }
 
@@ -332,7 +364,12 @@ export function ServicesTab({
                 : null
             }
           >
-            {selectedView === 'llm' && <ProvidersSection kind="llm" />}
+            {selectedView === 'llm' && (
+              <>
+                {detectOS() === 'mac' && <FastPolishModelField />}
+                <ProvidersSection kind="llm" />
+              </>
+            )}
             {selectedView === 'asr' && <ProvidersSection kind="asr" />}
             {selectedView === 'omni' && <OmniChannelSection />}
             {showLocalModel && selectedView === 'models' && (

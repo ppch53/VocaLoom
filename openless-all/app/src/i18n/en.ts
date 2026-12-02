@@ -1967,6 +1967,8 @@ export const en: typeof zhCN = {
       apiKeyOptionalLabel: 'API Key (optional)',
       baseUrlLabel: 'Base URL',
       modelLabel: 'Model',
+      fastPolishModelLabel: 'Fast model for short dictation',
+      fastPolishModelPlaceholder: 'Uses the main model when empty',
       customModelLabel: 'Custom model\u2026',
       presetListLabel: 'Back to presets',
       searchModels: 'Search models…',
