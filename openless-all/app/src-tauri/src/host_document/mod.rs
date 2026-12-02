@@ -701,11 +701,13 @@ async fn windows_probe(
 ///
 /// An observer leak isn't just a resource issue: it means we keep holding another app's AX
 /// references and keep being woken by each of its keystrokes. Besides the RAII here, the
-/// observer thread itself has two more safeguards: a 60s hard timeout and self-termination
+/// observer thread itself has two more safeguards: a hard timeout and self-termination
 /// when the foreground app changes.
 pub struct EditWatcher {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(target_os = "macos")]
+    signal: std::sync::Arc<macos::EditWatchSignal>,
     #[cfg(target_os = "android")]
     generation: u64,
 }
@@ -715,8 +717,15 @@ impl EditWatcher {
     pub fn disarm(&self) {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(target_os = "macos")]
+        self.signal.wake();
         #[cfg(target_os = "android")]
         crate::android::edit_observation::disarm(self.generation);
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn before_dictation(&self) {
+        self.signal.before_dictation();
     }
 }
 
@@ -766,25 +775,18 @@ where
     }
 }
 
-/// Arm the macOS Step 8 tracker: it watches the field for the whole observation
-/// window, decides at a semantic boundary (Enter / input box switched / box cleared
-/// / window over) whether the user corrected one of our words, and hands back the
-/// whole field before and after.
-///
-/// Unlike [`watch_for_edits`] there is no per-edit acknowledgement: a settlement is
-/// one shot, and the acknowledgement only says whether it became a vocabulary
-/// candidate.
+/// Arm the macOS observer until the field is cleared, loses focus or receives another dictation.
 #[cfg(target_os = "macos")]
 pub fn watch_for_settlements(
     typed_text: String,
-    config: openless_core::host_document::TrackerConfig,
-    on_settle: Box<dyn Fn(openless_core::host_document::Settlement) -> bool + Send + Sync + 'static>,
+    sink: std::sync::Arc<dyn openless_core::EditObservationSink>,
 ) -> Option<EditWatcher> {
     if typed_text.trim().is_empty() {
         return None;
     }
-    let stop = macos::spawn_edit_settlement_watcher(typed_text, config, on_settle)?;
-    Some(EditWatcher { stop })
+    let signal = std::sync::Arc::new(macos::EditWatchSignal::default());
+    let stop = macos::spawn_edit_settlement_watcher(typed_text, sink, signal.clone())?;
+    Some(EditWatcher { stop, signal })
 }
 
 #[cfg(test)]
@@ -809,6 +811,7 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let watcher = EditWatcher {
             stop: Arc::clone(&stop),
+            signal: Arc::default(),
         };
         assert!(!stop.load(Ordering::Relaxed), "刚建好不该是停止态");
 

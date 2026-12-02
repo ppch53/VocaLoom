@@ -1334,7 +1334,7 @@ export const ja: typeof zhCN = {
         'オンにするとリクエストはシステムプロキシを経由します。オフにするとすべて直接接続します（国内サービスの遅延が低くなる傾向）。GitHub ログインやアップデートなど海外サービスには接続できない場合があります。リアルタイム音声ストリームと Less Computer は影響を受けません。',
     },
     vocabularyLearning: {
-      autoLearn: '自動判定して登録',
+      autoLearn: '自動学習',
       autoLearnHint:
         'macOS では現在の文章整理モデルが修正を判定して登録します。オフにすると個別に確認します。',
       semanticDescription:

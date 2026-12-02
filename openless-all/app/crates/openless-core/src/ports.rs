@@ -63,6 +63,11 @@ pub trait HostContextAdapter: Send + Sync {
         include_cursor: bool,
     ) -> BoxFuture<'static, Result<HostContextCapture, BackendError>>;
 
+    /// Window identity for opted-in learning when cursor context is disabled.
+    fn learning_window_key(&self) -> BoxFuture<'static, Option<String>> {
+        Box::pin(async { None })
+    }
+
     /// Take the outer layers started by [`Self::capture`], waiting at most
     /// `wait` for the capture thread.
     ///
@@ -238,6 +243,8 @@ impl ResourceResolver for DirectoryResourceResolver {
 pub struct EngineResult {
     pub raw_text: String,
     pub asr_transcript: Option<String>,
+    /// Bounded in-memory PCM from an ordinary dictation with edit learning enabled.
+    pub learning_pcm: Option<Vec<u8>>,
     pub polished_text: String,
     pub polish_source: Option<String>,
     pub duration_ms: u64,
@@ -902,6 +909,14 @@ pub trait EditObservationSink: Send + Sync {
         let _ = settlement;
         false
     }
+
+    fn discarded(&self) {}
+
+    fn window_key(&self) -> Option<&str> {
+        None
+    }
+
+    fn window_closed(&self) {}
 }
 
 /// Narrow native watcher seam. Hosts observe document changes and own the
@@ -912,6 +927,12 @@ pub trait EditObservationAdapter: Send + Sync {
         typed_text: String,
         sink: Arc<dyn EditObservationSink>,
     ) -> Result<(), BackendError>;
+
+    /// Ask a native watcher to settle against the current field before a new dictation.
+    /// Returns whether the existing watch will handle the boundary.
+    fn before_dictation(&self) -> bool {
+        false
+    }
 
     fn disarm(&self);
 }

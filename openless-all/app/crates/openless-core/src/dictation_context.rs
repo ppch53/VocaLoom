@@ -218,6 +218,7 @@ pub struct DictationPolishContext {
     pub output_language_preference: OutputLanguagePreference,
     pub llm_thinking_enabled: bool,
     pub fast_polish_model: Option<String>,
+    pub recent_session_terms: Vec<String>,
     pub context_window_minutes: u32,
     /// Transcripts with at most this many non-whitespace characters skip
     /// polish (0 = off). See `DictationContext::skips_polish_for_short_text`.
@@ -490,6 +491,7 @@ impl DictationContext {
                 output_language_preference: preferences.output_language_preference,
                 llm_thinking_enabled: preferences.llm_thinking_enabled,
                 fast_polish_model: preferences.fast_polish_model.clone(),
+                recent_session_terms: Vec::new(),
                 context_window_minutes: preferences.polish_context_window_minutes,
                 polish_skip_max_chars: preferences.polish_skip_max_chars,
                 front_app: options.front_app.clone().and_then(non_blank_owned),
@@ -551,7 +553,14 @@ impl DictationContext {
         &self,
         raw_text: &str,
     ) -> Option<crate::prompt_compose::ContextEnvelope> {
-        let enriched = self.polish.enriched.as_ref()?;
+        let Some(enriched) = self.polish.enriched.as_ref() else {
+            return (!self.polish.recent_session_terms.is_empty()).then(|| {
+                crate::prompt_compose::ContextEnvelope {
+                    recent_session_terms: self.polish.recent_session_terms.clone(),
+                    ..Default::default()
+                }
+            });
+        };
         let browser = enriched.browser.as_ref().map(|browser| {
             // The domain identifies the page; the title names the document. The
             // title is another app's text, so it gets the same treatment as any
@@ -603,6 +612,7 @@ impl DictationContext {
             front_app: self.polish.front_app.clone(),
             browser: browser.filter(|value| !value.trim().is_empty()),
             personal_dictionary: self.dictionary_hits(raw_text),
+            recent_session_terms: self.polish.recent_session_terms.clone(),
             window_visible: if full_capture {
                 enriched.window_visible.clone()
             } else {
@@ -627,7 +637,7 @@ impl DictationContext {
             if hits.len() >= MAX_HITS {
                 break;
             }
-            if !rule.enabled {
+            if !rule.enabled || rule.source != crate::types::RuleSource::Manual {
                 continue;
             }
             let pattern = rule.pattern.trim();

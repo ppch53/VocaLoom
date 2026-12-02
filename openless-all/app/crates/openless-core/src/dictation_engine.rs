@@ -28,6 +28,8 @@ const BUFFERED_TRANSCRIPTION_STOP_HEADROOM_BYTES: usize = 1024 * 1024;
 const BUFFERED_TRANSCRIPTION_STOP_THRESHOLD_BYTES: usize =
     MAX_BUFFERED_TRANSCRIPTION_PCM_BYTES - BUFFERED_TRANSCRIPTION_STOP_HEADROOM_BYTES;
 const BUFFERED_TRANSCRIPTION_FORWARD_CHUNK_BYTES: usize = 64 * 1024;
+// Reserve space for the WAV header when the judge needs to attach this clip.
+const MAX_LEARNING_PCM_BYTES: usize = 2 * 1024 * 1024 - 44;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolishFailurePolicy {
@@ -139,6 +141,28 @@ struct PipelineResources {
     transcription: Option<Arc<dyn TranscriptionSession>>,
     buffered: Option<Arc<BufferedTranscriptionSession>>,
     prepared: Option<Arc<dyn PreparedTranscription>>,
+    learning_audio: Option<Arc<LearningAudioTap>>,
+}
+
+struct LearningAudioTap {
+    downstream: Arc<BufferedTranscriptionSession>,
+    pcm: Mutex<Option<Vec<u8>>>,
+}
+
+impl AudioConsumer for LearningAudioTap {
+    fn consume_pcm_chunk(&self, pcm: &[u8]) {
+        {
+            let mut saved = self.pcm.lock().expect("learning PCM lock poisoned");
+            if let Some(bytes) = saved.as_mut() {
+                if pcm.len() > MAX_LEARNING_PCM_BYTES - bytes.len() {
+                    *saved = None;
+                } else {
+                    bytes.extend_from_slice(pcm);
+                }
+            }
+        }
+        self.downstream.consume_pcm_chunk(pcm);
+    }
 }
 
 impl PipelineSession {
@@ -323,6 +347,16 @@ impl DictationEngine for PipelineDictationEngine {
                 transcript_partials,
                 Arc::clone(&recording_progress),
             ));
+            let learning_audio = (context.insertion.observe_edits
+                && context.insertion.enabled
+                && context.polish.window_key.is_some()
+                && context.output_target == DictationOutputTarget::ForegroundApp)
+                .then(|| {
+                    Arc::new(LearningAudioTap {
+                        downstream: Arc::clone(&buffered),
+                        pcm: Mutex::new(Some(Vec::new())),
+                    })
+                });
             let registered = {
                 let mut resources = session
                     .resources
@@ -335,6 +369,7 @@ impl DictationEngine for PipelineDictationEngine {
                     resources.transcription = Some(transcription);
                     resources.buffered = Some(Arc::clone(&buffered));
                     resources.prepared = Some(buffered.prepared());
+                    resources.learning_audio = learning_audio.clone();
                     true
                 }
             };
@@ -346,7 +381,10 @@ impl DictationEngine for PipelineDictationEngine {
                 ));
             }
 
-            let audio_consumer: Arc<dyn AudioConsumer> = buffered.clone();
+            let audio_consumer: Arc<dyn AudioConsumer> = match learning_audio {
+                Some(tap) => tap,
+                None => buffered.clone(),
+            };
             let pending = context.recording.capture_generation.and_then(|generation| {
                 pending_captures
                     .lock()
@@ -692,7 +730,7 @@ impl DictationEngine for PipelineDictationEngine {
             }
             let context = session.context();
 
-            let (recording, transcription, prepared) = {
+            let (recording, transcription, prepared, learning_audio) = {
                 let mut resources = session
                     .resources
                     .lock()
@@ -701,6 +739,7 @@ impl DictationEngine for PipelineDictationEngine {
                     resources.recording.take(),
                     resources.transcription.clone(),
                     resources.prepared.clone(),
+                    resources.learning_audio.take(),
                 )
             };
             let recording = recording.ok_or_else(|| {
@@ -1204,6 +1243,9 @@ impl DictationEngine for PipelineDictationEngine {
             Ok(EngineResult {
                 raw_text: transcript.text,
                 asr_transcript,
+                learning_pcm: learning_audio
+                    .and_then(|tap| tap.pcm.lock().expect("learning PCM lock poisoned").take())
+                    .filter(|pcm| !pcm.is_empty()),
                 polished_text: polish_output.text,
                 polish_source: polish_output.source_text,
                 duration_ms: transcript.duration_ms,
@@ -3337,6 +3379,32 @@ mod tests {
         let contexts = fixture.polish_contexts.lock().unwrap();
         assert_eq!(contexts.len(), 1);
         assert_eq!(contexts[0].llm.model.as_deref(), Some("luna"));
+    }
+
+    #[tokio::test]
+    async fn short_learning_pcm_comes_from_the_capture_without_an_archive() {
+        let fixture = fixture_engine(
+            false,
+            Ok(crate::ports::PolishOutput::text("polished text")),
+            None,
+            None,
+        );
+        let mut context = DictationContext::default();
+        context.recording.archive_enabled = false;
+        context.insertion.observe_edits = true;
+        context.polish.window_key = Some("a".into());
+        let session_id = SessionId::new();
+        fixture
+            .engine
+            .start(session_id, Arc::new(context), fixture.progress.clone())
+            .await
+            .unwrap();
+        let result = fixture
+            .engine
+            .finish(session_id, fixture.progress.clone())
+            .await
+            .unwrap();
+        assert_eq!(result.learning_pcm, Some(vec![1, 0, 2, 0]));
     }
 
     #[tokio::test]

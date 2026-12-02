@@ -3896,12 +3896,7 @@ impl EditObservationAdapter for TauriEditObservationAdapter {
         // and the boundary hands Core the whole field instead of one diff.
         #[cfg(target_os = "macos")]
         {
-            let settle_sink = Arc::clone(&sink);
-            *self.watcher.lock() = crate::host_document::watch_for_settlements(
-                typed_text,
-                sink.tracker_config(),
-                Box::new(move |settlement| settle_sink.settled(&settlement)),
-            );
+            *self.watcher.lock() = crate::host_document::watch_for_settlements(typed_text, sink);
         }
         // Windows / Android keep the incremental watcher: it reports each edit as
         // it settles, and Core still turns it into a vocabulary candidate.
@@ -3918,6 +3913,14 @@ impl EditObservationAdapter for TauriEditObservationAdapter {
 
     fn disarm(&self) {
         *self.watcher.lock() = None;
+    }
+
+    #[cfg(target_os = "macos")]
+    fn before_dictation(&self) -> bool {
+        self.watcher.lock().as_ref().is_some_and(|watcher| {
+            watcher.before_dictation();
+            true
+        })
     }
 }
 
@@ -5379,6 +5382,12 @@ impl TauriHostContextAdapter {
 }
 
 impl openless_core::HostContextAdapter for TauriHostContextAdapter {
+    #[cfg(target_os = "macos")]
+    fn learning_window_key(&self) -> BoxFuture<'static, Option<String>> {
+        let target = self.target.clone();
+        Box::pin(crate::host_document::window_key_for_target(target))
+    }
+
     fn capture(
         &self,
         include_cursor: bool,

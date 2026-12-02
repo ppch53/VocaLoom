@@ -2656,6 +2656,7 @@ impl DictationEngine for SharedOmniDictationEngine {
             remove_omni_session(&sessions, session_id, &session);
             Ok(EngineResult {
                 raw_text: output.clone(),
+                learning_pcm: None,
                 asr_transcript: None,
                 polished_text: output,
                 polish_source: None,

@@ -1326,7 +1326,7 @@ export const ko: typeof zhCN = {
         '켜면 요청이 시스템 프록시를 따릅니다. 끄면 모든 요청이 직결됩니다(국내 서비스는 보통 더 빠름). GitHub 로그인·업데이트 등 해외 서비스는 연결되지 않을 수 있습니다. 실시간 음성 스트림과 Less Computer는 영향을 받지 않습니다.',
     },
     vocabularyLearning: {
-      autoLearn: '자동 판단 후 저장',
+      autoLearn: '자동 학습',
       autoLearnHint:
         'macOS에서 현재 다듬기 모델로 수정 내용을 판단해 저장합니다. 끄면 항목별로 확인합니다.',
       semanticDescription:

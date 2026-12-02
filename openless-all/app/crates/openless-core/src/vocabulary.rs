@@ -8,6 +8,65 @@ use chrono::Utc;
 use crate::errors::{BackendError, BackendErrorCode};
 use crate::persistence::{atomic_write, persistence_error};
 use crate::shared_types::LEARNED_VOCAB_NOTE;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+pub(crate) const WINDOW_TEMP_VOCAB_TTL: Duration = Duration::from_secs(15 * 60);
+
+#[derive(Default)]
+pub(crate) struct WindowTempVocab {
+    windows: HashMap<String, Vec<(String, Instant)>>,
+}
+
+impl WindowTempVocab {
+    pub(crate) fn add(&mut self, window: &str, phrase: String, now: Instant) {
+        self.expire(now);
+        let terms = self.windows.entry(window.to_owned()).or_default();
+        let expires = now + WINDOW_TEMP_VOCAB_TTL;
+        if let Some((_, deadline)) = terms.iter_mut().find(|(term, _)| term == &phrase) {
+            *deadline = expires;
+        } else {
+            terms.push((phrase, expires));
+        }
+    }
+
+    pub(crate) fn terms(&mut self, window: &str, now: Instant) -> Vec<String> {
+        self.expire(now);
+        self.windows
+            .get(window)
+            .into_iter()
+            .flatten()
+            .map(|(term, _)| term.clone())
+            .collect()
+    }
+
+    pub(crate) fn record_hits(&mut self, window: &str, transcript: &str, now: Instant) -> bool {
+        self.expire(now);
+        let Some(terms) = self.windows.get_mut(window) else {
+            return false;
+        };
+        let transcript = transcript.to_lowercase();
+        let mut hit = false;
+        for (term, expires) in terms {
+            if count_occurrences(&transcript, &term.to_lowercase()) > 0 {
+                *expires = now + WINDOW_TEMP_VOCAB_TTL;
+                hit = true;
+            }
+        }
+        hit
+    }
+
+    pub(crate) fn close(&mut self, window: &str) {
+        self.windows.remove(window);
+    }
+
+    pub(crate) fn expire(&mut self, now: Instant) {
+        self.windows.retain(|_, terms| {
+            terms.retain(|(_, expires)| *expires > now);
+            !terms.is_empty()
+        });
+    }
+}
 use crate::types::{DictionaryEntry, VocabPreset, VocabPresetStore};
 
 /// Number of recently added manual entries that are guaranteed ASR hotword
@@ -275,6 +334,30 @@ impl DictionaryStore {
         )
     }
 
+    /// A correction to an existing spelling is a hit, not a new learning candidate.
+    pub(crate) fn record_known_term(&self, phrase: &str) -> Result<bool, BackendError> {
+        crate::cloud_sync_e2ee_store::gate::with_registered_mutation(
+            &self.path,
+            crate::cloud_sync_e2ee_store::gate::ChangeOrigin::User,
+            || {
+                let _guard = self.lock_store()?;
+                let mut entries = self.read_locked()?;
+                let phrase = phrase.to_lowercase();
+                let Some(entry) = entries
+                    .iter_mut()
+                    .find(|entry| entry.phrase.to_lowercase() == phrase)
+                else {
+                    return Ok(false);
+                };
+                if entry.enabled {
+                    entry.hits = entry.hits.saturating_add(1);
+                    self.write_locked(&entries)?;
+                }
+                Ok(true)
+            },
+        )
+    }
+
     fn lock_store(&self) -> Result<std::sync::MutexGuard<'_, ()>, BackendError> {
         self.lock.lock().map_err(|_| {
             BackendError::new(BackendErrorCode::Internal, "dictionary store lock poisoned")
@@ -381,6 +464,23 @@ pub(crate) fn save_vocab_presets_for_sync(
 mod tests {
     use super::*;
     use crate::types::VocabPreset;
+
+    #[test]
+    fn temporary_vocabulary_slides_on_add_and_hit_and_stays_in_its_window() {
+        let mut vocabulary = WindowTempVocab::default();
+        let now = Instant::now();
+        let minute = Duration::from_secs(60);
+        vocabulary.add("a", "Codex".into(), now);
+        vocabulary.add("b", "Batonbox".into(), now);
+        vocabulary.add("a", "Codex".into(), now + 10 * minute);
+        assert!(vocabulary.record_hits("a", "Use CODEX", now + 20 * minute));
+        assert_eq!(vocabulary.terms("a", now + 34 * minute), ["Codex"]);
+        assert!(vocabulary.terms("b", now + 34 * minute).is_empty());
+        assert!(vocabulary.terms("a", now + 35 * minute).is_empty());
+        vocabulary.add("b", "Batonbox".into(), now + 35 * minute);
+        vocabulary.close("b");
+        assert!(vocabulary.terms("b", now + 35 * minute).is_empty());
+    }
 
     fn temp_store() -> (DictionaryStore, PathBuf) {
         let path = std::env::temp_dir().join(format!(

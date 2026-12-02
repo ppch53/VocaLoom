@@ -1289,7 +1289,7 @@ export const zhCN = {
         '开启时请求跟随系统代理；关闭后所有网络请求直连（国内服务延迟通常更低），GitHub 登录、更新等境外服务可能连不上。实时语音流与 Less Computer 不受此开关影响。',
     },
     vocabularyLearning: {
-      autoLearn: '自动判断并入库',
+      autoLearn: '自动学词',
       autoLearnHint: 'macOS 使用当前润色模型判断词语纠错并自动入库；关闭后使用逐条确认卡。',
       semanticDescription:
         '听写后观察当前输入框的局部修改。macOS 自动模式会将听写文本与修改前后文本发送给当前润色模型判断，学会后可限时撤销；确认模式及 Windows、Android 保持本地观察和逐条确认。排除密码框、终端及已知敏感应用。',

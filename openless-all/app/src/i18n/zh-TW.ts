@@ -1289,7 +1289,7 @@ export const zhTW: typeof zhCN = {
         '開啟時請求跟隨系統代理；關閉後所有網路請求直連（國內服務延遲通常更低），GitHub 登入、更新等境外服務可能連不上。即時語音串流與 Less Computer 不受此開關影響。',
     },
     vocabularyLearning: {
-      autoLearn: '自動判斷並加入詞典',
+      autoLearn: '自動學詞',
       autoLearnHint: 'macOS 使用目前的潤色模型判斷詞語修正並自動加入詞典；關閉後逐條確認。',
       semanticDescription:
         '聽寫後觀察目前輸入框的局部修改。macOS 自動模式會將聽寫及修改前後文字傳送給目前的潤色模型判斷，學會後可限時撤銷；確認模式及 Windows、Android 維持本機觀察和逐條確認。排除密碼欄位、終端機及已知敏感應用程式。',

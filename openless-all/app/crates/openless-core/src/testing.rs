@@ -737,6 +737,7 @@ impl FixtureDictationEngine {
         Self {
             result: Ok(EngineResult {
                 raw_text: raw_text.into(),
+                learning_pcm: None,
                 asr_transcript: None,
                 polished_text: polished_text.into(),
                 polish_source,

@@ -691,8 +691,8 @@ unsafe fn enable_enhanced_ui(element: AxUiElementRef) {
 ///
 /// The key is a hash rather than `bundle · title` so that a document's **title
 /// never leaves the host**: titles are file paths, customer names and page titles,
-/// and the history file is plain JSON on disk. Two windows of the same app
-/// collide only if their titles match, which is the intended meaning.
+/// and the history file is plain JSON on disk. Include the AX window identity
+/// so two same-title windows cannot share temporary vocabulary.
 pub(crate) fn window_key_blocking(
     gate: GateInputs,
     target: Option<crate::selection::SelectionInsertionTarget>,
@@ -707,16 +707,19 @@ pub(crate) fn window_key_blocking(
             GatedElement::Ready(element) => element,
             GatedElement::Blocked(_) | GatedElement::Unavailable(_) => return None,
         };
-        let key = (|| {
-            let bundle = owner_bundle(focused)?;
-            let window = copy_element_attr(focused, b"AXWindow\0")?;
-            let title = copy_string_attr(window, b"AXTitle\0").unwrap_or_default();
-            CFRelease(window as CFTypeRef);
-            Some(stable_key(&[&bundle, &title]))
-        })();
+        let key = window_key_for_element(focused);
         CFRelease(focused as CFTypeRef);
         key
     }
+}
+
+pub(super) unsafe fn window_key_for_element(element: AxUiElementRef) -> Option<String> {
+    let bundle = owner_bundle(element)?;
+    let window = copy_element_attr(element, b"AXWindow\0")?;
+    let title = copy_string_attr(window, b"AXTitle\0").unwrap_or_default();
+    let identity = core_foundation::base::CFHash(window as CFTypeRef).to_string();
+    CFRelease(window as CFTypeRef);
+    Some(stable_key(&[&bundle, &identity, &title]))
 }
 
 /// FNV-1a over UTF-8, rendered as 16 hex characters.

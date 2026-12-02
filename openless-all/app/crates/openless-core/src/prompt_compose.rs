@@ -250,6 +250,8 @@ pub struct ContextEnvelope {
     pub browser: Option<String>,
     /// `(what the transcript says, what the user wants)` — Step 4 rule hits only.
     pub personal_dictionary: Vec<(String, String)>,
+    /// Recent terms from the current window only.
+    pub recent_session_terms: Vec<String>,
     /// Visible text of the window the caret is in.
     pub window_visible: Option<String>,
     /// The caret surroundings, already carrying [`crate::prompts::CURSOR_MARKER`].
@@ -299,6 +301,13 @@ pub fn render_context_envelope(envelope: &ContextEnvelope) -> Option<RenderedEnv
     }
     if let Some(block) = prompts::personal_dictionary_block(&envelope.personal_dictionary) {
         blocks.push(block);
+    }
+    if !envelope.recent_session_terms.is_empty() {
+        let terms = envelope.recent_session_terms.join(", ");
+        let escaped = prompts::sanitize_for_xml_envelope(&terms, "recent_session_terms");
+        blocks.push(format!(
+            "<recent_session_terms>\n{escaped}\n</recent_session_terms>"
+        ));
     }
     if let Some(text) = envelope.window_visible.as_deref() {
         let (distilled, cropped) = distill_window_visible(text);
@@ -649,6 +658,7 @@ mod tests {
             front_app: Some("Google Chrome".to_string()),
             browser: Some("docs.example.com · 季度计划".to_string()),
             personal_dictionary: vec![("扣得克斯".to_string(), "Codex".to_string())],
+            recent_session_terms: vec!["Antigravity".to_string()],
             window_visible: Some("第一段正文".to_string()),
             input_box_surrounding: Some(crate::prompts::cursor_context_input("上文", "下文")),
         }
@@ -674,6 +684,9 @@ mod tests {
         assert!(rendered.text.contains("docs.example.com · 季度计划"));
         assert!(rendered.text.contains("<personal_dictionary>"));
         assert!(rendered.text.contains("扣得克斯"));
+        assert!(rendered
+            .text
+            .contains("<recent_session_terms>\nAntigravity\n</recent_session_terms>"));
         assert!(rendered.text.contains("<window_visible_context>"));
         assert!(rendered.text.contains("<input_box_surrounding>"));
         assert!(rendered.text.contains(crate::prompts::CURSOR_MARKER));

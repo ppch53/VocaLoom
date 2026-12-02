@@ -44,14 +44,13 @@ export function VocabularyLearningSection() {
   };
   if (!prefs) return <Card>{t('common.loading')}</Card>;
   const settings = prefs.vocabularyLearningSettings ?? defaults;
+  const isMac = detectOS() === 'mac';
+  const visibleParameters = parameters.filter(({ key }) => !isMac || key !== 'observationSeconds');
   return (
     <Card>
       <ExperimentalSectionTitle badge={t('common.experimental')}>
         {t('settings.vocabularyLearning.title')}
       </ExperimentalSectionTitle>
-      <p style={{ fontSize: 12, color: 'var(--ol-ink-3)', lineHeight: 1.6 }}>
-        {t('settings.vocabularyLearning.semanticDescription')}
-      </p>
       <SettingRow label={t('settings.vocabularyLearning.enabled')}>
         <Toggle
           label={t('settings.vocabularyLearning.enabled')}
@@ -62,11 +61,8 @@ export function VocabularyLearningSection() {
           }
         />
       </SettingRow>
-      {detectOS() === 'mac' && (
-        <SettingRow
-          label={t('settings.vocabularyLearning.autoLearn')}
-          desc={t('settings.vocabularyLearning.autoLearnHint')}
-        >
+      {isMac && (
+        <SettingRow label={t('settings.vocabularyLearning.autoLearn')}>
           <Toggle
             label={t('settings.vocabularyLearning.autoLearn')}
             on={settings.autoLearn ?? true}
@@ -83,7 +79,7 @@ export function VocabularyLearningSection() {
           />
         </SettingRow>
       )}
-      {parameters.map(({ key, min, max, unit }) => (
+      {visibleParameters.map(({ key, min, max, unit }) => (
         <SettingRow
           key={key}
           label={t(`settings.vocabularyLearning.${key}`)}
