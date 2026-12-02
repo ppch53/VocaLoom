@@ -5,6 +5,7 @@ import { SelectLite } from '../../components/ui/SelectLite';
 import type { UserPreferences } from '../../lib/types';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
 import { Card } from '../_atoms';
+import { CredentialField } from './ProvidersSection';
 import { btnGhostStyle, ExperimentalSectionTitle, SettingRow, Toggle } from './shared';
 
 const defaults = {
@@ -78,6 +79,14 @@ export function VocabularyLearningSection() {
             }
           />
         </SettingRow>
+      )}
+      {isMac && (
+        <CredentialField
+          label="Decision API Key (Gemini Paid Tier)"
+          account="decision.api_key"
+          mono
+          mask
+        />
       )}
       {visibleParameters.map(({ key, min, max, unit }) => (
         <SettingRow

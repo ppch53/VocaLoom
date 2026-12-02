@@ -641,6 +641,8 @@ struct CredsRoot {
     /// confused with the GitHub identity used for account-change detection.
     #[serde(default, skip_serializing_if = "CredsCloudSync::is_empty")]
     cloud_sync: CredsCloudSync,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decision_api_key: Option<DecisionApiKey>,
 }
 
 fn credsroot_default_version() -> u32 {
@@ -788,6 +790,16 @@ impl CredsCloudSync {
 struct CloudSyncCustomToken(String);
 
 impl std::fmt::Debug for CloudSyncCustomToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("[REDACTED]")
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(transparent)]
+struct DecisionApiKey(String);
+
+impl std::fmt::Debug for DecisionApiKey {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("[REDACTED]")
     }
@@ -3780,6 +3792,29 @@ impl CredentialsVault {
     pub fn remove_cloud_sync_custom_token() -> Result<()> {
         mutate_credentials(openless_core::credentials::ChangeOrigin::User, |root| {
             write_cloud_sync_custom_token(root, None);
+            Ok(true)
+        })
+    }
+
+    pub fn get_decision_api_key() -> Result<Option<String>> {
+        let _guard = credentials_lock().lock();
+        Ok(load_credentials_for_update()?
+            .decision_api_key
+            .map(|key| key.0))
+    }
+
+    pub fn set_decision_api_key(value: &str) -> Result<()> {
+        mutate_credentials(openless_core::credentials::ChangeOrigin::User, |root| {
+            let value = value.trim();
+            if root
+                .decision_api_key
+                .as_ref()
+                .map_or("", |key| key.0.as_str())
+                == value
+            {
+                return Ok(false);
+            }
+            root.decision_api_key = (!value.is_empty()).then(|| DecisionApiKey(value.to_owned()));
             Ok(true)
         })
     }

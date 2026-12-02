@@ -207,7 +207,10 @@ impl DictionaryStore {
                 }
                 let _guard = self.lock_store()?;
                 let mut entries = self.read_locked()?;
-                if entries.iter().any(|entry| entry.phrase == phrase) {
+                if entries
+                    .iter()
+                    .any(|entry| entry.phrase.eq_ignore_ascii_case(&phrase))
+                {
                     return Ok(None);
                 }
                 let entry = new_entry(phrase, note);

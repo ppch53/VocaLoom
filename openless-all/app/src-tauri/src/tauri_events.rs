@@ -221,7 +221,15 @@ async fn forward_legacy_event(
             if selection_voice_blocks_dictation_capsule(app) {
                 return;
             }
-            emit_dictation_state(app, backend, snapshot)
+            let idle = snapshot.phase == DictationPhase::Idle;
+            emit_dictation_state(app, backend, snapshot);
+            if idle && !backend.pending_auto_learned().is_empty() {
+                let notices = vocabulary_notice_snapshot(backend);
+                if let Some(coordinator) = app.try_state::<Arc<crate::coordinator::Coordinator>>() {
+                    coordinator.refresh_vocab_suggestion_presentation(!notices.is_empty());
+                }
+                let _ = app.emit_to("capsule", "vocab:suggested", notices);
+            }
         }
         BackendEventKind::VoiceActivationStateChanged(state) => {
             let _ = app.emit("voice-activation:state-changed", state);
@@ -502,8 +510,7 @@ async fn forward_legacy_event(
     }
 }
 
-/// Both kinds share the existing nonactivating capsule card surface. The
-/// `ruleId` field distinguishes an already-written pair from a suggestion.
+/// Both kinds share the existing nonactivating capsule surface.
 pub(crate) fn vocabulary_notice_snapshot(backend: &OpenLessBackend) -> Vec<serde_json::Value> {
     if backend.snapshot().dictation.phase != DictationPhase::Idle
         || backend.less_computer_active_session().is_some()
@@ -513,17 +520,8 @@ pub(crate) fn vocabulary_notice_snapshot(backend: &OpenLessBackend) -> Vec<serde
     let mut notices: Vec<_> = backend
         .pending_auto_learned()
         .into_iter()
-        .map(|record| serde_json::to_value(record).expect("serialize learned pair"))
+        .map(|record| serde_json::to_value(record).expect("serialize learned word"))
         .collect();
-    if let Some(expires_at_ms) = backend.auto_learn_extracting_until_ms() {
-        notices.push(serde_json::json!({
-            "ruleId": "__analyzing__",
-            "pattern": "",
-            "replacement": "",
-            "analyzing": true,
-            "expiresAtMs": expires_at_ms,
-        }));
-    }
     notices.extend(
         backend
             .pending_corrections()

@@ -100,13 +100,17 @@ pub fn undo_auto_learned(core: CoreState<'_>, id: String) -> Result<bool, String
 /// A paint acknowledgment, separate from store-write and native-window logs.
 /// Only ids still in the authoritative undo window can produce a receipt.
 #[tauri::command]
-pub fn report_auto_learned_notice_rendered(core: CoreState<'_>, rule_ids: Vec<String>) {
+pub fn report_auto_learned_notice_rendered(core: CoreState<'_>, dictionary_ids: Vec<String>) {
     let now = chrono::Utc::now().timestamp_millis();
     for record in core.pending_auto_learned() {
-        if rule_ids.iter().take(8).any(|id| id == &record.rule_id) {
+        if dictionary_ids
+            .iter()
+            .take(8)
+            .any(|id| id == &record.dictionary_id)
+        {
             log::info!(
-                "[learn-ui] rendered rule_id={} remaining_ms={}",
-                record.rule_id,
+                "[learn-ui] rendered dictionary_id={} remaining_ms={}",
+                record.dictionary_id,
                 record.expires_at_ms.saturating_sub(now)
             );
         }

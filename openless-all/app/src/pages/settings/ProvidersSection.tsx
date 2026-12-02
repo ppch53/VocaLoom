@@ -1698,7 +1698,7 @@ interface CredentialFieldProps {
   endpointPresets?: { label: string; options: SelectOption[] };
 }
 
-function CredentialField({
+export function CredentialField({
   label,
   account,
   provider,

@@ -77,6 +77,8 @@ const VOCAB_CARD_ROW_HEIGHT: f64 = 36.0;
 const VOCAB_CARD_CHROME_HEIGHT: f64 = 72.0;
 /// Margin between the card and the right screen edge.
 const VOCAB_CARD_EDGE_MARGIN: f64 = 24.0;
+const LEARNED_TOAST_WIDTH: f64 = 280.0;
+const LEARNED_TOAST_HEIGHT: f64 = 56.0;
 
 /// Pops the "remember this word?" card at the capsule's position.
 ///
@@ -100,7 +102,6 @@ fn show_vocab_suggestion_card(inner: &Arc<Inner>) {
         return;
     };
     log::info!("[learn-ui] queued notices={}", pending.len());
-    let height = VOCAB_CARD_CHROME_HEIGHT + VOCAB_CARD_ROW_HEIGHT * pending.len() as f64;
     let inner_for_main = Arc::clone(inner);
     let _ = capsule.run_on_main_thread(move |capsule| {
         let inner = inner_for_main;
@@ -120,9 +121,21 @@ fn show_vocab_suggestion_card(inner: &Arc<Inner>) {
             inner.backend.dismiss_pending_corrections();
             return;
         }
-        if crate::tauri_events::vocabulary_notice_snapshot(&inner.backend).is_empty() {
+        let pending = crate::tauri_events::vocabulary_notice_snapshot(&inner.backend);
+        if pending.is_empty() {
             return;
         }
+        let learned = pending
+            .iter()
+            .any(|notice| notice.get("dictionaryId").is_some());
+        let (width, height) = if learned {
+            (LEARNED_TOAST_WIDTH, LEARNED_TOAST_HEIGHT)
+        } else {
+            (
+                VOCAB_CARD_WIDTH,
+                VOCAB_CARD_CHROME_HEIGHT + VOCAB_CARD_ROW_HEIGHT * pending.len() as f64,
+            )
+        };
         inner.vocab_card_visible.store(true, Ordering::SeqCst);
         // The card owns the shared HWND: its full client area is interactive,
         // while the capsule rail is hidden until the card is dismissed.
@@ -132,11 +145,10 @@ fn show_vocab_suggestion_card(inner: &Arc<Inner>) {
         if let Err(e) = capsule.set_card_hit_test_mode() {
             log::warn!("[vocab-card] enabling card hit testing failed: {e}");
         }
-        if let Err(e) = capsule.set_size(VOCAB_CARD_WIDTH, height) {
+        if let Err(e) = capsule.set_size(width, height) {
             log::warn!("[vocab-card] resize failed: {e}");
         }
-        if let Err(e) =
-            capsule.position_vocab_card(VOCAB_CARD_WIDTH, height, VOCAB_CARD_EDGE_MARGIN)
+        if let Err(e) = capsule.position_vocab_card(width, height, VOCAB_CARD_EDGE_MARGIN, learned)
         {
             log::warn!("[vocab-card] position failed: {e}");
         }

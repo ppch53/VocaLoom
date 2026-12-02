@@ -2635,9 +2635,9 @@ pub struct OpenLessBackend {
     encrypted_sync_store: Option<Arc<crate::cloud_sync_e2ee_store::CoreSyncStore>>,
     local_migration_store: Arc<crate::cloud_sync_e2ee_store::CoreSyncStore>,
     pending_corrections: Arc<Mutex<Vec<PendingCorrection>>>,
-    /// Pairs written silently by the self-learning path, still inside their undo
-    /// window (Step 9). Not a suggestion list: these are already in the stores.
+    /// Permanent words whose short undo window is still open.
     pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
+    vocabulary_learning_epoch: Arc<AtomicU64>,
     window_temp_vocab: Arc<Mutex<WindowTempVocab>>,
     recent_learning_audio: Arc<Mutex<RecentLearningAudio>>,
     edit_observation_generation: Arc<AtomicU64>,
@@ -2685,6 +2685,7 @@ struct HistoryProviderAttribution {
     polish_ms: Option<u64>,
 }
 
+#[derive(Clone)]
 struct CoreEditObservationSink {
     settings: crate::shared_types::VocabularyLearningSettings,
     expected_generation: u64,
@@ -2693,10 +2694,17 @@ struct CoreEditObservationSink {
     pending: Arc<Mutex<Vec<PendingCorrection>>>,
     events: Arc<EventBus>,
     window_key: Option<String>,
+    window_closed: Arc<AtomicBool>,
     session_id: SessionId,
     window_temp_vocab: Arc<Mutex<WindowTempVocab>>,
     recent_learning_audio: Arc<Mutex<RecentLearningAudio>>,
     vocabulary: Arc<DictionaryStore>,
+    credentials: Arc<dyn CredentialStore>,
+    vocabulary_learning_epoch: Arc<AtomicU64>,
+    expected_learning_epoch: u64,
+    settings_write_gate: Arc<Mutex<()>>,
+    vocabulary_revision: Arc<AtomicU64>,
+    pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
     task_spawner: Arc<dyn TaskSpawner>,
 }
 
@@ -2737,6 +2745,137 @@ fn schedule_temp_vocab_expiry(spawner: &dyn TaskSpawner, vocabulary: &Arc<Mutex<
     }));
 }
 
+const LEARNED_NOTICE_TTL: std::time::Duration = std::time::Duration::from_secs(3);
+
+impl CoreEditObservationSink {
+    fn take_audio(&self) -> Option<Vec<u8>> {
+        self.recent_learning_audio
+            .lock()
+            .expect("learning audio lock poisoned")
+            .take(self.session_id, std::time::Instant::now())
+    }
+
+    fn learning_is_current(&self) -> bool {
+        self.vocabulary_learning_epoch.load(Ordering::Acquire) == self.expected_learning_epoch
+    }
+
+    async fn decide_terms(
+        &self,
+        edit: crate::host_document::EditPair,
+        candidates: Vec<crate::host_document::LearnedRule>,
+        audio: Option<Vec<u8>>,
+    ) {
+        use crate::decision::{self, LearningRoute};
+        let key = CredentialKey {
+            namespace: crate::CredentialNamespace::Application,
+            provider_id: None,
+            account: crate::credentials::DECISION_API_KEY_ACCOUNT.into(),
+        };
+        let key = match self.credentials.read(key).await {
+            Ok(key) => key,
+            Err(error) => {
+                log::warn!("[learn-decision] credential unavailable: {:?}", error.code);
+                return;
+            }
+        };
+        let original = format!("{}{}{}", edit.before, edit.source, edit.after);
+        let edited = format!("{}{}{}", edit.before, edit.target, edit.after);
+        for candidate in candidates {
+            if !self.learning_is_current() {
+                break;
+            }
+            let route = decision::judge(
+                decision::ENDPOINT,
+                key.as_ref(),
+                &original,
+                &edited,
+                &candidate,
+                audio.as_deref(),
+            )
+            .await;
+            let _settings = self
+                .settings_write_gate
+                .lock()
+                .expect("settings write gate poisoned");
+            if !self.learning_is_current() {
+                break;
+            }
+            match route {
+                Ok(LearningRoute::Permanent) => {
+                    if let Err(error) = self.add_permanent_word(candidate.replacement) {
+                        log::warn!("[learn-decision] dictionary write failed: {error}");
+                    }
+                }
+                Ok(LearningRoute::Temporary) => {
+                    if let Some(window) = self.window_key.as_deref() {
+                        let mut vocabulary = self
+                            .window_temp_vocab
+                            .lock()
+                            .expect("window vocabulary lock poisoned");
+                        if !self.window_closed.load(Ordering::Acquire) {
+                            vocabulary.add(
+                                window,
+                                candidate.replacement,
+                                std::time::Instant::now(),
+                            );
+                            schedule_temp_vocab_expiry(
+                                self.task_spawner.as_ref(),
+                                &self.window_temp_vocab,
+                            );
+                        }
+                    }
+                }
+                Ok(LearningRoute::Ignore) => {}
+                Err(error) => log::warn!("[learn-decision] {error}"),
+            }
+        }
+    }
+
+    fn add_permanent_word(&self, term: String) -> Result<(), BackendError> {
+        let snapshot = {
+            let mut pending = self
+                .pending_auto_learned
+                .lock()
+                .expect("pending auto-learned lock poisoned");
+            let Some(entry) = self
+                .vocabulary
+                .add_if_absent(term, Some(LEARNED_VOCAB_NOTE.into()))?
+            else {
+                return Ok(());
+            };
+            let now = chrono::Utc::now().timestamp_millis();
+            pending.retain(|record| record.expires_at_ms > now);
+            pending.push(crate::types::AutoLearnedRecord {
+                dictionary_id: entry.id,
+                phrase: entry.phrase,
+                expires_at_ms: now + LEARNED_NOTICE_TTL.as_millis() as i64,
+            });
+            pending.clone()
+        };
+        let revision = self.vocabulary_revision.fetch_add(1, Ordering::AcqRel) + 1;
+        self.events.publish(
+            None,
+            BackendEventKind::VocabularyChanged(VocabularyChange { revision }),
+        );
+        self.events
+            .publish(None, BackendEventKind::AutoLearned(snapshot));
+
+        let pending = Arc::clone(&self.pending_auto_learned);
+        let events = Arc::clone(&self.events);
+        self.task_spawner.spawn(Box::pin(async move {
+            tokio::time::sleep(LEARNED_NOTICE_TTL).await;
+            let snapshot = {
+                let now = chrono::Utc::now().timestamp_millis();
+                let mut pending = pending.lock().expect("pending auto-learned lock poisoned");
+                pending.retain(|record| record.expires_at_ms > now);
+                pending.clone()
+            };
+            events.publish(None, BackendEventKind::AutoLearned(snapshot));
+        }));
+        Ok(())
+    }
+}
+
 impl EditObservationSink for CoreEditObservationSink {
     fn observation_duration(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.settings.observation_seconds as u64)
@@ -2754,8 +2893,10 @@ impl EditObservationSink for CoreEditObservationSink {
     }
 
     fn settled(&self, settlement: &crate::host_document::Settlement) -> bool {
-        self.discarded();
-        if self.generation.load(Ordering::Acquire) != self.expected_generation {
+        let audio = self.take_audio();
+        if self.generation.load(Ordering::Acquire) != self.expected_generation
+            || !self.learning_is_current()
+        {
             return false;
         }
         let Some(edit) =
@@ -2766,15 +2907,12 @@ impl EditObservationSink for CoreEditObservationSink {
         if !self.settings.auto_learn {
             return self.publish(edit);
         }
-        let Some(window) = self.window_key.as_deref() else {
-            return false;
-        };
         let changed = crate::host_document::analysis_modification(&edit.source, &edit.target, 64);
         if changed.removed > self.typed_text.chars().count() / 2 {
             return false;
         }
 
-        let mut terms = Vec::new();
+        let mut candidates = Vec::new();
         for rule in crate::host_document::learned_rules_with_max_chars(
             &edit,
             self.settings.max_phrase_chars as usize,
@@ -2788,39 +2926,27 @@ impl EditObservationSink for CoreEditObservationSink {
                 continue;
             }
             match self.vocabulary.record_known_term(&rule.replacement) {
-                Ok(false) => terms.push(rule.replacement),
+                Ok(false) => candidates.push(rule),
                 Ok(true) => {}
                 Err(error) => log::warn!("[learn-tracker] dictionary lookup failed: {error}"),
             }
         }
-        if terms.is_empty() {
+        if candidates.is_empty() {
             return false;
         }
-        {
-            let mut vocabulary = self
-                .window_temp_vocab
-                .lock()
-                .expect("window vocabulary lock poisoned");
-            if self.generation.load(Ordering::Acquire) != self.expected_generation {
-                return false;
-            }
-            let now = std::time::Instant::now();
-            for term in terms {
-                vocabulary.add(window, term, now);
-            }
-        }
-        schedule_temp_vocab_expiry(self.task_spawner.as_ref(), &self.window_temp_vocab);
+        let sink = self.clone();
+        self.task_spawner.spawn(Box::pin(async move {
+            sink.decide_terms(edit, candidates, audio).await;
+        }));
         true
     }
 
     fn discarded(&self) {
-        self.recent_learning_audio
-            .lock()
-            .expect("learning audio lock poisoned")
-            .take(self.session_id, std::time::Instant::now());
+        self.take_audio();
     }
 
     fn window_closed(&self) {
+        self.window_closed.store(true, Ordering::Release);
         if let Some(window) = self.window_key.as_deref() {
             self.window_temp_vocab
                 .lock()
@@ -3530,6 +3656,7 @@ impl OpenLessBackend {
             local_migration_store,
             pending_corrections: Arc::new(Mutex::new(Vec::new())),
             pending_auto_learned: Arc::new(Mutex::new(Vec::new())),
+            vocabulary_learning_epoch: Arc::new(AtomicU64::new(0)),
             window_temp_vocab: Arc::new(Mutex::new(WindowTempVocab::default())),
             recent_learning_audio: Arc::new(Mutex::new(RecentLearningAudio::default())),
             edit_observation_generation: Arc::new(AtomicU64::new(0)),
@@ -5281,6 +5408,8 @@ impl OpenLessBackend {
                 self.remove_recording_draft(session_id);
             }
         }
+        self.vocabulary_learning_epoch
+            .fetch_add(1, Ordering::AcqRel);
         self.disarm_edit_observation();
         // Start native teardown before awaiting unrelated domain shutdown.
         // This also retains a cleanup hold if the shutdown caller disappears.
@@ -6975,6 +7104,8 @@ impl OpenLessBackend {
         if (previous.vocabulary_learning_enabled && !preferences.vocabulary_learning_enabled)
             || previous.vocabulary_learning_settings != preferences.vocabulary_learning_settings
         {
+            self.vocabulary_learning_epoch
+                .fetch_add(1, Ordering::AcqRel);
             self.disarm_edit_observation();
             self.dismiss_pending_corrections();
             if !preferences.vocabulary_learning_enabled {
@@ -7541,10 +7672,17 @@ impl OpenLessBackend {
             pending: Arc::clone(&self.pending_corrections),
             events: Arc::clone(&self.events),
             window_key: context.polish.window_key.clone(),
+            window_closed: Arc::new(AtomicBool::new(false)),
             session_id,
             window_temp_vocab: Arc::clone(&self.window_temp_vocab),
             recent_learning_audio: Arc::clone(&self.recent_learning_audio),
             vocabulary: Arc::clone(&self.vocabulary),
+            credentials: Arc::clone(&self.deps.credential_store),
+            vocabulary_learning_epoch: Arc::clone(&self.vocabulary_learning_epoch),
+            expected_learning_epoch: self.vocabulary_learning_epoch.load(Ordering::Acquire),
+            settings_write_gate: Arc::clone(&self.settings_write_gate),
+            vocabulary_revision: Arc::clone(&self.vocabulary_revision),
+            pending_auto_learned: Arc::clone(&self.pending_auto_learned),
             task_spawner: Arc::clone(&self.deps.task_spawner),
         });
         if let Some(pcm) = pcm {
@@ -7666,22 +7804,12 @@ impl OpenLessBackend {
         }
     }
 
-    /// Correction rules a prompt may carry right now.
-    ///
-    /// A pair learned moments ago is still undoable, so it must not steer a prompt
-    /// yet: the whole point of the undo window is that the user decides whether the
-    /// pair is real. Once the window closes it behaves like any other rule.
     fn prompt_ready_correction_rules(&self) -> Result<Vec<CorrectionRule>, BackendError> {
-        let mut pending = self
-            .pending_auto_learned
-            .lock()
-            .expect("pending auto-learned lock poisoned");
-        pending.retain(|record| record.expires_at_ms > chrono::Utc::now().timestamp_millis());
         Ok(self
             .correction_rules
             .list()?
             .into_iter()
-            .filter(|rule| rule.enabled && !pending.iter().any(|record| record.rule_id == rule.id))
+            .filter(|rule| rule.enabled)
             .collect())
     }
 
@@ -7699,15 +7827,12 @@ impl OpenLessBackend {
                 entry.enabled
                     && !pending
                         .iter()
-                        .any(|record| record.dictionary_id.as_deref() == Some(entry.id.as_str()))
+                        .any(|record| record.dictionary_id == entry.id)
             })
             .collect()
     }
 
-    /// Pairs written by the self-learning path that are still inside their undo
-    /// window. Expired records are dropped on read: after that the pair is
-    /// indistinguishable from one the user typed, and offering an undo would be
-    /// a lie.
+    /// Recently learned words still available for undo.
     pub fn pending_auto_learned(&self) -> Vec<crate::types::AutoLearnedRecord> {
         let now = chrono::Utc::now().timestamp_millis();
         let mut pending = self
@@ -7718,12 +7843,7 @@ impl OpenLessBackend {
         pending.clone()
     }
 
-    pub fn auto_learn_extracting_until_ms(&self) -> Option<i64> {
-        None
-    }
-
-    /// Undo an unexpired learned pair by either id. Unknown, expired and repeated
-    /// requests are no-ops. Keep the record on a persistence error so retry works.
+    /// Undo removes only the dictionary entry created by this observation.
     pub fn undo_auto_learned(&self, id: &str) -> Result<bool, BackendError> {
         let snapshot = {
             let mut pending = self
@@ -7732,20 +7852,11 @@ impl OpenLessBackend {
                 .expect("pending auto-learned lock poisoned");
             let Some(index) = pending.iter().position(|record| {
                 record.expires_at_ms > chrono::Utc::now().timestamp_millis()
-                    && (record.rule_id == id || record.dictionary_id.as_deref() == Some(id))
+                    && record.dictionary_id == id
             }) else {
                 return Ok(false);
             };
-            let record = &pending[index];
-            self.correction_rules.remove(&record.rule_id)?;
-            if let Some(dictionary_id) = record.dictionary_id.as_deref() {
-                self.vocabulary.remove(dictionary_id)?;
-            }
-            log::info!(
-                "[learn-trait] undo dictionary_id={:?} rule_id={}",
-                record.dictionary_id,
-                record.rule_id
-            );
+            self.vocabulary.remove(&pending[index].dictionary_id)?;
             pending.remove(index);
             pending.clone()
         };
@@ -9980,10 +10091,17 @@ mod tests {
             pending: Arc::clone(&backend.pending_corrections),
             events: Arc::clone(&backend.events),
             window_key: Some("a".into()),
+            window_closed: Arc::new(AtomicBool::new(false)),
             session_id,
             window_temp_vocab: Arc::clone(&backend.window_temp_vocab),
             recent_learning_audio: Arc::clone(&backend.recent_learning_audio),
             vocabulary: Arc::clone(&backend.vocabulary),
+            credentials: Arc::clone(&backend.deps.credential_store),
+            vocabulary_learning_epoch: Arc::clone(&backend.vocabulary_learning_epoch),
+            expected_learning_epoch: backend.vocabulary_learning_epoch.load(Ordering::Acquire),
+            settings_write_gate: Arc::clone(&backend.settings_write_gate),
+            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
+            pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
             task_spawner: Arc::clone(&backend.deps.task_spawner),
         };
         sink.recent_learning_audio
@@ -10000,6 +10118,22 @@ mod tests {
             elapsed_ms: 22_000,
         };
         assert!(sink.settled(&settlement));
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if !backend
+                    .window_temp_vocab
+                    .lock()
+                    .unwrap()
+                    .terms("a", now)
+                    .is_empty()
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
         assert!(sink.recent_learning_audio.lock().unwrap().clip.is_none());
         assert!(backend.list_vocabulary().unwrap().is_empty());
         assert!(backend.list_correction_rules().unwrap().is_empty());
@@ -10025,6 +10159,23 @@ mod tests {
             .unwrap()
             .terms("a", now)
             .is_empty());
+
+        let before = chrono::Utc::now().timestamp_millis();
+        sink.add_permanent_word("SideStore".into()).unwrap();
+        let records = backend.pending_auto_learned();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].phrase, "SideStore");
+        assert!(records[0].expires_at_ms >= before + 3_000);
+        assert!(records[0].expires_at_ms <= chrono::Utc::now().timestamp_millis() + 3_000);
+        assert_eq!(backend.decoder_hint_phrases(), ["Codex"]);
+        assert!(backend.list_correction_rules().unwrap().is_empty());
+        assert!(backend
+            .undo_auto_learned(&records[0].dictionary_id)
+            .unwrap());
+        assert!(!backend
+            .undo_auto_learned(&records[0].dictionary_id)
+            .unwrap());
+        assert_eq!(backend.list_vocabulary().unwrap()[0].phrase, "Codex");
     }
 
     #[test]
@@ -10074,10 +10225,17 @@ mod tests {
             // These tests exercise the incremental (`publish`) path, which is the
             // Windows/Android one now: no extraction context is involved.
             window_key: None,
+            window_closed: Arc::new(AtomicBool::new(false)),
             session_id: SessionId::new(),
             window_temp_vocab: Arc::clone(&backend.window_temp_vocab),
             recent_learning_audio: Arc::clone(&backend.recent_learning_audio),
             vocabulary: Arc::clone(&backend.vocabulary),
+            credentials: Arc::clone(&backend.deps.credential_store),
+            vocabulary_learning_epoch: Arc::clone(&backend.vocabulary_learning_epoch),
+            expected_learning_epoch: backend.vocabulary_learning_epoch.load(Ordering::Acquire),
+            settings_write_gate: Arc::clone(&backend.settings_write_gate),
+            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
+            pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
             task_spawner: Arc::clone(&backend.deps.task_spawner),
         };
         assert_eq!(
@@ -10131,10 +10289,17 @@ mod tests {
             pending: Arc::clone(&backend.pending_corrections),
             events: Arc::clone(&backend.events),
             window_key: None,
+            window_closed: Arc::new(AtomicBool::new(false)),
             session_id: SessionId::new(),
             window_temp_vocab: Arc::clone(&backend.window_temp_vocab),
             recent_learning_audio: Arc::clone(&backend.recent_learning_audio),
             vocabulary: Arc::clone(&backend.vocabulary),
+            credentials: Arc::clone(&backend.deps.credential_store),
+            vocabulary_learning_epoch: Arc::clone(&backend.vocabulary_learning_epoch),
+            expected_learning_epoch: backend.vocabulary_learning_epoch.load(Ordering::Acquire),
+            settings_write_gate: Arc::clone(&backend.settings_write_gate),
+            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
+            pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
             task_spawner: Arc::clone(&backend.deps.task_spawner),
         };
         assert!(sink.settled(&crate::host_document::Settlement {

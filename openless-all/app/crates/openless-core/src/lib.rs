@@ -31,6 +31,7 @@ pub mod context_fit;
 pub mod correction;
 pub mod credentials;
 pub mod credentials_legacy;
+mod decision;
 pub mod dictation_context;
 pub mod dictation_engine;
 pub mod domains;

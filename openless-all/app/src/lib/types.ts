@@ -124,14 +124,10 @@ export interface HostDocumentReadResult {
   elapsedMs: number;
 }
 
-/** A correction suggestion awaiting user confirmation (Tier2). The backend keeps it only in memory
- *  and it is lost on restart — suggestions are ephemeral; repeating the same mistake regenerates one. */
+/** A learned dictionary word with a live undo deadline. */
 export interface AutoLearnedRecord {
-  dictionaryId?: string;
-  ruleId: string;
-  pattern: string;
-  replacement: string;
-  analyzing?: boolean;
+  dictionaryId: string;
+  phrase: string;
   expiresAtMs: number;
 }
 

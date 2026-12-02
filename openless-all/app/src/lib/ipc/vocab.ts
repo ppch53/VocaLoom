@@ -98,8 +98,8 @@ export function listAutoLearned(): Promise<AutoLearnedRecord[]> {
   return invokeOrMock('list_auto_learned', undefined, () => []);
 }
 
-export function reportAutoLearnedNoticeRendered(ruleIds: string[]): Promise<void> {
-  return invokeOrMock('report_auto_learned_notice_rendered', { ruleIds }, () => undefined);
+export function reportAutoLearnedNoticeRendered(dictionaryIds: string[]): Promise<void> {
+  return invokeOrMock('report_auto_learned_notice_rendered', { dictionaryIds }, () => undefined);
 }
 
 export function undoAutoLearned(id: string): Promise<boolean> {
