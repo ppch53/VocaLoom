@@ -141,6 +141,7 @@ extern "C" {
         value: *mut CFTypeRef,
     ) -> AxError;
     fn AXUIElementGetTypeID() -> CFTypeId;
+    fn AXValueGetTypeID() -> CFTypeId;
     fn AXValueGetValue(value: AxValueRef, value_type: i32, out: *mut c_void) -> u8;
     fn AXValueCreate(value_type: i32, value_ptr: *const c_void) -> AxValueRef;
     /// WebKit text-marker API. Chromium/Electron controls expose neither `AXValue` nor
@@ -199,6 +200,7 @@ extern "C" {
     /// `AXChildren` arrives as a `CFArray` of elements; the outer-layer traversal
     /// is the first code in this file that walks it.
     fn CFArrayGetCount(array: CFTypeRef) -> isize;
+    fn CFArrayGetTypeID() -> CFTypeId;
     fn CFArrayGetValueAtIndex(array: CFTypeRef, index: isize) -> *const c_void;
     /// `CFBoolean`'s value; `u8`, not `bool` (see `CFStringGetCString` above).
     fn CFBooleanGetValue(boolean: CFTypeRef) -> u8;
@@ -210,8 +212,8 @@ extern "C" {
     static kCFBooleanTrue: CFTypeRef;
 }
 
-/// `kAXValueCGSizeType` — the `AXSize` payload is two `CGFloat`s.
-const K_AX_VALUE_CG_SIZE_TYPE: i32 = 3;
+const K_AX_VALUE_CG_POINT_TYPE: i32 = 1;
+const K_AX_VALUE_CG_SIZE_TYPE: i32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -2039,7 +2041,16 @@ mod tests {
         assert_eq!(window.cursor, 2);
     }
 
-    use super::{caret_offset_from_location, classify_document_length, DocumentLength};
+    use super::{
+        caret_offset_from_location, classify_document_length, DocumentLength,
+        K_AX_VALUE_CG_POINT_TYPE, K_AX_VALUE_CG_SIZE_TYPE,
+    };
+
+    #[test]
+    fn ax_geometry_value_types_match_the_macos_sdk() {
+        assert_eq!(K_AX_VALUE_CG_POINT_TYPE, 1);
+        assert_eq!(K_AX_VALUE_CG_SIZE_TYPE, 2);
+    }
 
     #[test]
     fn unknown_document_length_is_not_safe_for_a_full_value_read() {

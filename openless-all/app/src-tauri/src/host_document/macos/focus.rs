@@ -107,7 +107,7 @@ unsafe fn copy_focus(source: AxUiElementRef) -> Result<OwnedElement, ReadError> 
     Ok(OwnedElement(value as AxUiElementRef))
 }
 
-unsafe fn set_true(element: AxUiElementRef, name: &[u8]) -> Option<AxError> {
+pub(super) unsafe fn set_true(element: AxUiElementRef, name: &[u8]) -> Option<AxError> {
     let attribute = cfstring_from_static(name)?;
     let error = AXUIElementSetAttributeValue(element, attribute, super::kCFBooleanTrue);
     CFRelease(attribute);
