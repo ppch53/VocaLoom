@@ -1,7 +1,7 @@
 {
   "name": "openless-app",
   "private": true,
-  "version": "2.0.2-private.1",
+  "version": "2.0.2-private.2",
   "type": "module",
   "scripts": {
     "pretest": "npm run build",
