@@ -3,7 +3,7 @@
 //! Foundry Local cache roots.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
@@ -18,13 +18,11 @@ pub fn default_models_root() -> Result<PathBuf> {
 
 /// Converts a user-selected parent directory into the actual models root.
 ///
-/// The UI has the user pick an ordinary directory; OpenLess always creates
-/// `OpenLess/models/` under it instead of scattering model files from multiple
-/// engines directly in the chosen directory root.
+/// Keeps files for all engines together under the application’s models folder.
 pub fn models_root_for_base_dir(base_dir: Option<&str>) -> Result<PathBuf> {
     let trimmed = base_dir.map(str::trim).filter(|value| !value.is_empty());
     let dir = match trimmed {
-        Some(base) => PathBuf::from(base).join("OpenLess").join("models"),
+        Some(base) => openless_core::model_store::ModelStore::models_root_in(Path::new(base)),
         None => return default_models_root(),
     };
     ensure_dir(&dir)?;
@@ -206,13 +204,18 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn custom_models_root_uses_openless_models_suffix() {
+    fn custom_models_root_uses_platform_models_suffix() {
         let tmp: PathBuf =
             std::env::temp_dir().join(format!("openless-model-root-{}", uuid::Uuid::new_v4()));
         let root = models_root_for_base_dir(Some(tmp.to_string_lossy().as_ref()))
             .expect("build custom models root");
 
-        assert_eq!(root, tmp.join("OpenLess").join("models"));
+        let product_directory = if cfg!(target_os = "macos") {
+            "VocaLoom"
+        } else {
+            "OpenLess"
+        };
+        assert_eq!(root, tmp.join(product_directory).join("models"));
         assert!(root.is_dir());
 
         let _ = fs::remove_dir_all(&tmp);

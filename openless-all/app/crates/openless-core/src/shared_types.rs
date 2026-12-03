@@ -2584,7 +2584,7 @@ impl HotkeyCapability {
                 supports_modifier_only_trigger: true,
                 supports_side_specific_modifiers: true,
                 explicit_fallback_available: false,
-                status_hint: Some("授权辅助功能后，通常需要完全退出并重新打开 OpenLess。".into()),
+                status_hint: Some("授权辅助功能后，通常需要完全退出并重新打开 VocaLoom。".into()),
             }
         }
 

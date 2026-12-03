@@ -614,7 +614,7 @@ impl SiwcService {
                 }
             }
             if client_id.is_none() {
-                query.append_pair("agent_name_hint", "OpenLess");
+                query.append_pair("agent_name_hint", crate::APP_DISPLAY_NAME);
             }
             if enable_usage {
                 query.append_pair("prompt", "consent");
@@ -811,10 +811,11 @@ impl SiwcService {
             .await
         }
         .await;
+        let app_name = crate::APP_DISPLAY_NAME;
         let text = if result.is_ok() {
-            "ChatGPT authorization complete. You can return to OpenLess."
+            format!("ChatGPT authorization complete. You can return to {app_name}.")
         } else {
-            "Authorization was not completed. Return to OpenLess to retry."
+            format!("Authorization was not completed. Return to {app_name} to retry.")
         };
         let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", text.len(), text);
         let _ = tokio::time::timeout(

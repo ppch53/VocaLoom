@@ -70,7 +70,7 @@ void *openless_playback_create(uint32_t *rate, int32_t *status) {
                 openless_playback_destroy(reference);return NULL;
             }
             NSDictionary *properties=@{
-                @kAudioAggregateDeviceNameKey: @"OpenLess playback reference",
+                @kAudioAggregateDeviceNameKey: @"VocaLoom playback reference",
                 @kAudioAggregateDeviceUIDKey: [[NSUUID UUID] UUIDString],
                 @kAudioAggregateDeviceIsPrivateKey: @YES,
                 @kAudioAggregateDeviceTapAutoStartKey: @YES,

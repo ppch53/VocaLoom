@@ -348,7 +348,7 @@ function BrandHeader({
     >
       <img
         src="AppIcon.png"
-        alt="OpenLess"
+        alt="VocaLoom"
         style={{
           width: compact ? 48 : 52,
           height: compact ? 48 : 52,

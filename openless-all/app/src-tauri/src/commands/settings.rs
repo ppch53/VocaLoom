@@ -733,7 +733,7 @@ fn extract_between(haystack: &str, open: &str, close: &str) -> Option<String> {
 // ─────────────────────── Channel-aware updater check ────────────────────────
 //
 // Replaces the frontend's previous direct import('@tauri-apps/plugin-updater').check() path:
-// - Stable channel: the builder keeps tauri.conf's Stable manifest endpoint untouched, which
+// - Stable channel: the builder keeps the Windows Stable manifest endpoint untouched, which
 //   is `https://dl.aeoform.com/updates/stable/latest-{{target}}-{{arch}}.json`.
 // - Beta channel: swap in `https://dl.aeoform.com/updates/beta/...-beta.json` through
 //   builder.endpoints(vec![url])?.build()?.check().

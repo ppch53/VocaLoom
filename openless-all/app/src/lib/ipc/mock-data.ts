@@ -492,7 +492,7 @@ export function composeMockStylePackRuntimeDiagnostics(
   const contextPremise = mockSettings.workingLanguages.length
     ? ['# Context', `Working languages: ${mockSettings.workingLanguages.join(', ')}`].join('\n')
     : '';
-  const hotwordLines = [`GitHub`, `OpenLess`];
+  const hotwordLines = [`GitHub`, `VocaLoom`];
   const hotwordBlock =
     hotwordLines.length > 0
       ? [

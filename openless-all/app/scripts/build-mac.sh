@@ -12,7 +12,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-APP="src-tauri/target/release/bundle/macos/OpenLess.app"
+APP="src-tauri/target/release/bundle/macos/VocaLoom.app"
 INFO="$APP/Contents/Info.plist"
 DMG_DIR="src-tauri/target/release/bundle/dmg"
 INSTALL="${INSTALL:-1}"
@@ -49,7 +49,7 @@ if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || [ -n "${TAURI_SIGNING_PRIVATE_KEY_
   TAURI_BUILD_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
 fi
 APP_VERSION="$(node -p "require('./package.json').version")"
-DMG_PATH="$DMG_DIR/OpenLess_${APP_VERSION}_${MAC_BUNDLE_ARCH}.dmg"
+DMG_PATH="$DMG_DIR/VocaLoom_${APP_VERSION}_${MAC_BUNDLE_ARCH}.dmg"
 
 # Remove deliverables, keep Cargo caches. Hot builds reuse binaries with old timestamps, so
 # bundle freshness can't be judged from compiled-file mtimes; a failed Tauri run must not leave
@@ -153,22 +153,22 @@ done < <(find "$DMG_DIR" -maxdepth 1 -name '*.dmg' -print)
 
 if [ "$INSTALL" = "1" ]; then
   echo "▶ 装到 /Applications"
-  pkill -f "OpenLess.app/Contents/MacOS/openless" 2> /dev/null || true
+  pkill -f "VocaLoom.app/Contents/MacOS/openless" 2> /dev/null || true
   sleep 1
   # TCC grants are bound to the designated requirement. An ad-hoc signature pins the cdhash,
   # which changes on each build, so old authorizations break immediately; without a reset,
   # "checked in System Settings" silently stops working. A stable signing identity keeps the
   # same requirement, so its grants survive the reinstall and are left alone.
-  OLD_REQUIREMENT="$(codesign -d -r- /Applications/OpenLess.app 2> /dev/null || true)"
+  OLD_REQUIREMENT="$(codesign -d -r- /Applications/VocaLoom.app 2> /dev/null || true)"
   NEW_REQUIREMENT="$(codesign -d -r- "$APP" 2> /dev/null || true)"
   if [ -z "$NEW_REQUIREMENT" ] || [ "$OLD_REQUIREMENT" != "$NEW_REQUIREMENT" ]; then
     echo "▶ 签名要求已变化，重置辅助功能 / 麦克风授权"
-    tccutil reset Accessibility com.openless.app 2> /dev/null || true
-    tccutil reset Microphone com.openless.app 2> /dev/null || true
+    tccutil reset Accessibility com.vocaloom.app 2> /dev/null || true
+    tccutil reset Microphone com.vocaloom.app 2> /dev/null || true
   fi
-  rm -rf /Applications/OpenLess.app
+  rm -rf /Applications/VocaLoom.app
   cp -R "$APP" /Applications/
-  xattr -dr com.apple.quarantine /Applications/OpenLess.app 2> /dev/null || true
-  echo "✓ 装好了：/Applications/OpenLess.app"
-  echo "  打开方式：open /Applications/OpenLess.app"
+  xattr -dr com.apple.quarantine /Applications/VocaLoom.app 2> /dev/null || true
+  echo "✓ 装好了：/Applications/VocaLoom.app"
+  echo "  打开方式：open /Applications/VocaLoom.app"
 fi

@@ -472,7 +472,7 @@ impl LocalAsrService {
 fn restart_required_error() -> BackendError {
     BackendError::new(
         BackendErrorCode::InvalidState,
-        "Restart OpenLess after downloading native runtime components before using local ASR",
+        "Restart the app after downloading native runtime components before using local ASR",
     )
 }
 
@@ -864,8 +864,8 @@ impl LocalAsrApi for LocalAsrService {
                 });
             }
             let next_root = next
-                .as_ref()
-                .map(|path| path.join("OpenLess").join("models"))
+                .as_deref()
+                .map(crate::model_store::ModelStore::models_root_in)
                 .unwrap_or(default_models_root);
             let previous_root = model_store.models_root_dir();
             model_store.cancel_all_downloads_and_wait().await?;

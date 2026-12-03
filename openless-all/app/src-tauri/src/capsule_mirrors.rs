@@ -397,7 +397,7 @@ pub(crate) fn ensure_capsule_mirror<R: tauri::Runtime>(
         label,
         WebviewUrl::App("index.html?window=capsule".into()),
     )
-    .title("OpenLess Capsule Mirror")
+    .title(format!("{} Capsule Mirror", openless_core::APP_DISPLAY_NAME))
     .inner_size(460.0, 180.0)
     .decorations(false)
     .transparent(true)

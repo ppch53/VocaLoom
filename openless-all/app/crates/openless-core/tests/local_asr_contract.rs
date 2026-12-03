@@ -1888,7 +1888,7 @@ fn backend_startup_migrates_default_and_current_model_roots() {
     ));
     let default_root = data_dir.join("models");
     let custom_base = data_dir.join("custom-volume");
-    let current_root = custom_base.join("OpenLess").join("models");
+    let current_root = ModelStore::models_root_in(&custom_base);
     let default_legacy = default_root.join("qwen3-asr/qwen3-asr-0.6b");
     let current_legacy = current_root.join("qwen3-asr/qwen3-asr-1.7b");
     for legacy in [&default_legacy, &current_legacy] {
@@ -2084,7 +2084,7 @@ async fn backend_local_asr_storage_change_commits_only_after_runtime_quiesces() 
     );
     assert_eq!(
         storage.models_root_dir,
-        requested.join("OpenLess").join("models")
+        ModelStore::models_root_in(&requested)
     );
     assert_eq!(
         backend.get_preferences().local_asr_models_base_dir,

@@ -119,7 +119,7 @@ export function FloatingShell({
 }: FloatingShellProps) {
   const os = osProp ?? detectOS();
   return (
-    <WindowChrome os={os} title="OpenLess" height="100%">
+    <WindowChrome os={os} title="VocaLoom" height="100%">
       <FloatingShellBody os={os} initialTab={initialTab} initialSettings={initialSettings} />
     </WindowChrome>
   );
@@ -346,7 +346,7 @@ function FloatingShellBody({
               }}
             >
               <strong style={{ fontSize: 15, color: 'var(--ol-ink)', letterSpacing: '-0.02em' }}>
-                OpenLess
+                VocaLoom
               </strong>
               {IS_BETA_BUILD && (
                 <span

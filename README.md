@@ -1,18 +1,18 @@
-# OpenLess 个人 Mac 版
+# VocaLoom 个人 Mac 版
 
-[下载 M 系列 Mac 私有测试版](https://github.com/ppch53/openless-mac/releases/tag/v2.0.2-private.1) · [全部版本](https://github.com/ppch53/openless-mac/releases)
+[下载 M 系列 Mac 私有测试版](https://github.com/ppch53/VocaLoom/releases/tag/v2.0.2-private.3) · [全部版本](https://github.com/ppch53/VocaLoom/releases)
 
 适用机型为 Apple Silicon（M 系列），应用最低系统要求为 macOS 14。登录有此仓库访问权限的 GitHub 账号后，在版本页面的 **Assets** 中下载以 `.dmg` 结尾的安装包。
 
 ## 第一次安装
 
-1. 打开 DMG，把 **OpenLess** 拖进「应用程序」，从「应用程序」启动。这个测试版尚未经过 Apple 公证。如果系统提示无法验证开发者，确认文件来自上面的私有发布页后，按 Apple 官方指引在「系统设置 → 隐私与安全性」选择「仍要打开」。[Apple 安装说明](https://support.apple.com/zh-cn/102445)
+1. 打开 DMG，把 **VocaLoom** 拖进「应用程序」，从「应用程序」启动。这个测试版尚未经过 Apple 公证。如果系统提示无法验证开发者，确认文件来自上面的私有发布页后，按 Apple 官方指引在「系统设置 → 隐私与安全性」选择「仍要打开」。[Apple 安装说明](https://support.apple.com/zh-cn/102445)
 2. 按首次设置向导开启麦克风和辅助功能权限，再选择传统听写模式。
 3. 到语音识别这一步，点击 **下载 · Qwen3-ASR**。首次下载约 1.7 GB，已下载的模型可复用。就绪后点击 **设为默认 · Qwen3-ASR**。
 4. 只需本地转写时，在润色步骤点「稍后配置」。首次安装且尚未配置润色服务时，这会启用原文输出。需要 AI 润色时，点「配置服务」并填写自己的服务密钥，使用润色风格时识别文本会发送到所选服务。
 5. 确认向导显示的听写快捷键，打开「文本编辑」，把光标放在空白文档里，按该快捷键说一句话，检查是否只插入一次。
 
-设置中的「关于 → 版本说明」打开本仓库的发布页。升级时退出 OpenLess，下载新版 DMG，再将它拖入「应用程序」替换旧版。安装包不含个人词库、历史、网关密钥或语音模型。
+设置中的「关于 → 版本说明」打开本仓库的发布页。升级时退出 VocaLoom，下载新版 DMG，再将它拖入「应用程序」替换旧版。VocaLoom 可与 OpenLess 同时安装。首次启动会创建独立的数据目录，请在新应用中配置权限和服务。安装包不含个人词库、历史、网关密钥或语音模型。
 
 ## iPhone 与 iPad
 
@@ -30,7 +30,7 @@ export CARGO_PROFILE_RELEASE_STRIP=none
 npm run tauri -- build --bundles app --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}' -- --locked
 ```
 
-生成的应用位于 `src-tauri/target/release/bundle/macos/OpenLess.app`。原项目说明保留在下方，其中的发布链接指向上游。
+生成的应用位于 `src-tauri/target/release/bundle/macos/VocaLoom.app`。原项目说明保留在下方，其中的发布链接指向上游。
 
 ---
 

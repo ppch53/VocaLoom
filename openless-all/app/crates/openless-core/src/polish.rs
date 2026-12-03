@@ -259,7 +259,7 @@ impl ActiveLLMProvider {
     pub fn call_label(&self) -> LlmCallLabel {
         match self {
             Self::OpenAI(p) => LlmCallLabel {
-                provider: p.config.provider_id.clone(),
+                provider: p.channel_label().to_owned(),
                 model: p.config.model.clone(),
             },
             Self::Codex(p) => LlmCallLabel {
@@ -538,6 +538,7 @@ impl ActiveLLMProvider {
 
 pub struct OpenAICompatibleLLMProvider {
     config: OpenAICompatibleConfig,
+    channel_id: Option<String>,
     siwc_access: Option<std::sync::Arc<crate::siwc::SiwcAccess>>,
     dictation_session_id: Option<crate::types::SessionId>,
     /// Polish-dedicated client: no input-length-dependent whole-request timeout, only a
@@ -568,10 +569,20 @@ impl OpenAICompatibleLLMProvider {
             });
         Self {
             config,
+            channel_id: None,
             dictation_session_id: None,
             siwc_access: None,
             polish_client,
         }
+    }
+
+    pub(crate) fn with_channel_id(mut self, channel_id: &str) -> Self {
+        self.channel_id = Some(channel_id.to_owned());
+        self
+    }
+
+    fn channel_label(&self) -> &str {
+        self.channel_id.as_deref().unwrap_or(&self.config.provider_id)
     }
 
     pub(crate) fn with_siwc_access(mut self, access: crate::siwc::SiwcAccess) -> Self {
@@ -614,7 +625,7 @@ impl OpenAICompatibleLLMProvider {
         );
         log::info!(
             "[style-pack] llm polish assembled provider={} model={} mode={:?} base_prompt_chars={} effective_prompt_chars={} hotwords={} front_app={} prior_turns={}",
-            self.config.provider_id,
+            self.channel_label(),
             self.config.model,
             mode,
             style_system_prompt.chars().count(),
@@ -687,7 +698,7 @@ impl OpenAICompatibleLLMProvider {
         let messages = build_polish_history_messages(&system_prompt, prior_turns, &user_prompt);
         log::info!(
             "[llm] polish_streaming provider={} model={} prior_turns={} raw_chars={} raw_hash={}",
-            self.config.provider_id,
+            self.channel_label(),
             self.config.model,
             prior_turns.len(),
             raw_text.chars().count(),
@@ -824,7 +835,7 @@ impl OpenAICompatibleLLMProvider {
         log::info!(
             "[llm] POST {} provider={} model={} prior_turns={}",
             crate::net::sanitized_url_for_logs(&url),
-            self.config.provider_id,
+            self.channel_label(),
             self.config.model,
             prior_turns.len()
         );
@@ -852,7 +863,7 @@ impl OpenAICompatibleLLMProvider {
         log::info!(
             "[llm] POST {} provider={} model={}",
             crate::net::sanitized_url_for_logs(&url),
-            self.config.provider_id,
+            self.channel_label(),
             self.config.model
         );
 
@@ -985,7 +996,7 @@ impl OpenAICompatibleLLMProvider {
         log::info!(
             "[llm] request_id={} response provider={} model={} protocol={:?} extracted_chars={} extracted_hash={} cleaned_chars={} cleaned_hash={} extracted_near_duplicates={} cleaned_near_duplicates={}",
             request_id,
-            self.config.provider_id,
+            self.channel_label(),
             self.config.model,
             self.config.protocol.format,
             extracted.chars().count(),
@@ -1073,7 +1084,7 @@ impl OpenAICompatibleLLMProvider {
             crate::net::sanitized_url_for_logs(&url),
             request_id,
             self.dictation_session_id.map_or_else(|| "none".to_string(), |id| id.to_string()),
-            self.config.provider_id,
+            self.channel_label(),
             self.config.model,
             self.config.protocol.format
         );

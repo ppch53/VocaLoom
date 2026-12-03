@@ -1518,8 +1518,9 @@ async fn build_cloud_polisher_provider(
             model,
         )
         .with_temperature(None);
-        let provider =
-            crate::polish::OpenAICompatibleLLMProvider::new(config).with_siwc_access(access);
+        let provider = crate::polish::OpenAICompatibleLLMProvider::new(config)
+            .with_channel_id(channel_id)
+            .with_siwc_access(access);
         return Ok(CloudPolisherProvider::OpenAi(
             crate::polish::ActiveLLMProvider::OpenAI(provider),
         ));
@@ -1599,7 +1600,7 @@ async fn build_cloud_polisher_provider(
     .unwrap_or_default();
     let config = crate::polish::OpenAICompatibleConfig::new(
         provider_type,
-        "OpenLess LLM",
+        format!("{} LLM", crate::APP_DISPLAY_NAME),
         endpoint,
         api_key,
         model,
@@ -1612,9 +1613,9 @@ async fn build_cloud_polisher_provider(
     ))
     .with_extra_headers(extra_headers);
     Ok(CloudPolisherProvider::OpenAi(
-        crate::polish::ActiveLLMProvider::OpenAI(crate::polish::OpenAICompatibleLLMProvider::new(
-            config,
-        )),
+        crate::polish::ActiveLLMProvider::OpenAI(
+            crate::polish::OpenAICompatibleLLMProvider::new(config).with_channel_id(channel_id),
+        ),
     ))
 }
 
@@ -3246,6 +3247,9 @@ mod tests {
                 .unwrap();
             server.await.unwrap();
             assert_eq!(output.text, "Hello 🌍");
+            let call_label = output.llm_call_label.expect("configured channel attribution");
+            assert_eq!(call_label.provider, "translation");
+            assert_eq!(call_label.model, "fixture-model");
             assert_eq!(
                 output.source_text.as_deref(),
                 if fallback {
@@ -3266,6 +3270,7 @@ mod tests {
                 .filter(|line| line.contains("request_id="))
                 .collect();
             assert_eq!(requests.len(), if fallback { 2 } else { 1 });
+            assert!(requests.iter().all(|line| line.contains("provider=translation ")));
             let request_ids: std::collections::HashSet<_> = requests
                 .iter()
                 .map(|line| {
@@ -3306,6 +3311,14 @@ mod tests {
 
     #[tokio::test]
     async fn translation_buffers_safely_across_channel_protocols_and_zen() {
+        assert_translation_buffers_for_protocol(
+            false,
+            crate::llm_protocol::LlmRequestFormat::ChatCompletions,
+            "ark",
+            false,
+            false,
+        )
+        .await;
         for format in crate::llm_protocol::LlmRequestFormat::ALL {
             for preset in ["custom", "opencode"] {
                 for fallback in [false, true] {

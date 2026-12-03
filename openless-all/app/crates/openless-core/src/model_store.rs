@@ -723,6 +723,11 @@ impl ModelStore {
         &self.catalog
     }
 
+    /// Keeps models from different applications separate in a user-selected base directory.
+    pub fn models_root_in(base: &Path) -> PathBuf {
+        base.join(crate::APP_DISPLAY_NAME).join("models")
+    }
+
     pub fn models_root_dir(&self) -> PathBuf {
         self.models_root_dir
             .read()

@@ -154,9 +154,9 @@ assert.doesNotMatch(
   'Separate install paths must not bypass the shared single-instance guard',
 );
 assert.equal(
-  JSON.parse(readFileSync(join(appRoot, 'src-tauri', 'tauri.conf.json'), 'utf8')).identifier,
+  JSON.parse(readFileSync(join(appRoot, 'src-tauri', 'tauri.windows.conf.json'), 'utf8')).identifier,
   'com.openless.app',
-  'All OpenLess copies must share the same single-instance identity',
+  'All Windows OpenLess copies must share the same single-instance identity',
 );
 
 assert.match(

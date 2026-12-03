@@ -1,5 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenLess",
+  "identifier": "com.openless.app",
   "app": {
     "windows": [
       {
@@ -57,6 +59,13 @@
         "acceptFirstMouse": false
       }
     ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://dl.aeoform.com/updates/stable/latest-{{target}}-{{arch}}.json"
+      ]
+    }
   },
   "build": {
     "beforeBuildCommand": "npm run build",

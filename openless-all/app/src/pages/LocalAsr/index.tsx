@@ -9,6 +9,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { currentPlatform } from '../../lib/hotkey';
 import { LocalModelMetadataCache } from '../../lib/localModelMetadataCache';
 import type { LocalAsrRemoteInfo, SherpaOnnxRemoteInfo } from '../../lib/localAsr';
 import { restartApp } from '../../lib/ipc/permissions';
@@ -186,6 +187,7 @@ const modelCardCache = new LocalModelMetadataCache<HfModelCard>();
 
 export function LocalAsr({ embedded = false }: LocalAsrProps = {}) {
   const { t } = useTranslation();
+  const modelsSubdirectory = currentPlatform().isMac ? 'VocaLoom/models' : 'OpenLess/models';
   const keepLoadedOptions = LOCAL_ASR_KEEP_LOADED_OPTIONS.map(({ seconds, labelKey }) => ({
     value: String(seconds),
     label: t(labelKey),
@@ -930,7 +932,7 @@ export function LocalAsr({ embedded = false }: LocalAsrProps = {}) {
 
   const handleChooseModelsBaseDir = async () => {
     if (!isTauri) {
-      await applyModelsBaseDir('~/OpenLessModels');
+      await applyModelsBaseDir('~/VocaLoomModels');
       return;
     }
     const { open } = await import('@tauri-apps/plugin-dialog');
@@ -944,6 +946,7 @@ export function LocalAsr({ embedded = false }: LocalAsrProps = {}) {
       !window.confirm(
         t('localAsr.storageChangeConfirm', {
           path: picked,
+          modelsSubdirectory,
         }),
       )
     ) {
@@ -2383,7 +2386,7 @@ export function LocalAsr({ embedded = false }: LocalAsrProps = {}) {
                   lineHeight: 1.55,
                 }}
               >
-                {t('localAsr.storageDesc')}
+                {t('localAsr.storageDesc', { modelsSubdirectory })}
               </div>
             </div>
           </div>

@@ -15,8 +15,8 @@ import { useConservativeLayout, useLayoutStack } from '../../lib/useMobileLayout
 import { btnGhostStyle, SectionTitle } from './shared';
 import { CheckUpdateButton } from './CheckUpdateButton';
 
-const HELP_URL = 'https://github.com/ppch53/openless-mac#readme';
-const RELEASE_NOTES_URL = 'https://github.com/ppch53/openless-mac/releases';
+const HELP_URL = 'https://github.com/ppch53/VocaLoom#readme';
+const RELEASE_NOTES_URL = 'https://github.com/ppch53/VocaLoom/releases';
 
 export function AboutSection() {
   const { t } = useTranslation();
@@ -81,7 +81,7 @@ export function AboutSection() {
                 whiteSpace: 'nowrap',
               }}
             >
-              OpenLess
+              VocaLoom
             </div>
             <div
               style={{
@@ -111,7 +111,7 @@ export function AboutSection() {
         <Row label={t('modal.about.source')}>
           <button
             style={btnGhostStyle}
-            onClick={() => openExternal('https://github.com/ppch53/openless-mac')}
+            onClick={() => openExternal('https://github.com/ppch53/VocaLoom')}
           >
             GitHub
           </button>
@@ -134,7 +134,7 @@ export function AboutSection() {
         <Row label={t('modal.about.feedback')}>
           <button
             style={btnGhostStyle}
-            onClick={() => openExternal('https://github.com/ppch53/openless-mac/issues')}
+            onClick={() => openExternal('https://github.com/ppch53/VocaLoom/issues')}
           >
             {t('modal.about.feedbackBtn')}
           </button>

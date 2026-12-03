@@ -410,7 +410,7 @@ async fn siwc_oauth_real_loopback_pkce_jwks_and_returning_registration() {
     );
     let params: BTreeMap<_, _> = first.query_pairs().into_owned().collect();
     assert_eq!(params["client_id"], "dynamic_agent_client");
-    assert_eq!(params["agent_name_hint"], "OpenLess");
+    assert_eq!(params["agent_name_hint"], crate::APP_DISPLAY_NAME);
     assert!(params["redirect_uri"].starts_with("http://127.0.0.1:"));
     assert!(params["redirect_uri"].ends_with("/auth/callback"));
     let form = f.state.lock().unwrap().forms[0].clone();

@@ -99,6 +99,13 @@ mod shortcut_types;
 /// migration in `docs/linux-egui-backend-contract.md`.
 pub const BACKEND_CONTRACT_VERSION: &str = "2.0.0";
 
+/// Display name for the native host on the target platform.
+pub const APP_DISPLAY_NAME: &str = if cfg!(target_os = "macos") {
+    "VocaLoom"
+} else {
+    "OpenLess"
+};
+
 pub use cloud_sync::{
     CloudSyncCounts, CloudSyncRestoreResult, CloudSyncStatus, CloudSyncUiPreferences,
     SyncFontScale, SyncLocale,

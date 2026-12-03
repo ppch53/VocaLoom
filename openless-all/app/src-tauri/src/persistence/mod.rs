@@ -2,7 +2,7 @@
 //! platform-backed credentials vault.
 //!
 //! Storage roots:
-//! - macOS:   `~/Library/Application Support/OpenLess`
+//! - macOS:   `~/Library/Application Support/VocaLoom`
 //! - Windows: `%APPDATA%\OpenLess`
 //! - Android: `{Context.getFilesDir()}/OpenLess` (never `/data/local/tmp`)
 //!
@@ -68,7 +68,7 @@ pub(crate) fn data_dir() -> Result<PathBuf> {
         Ok(PathBuf::from(home)
             .join("Library")
             .join("Application Support")
-            .join("OpenLess"))
+            .join("VocaLoom"))
     }
 
     #[cfg(target_os = "windows")]
@@ -106,7 +106,11 @@ fn fallback_store_path(file_name: &str) -> PathBuf {
         let _ = file_name;
         PathBuf::new()
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "macos")]
+    {
+        std::env::temp_dir().join("VocaLoom").join(file_name)
+    }
+    #[cfg(not(any(target_os = "android", target_os = "macos")))]
     {
         std::env::temp_dir().join(file_name)
     }

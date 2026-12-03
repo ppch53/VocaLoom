@@ -55,7 +55,7 @@ export const zhTW: typeof zhCN = {
     customServerHint: '留空則使用官方同步伺服器。位址必須以 https:// 開頭的根位址。',
     protocolTitle: '雲端同步協議與隱私提醒',
     protocolIntro:
-      'OpenLess 及個人開發者尊重您的隱私，並致力於保護您的資料。請閱讀以下說明，再決定是否繼續。',
+      'VocaLoom 及個人開發者尊重您的隱私，並致力於保護您的資料。請閱讀以下說明，再決定是否繼續。',
     protocolPasswordTitle: '請妥善保存同步密碼',
     protocolPassword:
       '同步密碼及解密金鑰僅用於本機加密與解鎖，不會傳送給雲端同步服務。若密碼遺失且沒有仍可解鎖的裝置，我們無法找回加密內容。',
@@ -64,7 +64,7 @@ export const zhTW: typeof zhCN = {
       '設定、服務 API 金鑰及歷史文字會先在本機加密，傳送與儲存在雲端的備份內容均為密文。雲端同步服務無法據此讀取或使用您的 API 金鑰，也不會使用這些內容執行模型請求。',
     protocolExcludedTitle: '登入狀態與可見資訊',
     protocolExcluded:
-      '同步密碼、解密金鑰、OpenLess 管理的 GitHub/OAuth 登入狀態、存取權杖及裝置私鑰不進入備份。帳號驗證會另外處理必要憑證；伺服器仍可見帳號識別碼、密文大小、版本及同步時間。',
+      '同步密碼、解密金鑰、VocaLoom 管理的 GitHub/OAuth 登入狀態、存取權杖及裝置私鑰不進入備份。帳號驗證會另外處理必要憑證；伺服器仍可見帳號識別碼、密文大小、版本及同步時間。',
     protocolCheck: '我已閱讀協議與隱私提醒，了解同步範圍，並會妥善保管同步密碼。',
     protocolBack: '返回同步範圍',
     protocolConfirm: '我已閱讀並確認',
@@ -256,13 +256,13 @@ export const zhTW: typeof zhCN = {
   macDictationKey: {
     Changed: '儲存期間快捷鍵已變更，請重試。',
     label: 'Mac 聽寫鍵',
-    description: '用麥克風圖示鍵替換目前的聽寫快捷鍵。結束 OpenLess 後，此鍵交回 macOS。',
-    Permission: '請在 macOS「隱私權與安全性 → 輔助使用」中允許 OpenLess 後重試。',
+    description: '用麥克風圖示鍵替換目前的聽寫快捷鍵。結束 VocaLoom 後，此鍵交回 macOS。',
+    Permission: '請在 macOS「隱私權與安全性 → 輔助使用」中允許 VocaLoom 後重試。',
     Busy: '請先結束目前的聽寫，再變更快捷鍵。',
     Unavailable: '無法啟用此快捷鍵，已儲存的綁定未變更。請重試或選擇其他鍵。',
   },
   app: {
-    name: 'OpenLess',
+    name: 'VocaLoom',
     tagline: '自然說話，完美書寫',
   },
   common: {
@@ -340,7 +340,7 @@ export const zhTW: typeof zhCN = {
       sending: '正在傳送提問…',
       addUnavailable: '新增內容 · 暫不可用',
       browserUnavailable: '預覽不執行指令',
-      answer: 'OpenLess 回答',
+      answer: 'VocaLoom 回答',
       layoutError: '視窗展開失敗，請關閉後重新開啟。',
     },
     title: '問任何問題',
@@ -636,7 +636,7 @@ export const zhTW: typeof zhCN = {
     },
   },
   onboarding: {
-    welcome: '歡迎使用 OpenLess',
+    welcome: '歡迎使用 VocaLoom',
     intro: '本地說出，本地落字。開始前需要兩個系統權限。',
     accessibilityTitle: '輔助功能',
     hotkeyTitle: '全域快捷鍵',
@@ -647,18 +647,18 @@ export const zhTW: typeof zhCN = {
     actionNotApplicable: '無需授權',
     actionGranted: '已授權',
     actionOpenSystem: '開啟系統設定',
-    actionRestart: '重置授權並重新啟動 OpenLess',
+    actionRestart: '重置授權並重新啟動 VocaLoom',
     actionGrant: '授權',
     actionRequestMic: '彈出授權',
     micNoDeviceHint: '未偵測到麥克風，請連線並啟用麥克風後重試。',
-    accessibilityHint: '授權後必須**完全退出 OpenLess** 再重新開啟（macOS TCC 規則）。',
+    accessibilityHint: '授權後必須**完全退出 VocaLoom** 再重新開啟（macOS TCC 規則）。',
     footerHint:
-      '授權全部完成後此引導自動關閉。如果一直不消失，從選單欄 OpenLess → 退出，重新開啟 App。',
+      '授權全部完成後此引導自動關閉。如果一直不消失，從選單欄 VocaLoom → 退出，重新開啟 App。',
     continueToSettings: '僅進入設定（語音與全域快速鍵暫不可用）',
     androidContinue: '先進入應用',
     androidFooterHint:
       '聽寫需要麥克風權限。可點選上方「彈出授權」，或先進入應用後在概覽頁繼續授權。',
-    androidTitle: '配置 OpenLess',
+    androidTitle: '配置 VocaLoom',
     androidIntro: '按步驟完成移動端權限和服務配置。',
     androidStepCounter: '第 {{current}} / {{total}} 項',
     androidBack: '上一步',
@@ -666,11 +666,11 @@ export const zhTW: typeof zhCN = {
     androidFinish: '完成並進入',
     androidSteps: {
       microphoneTitle: '麥克風權限',
-      microphoneDesc: '呼叫 Android 系統授權卡片，允許 OpenLess 錄製語音。',
+      microphoneDesc: '呼叫 Android 系統授權卡片，允許 VocaLoom 錄製語音。',
       accessibilityTitle: '無障礙服務',
       accessibilityDesc: '用於把識別結果貼回當前輸入框，並輔助檢測輸入環境。',
       overlayPermissionTitle: '懸浮窗權限',
-      overlayPermissionDesc: '允許 OpenLess 在其他應用上顯示錄音控制按鈕。',
+      overlayPermissionDesc: '允許 VocaLoom 在其他應用上顯示錄音控制按鈕。',
       overlayConfigTitle: '懸浮窗配置',
       overlayConfigDesc: '設定懸浮窗顯示時機、觸發方式、滑動動作和按鈕大小。',
       asrTitle: 'ASR 雲服務',
@@ -1105,7 +1105,7 @@ export const zhTW: typeof zhCN = {
       fullPromptTitle: 'System Prompt',
       fullPromptHint: '這就是這套風格包自己的 Prompt。',
       promptChars: '{{count}} 字元',
-      runtimeTitle: 'OpenLess 執行時附加指令',
+      runtimeTitle: 'VocaLoom 執行時附加指令',
       runtimeDesc: '只讀的執行時輔助項。',
       runtimeContextTitle: '上下文前提',
       runtimeContextDesc: '來自語言與應用上下文',
@@ -1491,7 +1491,7 @@ export const zhTW: typeof zhCN = {
       capsuleDisplayPrimaryScreen: '僅主螢幕',
       capsuleDisplayForegroundWindowScreen: '目前前景視窗所在螢幕',
       capsuleDisplayAllScreens: '所有螢幕顯示',
-      capsuleDisplayModeRestartTitle: '重新啟動 OpenLess 以套用顯示模式',
+      capsuleDisplayModeRestartTitle: '重新啟動 VocaLoom 以套用顯示模式',
       capsuleDisplayModeRestartDesc:
         '從所有螢幕顯示切換需要重新啟動軟體，才能清理先前的膠囊視窗。現在重新啟動嗎？',
       capsuleStyleLabel: '膠囊樣式',
@@ -1618,7 +1618,7 @@ export const zhTW: typeof zhCN = {
       windowsShowOpenlessInKeyboardListDesc:
         '關閉後 Win+Space 切換輸入法時不會出現 OpenLess；SendInput 與剪貼簿貼上插入不受影響。重新開啟本項可還原顯示。',
       windowsShowOpenlessInKeyboardListError:
-        '無法更新鍵盤列表：系統拒絕更改 OpenLess 語言設定檔。',
+        '無法更新鍵盤列表：系統拒絕更改 VocaLoom 語言設定檔。',
       historyGroupTitle: '歷史與上下文',
       historyRetentionLabel: '歷史保留天數',
       historyRetentionDesc: '超過保留天數的歷史在寫入新條目時被清理；0 = 不按時間清理。',
@@ -1661,7 +1661,7 @@ export const zhTW: typeof zhCN = {
       marketplaceDevLoginLabel: 'GitHub 使用者名稱（上傳身份）',
       marketplaceDevLoginDesc: '標識上傳者身分，為空時無法上傳或按讚。',
       startupAtBoot: '開機自啟',
-      startupAtBootDesc: '登入系統時自動啟動 OpenLess。',
+      startupAtBootDesc: '登入系統時自動啟動 VocaLoom。',
       startupAtBootError: '開機自啟切換失敗：{{message}}',
     },
     channels: {
@@ -1740,7 +1740,7 @@ export const zhTW: typeof zhCN = {
       llmProviderDesc: '選擇後將自動填入 Base URL 預設值。',
       credentialStorageNotice: '憑據儲存在系統憑據庫中。',
       codexOAuthNotice:
-        'Codex OAuth 使用本機 Codex 登入狀態（~/.codex/auth.json），無需在 OpenLess 中儲存 API Key 或 Base URL。',
+        'Codex OAuth 使用本機 Codex 登入狀態（~/.codex/auth.json），無需在 VocaLoom 中儲存 API Key 或 Base URL。',
       asrProviderDesc: '切換後將自動選用對應憑據。',
       asrTitle: 'ASR 語音（轉寫）',
       asrDesc: '用於將錄製的語音轉寫為文字。',
@@ -1981,7 +1981,7 @@ export const zhTW: typeof zhCN = {
       cancel: '取消本次錄音',
       confirm: '膠囊確認插入',
       switchStyle: '切換到上一個風格',
-      openApp: '開啟 OpenLess',
+      openApp: '開啟 VocaLoom',
       stylePackTitle: '風格直達快捷鍵',
       stylePackDesc: '為常用風格包各配一個快捷鍵，按下直接切換；停用中的包會自動啟用。',
       stylePackAdd: '新增風格快捷鍵',
@@ -2002,8 +2002,8 @@ export const zhTW: typeof zhCN = {
     },
     permissions: {
       title: '權限',
-      descAcc: 'OpenLess 需要以下系統權限才能正常工作。授權後通常需要完全退出 App 重啟一次才生效。',
-      descNoAcc: 'OpenLess 需要麥克風可用，並依賴全域快捷鍵監聽狀態判斷 native hook 是否正常工作。',
+      descAcc: 'VocaLoom 需要以下系統權限才能正常工作。授權後通常需要完全退出 App 重啟一次才生效。',
+      descNoAcc: 'VocaLoom 需要麥克風可用，並依賴全域快捷鍵監聽狀態判斷 native hook 是否正常工作。',
       micLabel: '麥克風',
       micDesc: '用於捕獲你的語音輸入。',
       accLabel: '輔助功能',
@@ -2044,9 +2044,9 @@ export const zhTW: typeof zhCN = {
       androidAccessibilityGrantedStale: '已授權，未連線',
       androidAccessibilityMessages: {
         not_android: '無障礙狀態僅在 Android 上可用。',
-        not_enabled: '請在系統無障礙設定中啟用 OpenLess。',
+        not_enabled: '請在系統無障礙設定中啟用 VocaLoom。',
         operational: '無障礙服務正在執行。',
-        authorized_not_connected: '無障礙已授權但未連線，請在系統設定中重新開啟 OpenLess。',
+        authorized_not_connected: '無障礙已授權但未連線，請在系統設定中重新開啟 VocaLoom。',
         status_read_failed: '無法讀取無障礙狀態。',
       },
       androidShizukuLabel: 'Shizuku 增強模式',
@@ -2189,16 +2189,16 @@ export const zhTW: typeof zhCN = {
         qa: '追問',
       },
       windowsIme: {
-        installed: '已安裝。語音輸入時會臨時切換到 OpenLess 輸入法。',
-        notInstalled: '未安裝。OpenLess 正在使用剪貼簿 / WM_PASTE 兜底。',
-        registrationBroken: '註冊已損壞。請重新安裝 OpenLess 輸入法。',
+        installed: '已安裝。語音輸入時會臨時切換到 VocaLoom 輸入法。',
+        notInstalled: '未安裝。VocaLoom 正在使用剪貼簿 / WM_PASTE 兜底。',
+        registrationBroken: '註冊已損壞。請重新安裝 VocaLoom 輸入法。',
         notWindows: '僅 Windows 可用。',
       },
     },
     inputMethod: {
-      guidanceTitle: 'OpenLess 輸入法',
+      guidanceTitle: 'VocaLoom 輸入法',
       enableSystemIme: '請在系統設定 → 鍵盤 / 輸入法中啟用 OpenLess Voice，需要時切換到它。',
-      longPressLogo: '在 OpenLess 輸入法鍵盤中長按左上角的 logo，可開啟原生鍵盤設定。',
+      longPressLogo: '在 VocaLoom 輸入法鍵盤中長按左上角的 logo，可開啟原生鍵盤設定。',
     },
     advanced: {
       multimodalPipelineTitle: '多模態辨識管線',
@@ -2216,7 +2216,7 @@ export const zhTW: typeof zhCN = {
       streamingInsertHintLinux: '透過 fcitx5 外掛提交文字；串流輸入使用 enigo + XTest 合成按鍵。',
       windowsCompositionInputLabel: '即時原文顯示在輸入框（Windows）',
       windowsCompositionInputDesc:
-        '錄音時把辨識到的文字以帶底線的組合文字顯示在輸入框中，結束後替換為最終結果。需要啟用 OpenLess 的 TSF 輸入法元件，且目標應用支援文字服務框架（TSF）。',
+        '錄音時把辨識到的文字以帶底線的組合文字顯示在輸入框中，結束後替換為最終結果。需要啟用 VocaLoom 的 TSF 輸入法元件，且目標應用支援文字服務框架（TSF）。',
       streamingInsertSaveClipboardLabel: '同步到剪貼簿',
       streamingInsertSaveClipboardHint:
         '插入成功後把最終文字寫入剪貼簿，方便 Cmd+V 再次貼上。若開了「插入後還原剪貼簿」，約 0.75 秒後你原本的剪貼簿會被放回；關閉本項則流式過程不動剪貼簿。',
@@ -2346,29 +2346,29 @@ export const zhTW: typeof zhCN = {
       updateDialog: {
         available: {
           title: '發現新版本',
-          desc: '發現 OpenLess {{version}}，是否現在更新？',
+          desc: '發現 VocaLoom {{version}}，是否現在更新？',
         },
         stableChannelSwitch: {
           title: '切換到正式版',
-          desc: '目前版本：OpenLess {{currentVersion}}\n目標版本：OpenLess {{version}}\n這是從 Beta 頻道切換到正式版，是否繼續？',
+          desc: '目前版本：VocaLoom {{currentVersion}}\n目標版本：VocaLoom {{version}}\n這是從 Beta 頻道切換到正式版，是否繼續？',
         },
         downloading: {
           title: '正在下載更新',
-          desc: '正在下載 OpenLess {{version}}，請保持應用開啟。',
+          desc: '正在下載 VocaLoom {{version}}，請保持應用開啟。',
         },
         downloaded: {
           title: '更新已準備好',
-          desc: 'OpenLess {{version}} 已安裝完成。是否現在自動重啟以應用更新？',
+          desc: 'VocaLoom {{version}} 已安裝完成。是否現在自動重啟以應用更新？',
         },
         installing: {
           title: '正在安裝更新',
-          desc: '正在安裝 OpenLess {{version}}，請保持應用開啟。',
+          desc: '正在安裝 VocaLoom {{version}}，請保持應用開啟。',
         },
         install: '現在更新',
         androidInstall: '下載並開啟安裝器',
         androidInstalled: {
           title: '系統安裝器已開啟',
-          desc: '請依系統提示完成安裝。安裝後重新開啟 OpenLess 即可使用 {{version}}。',
+          desc: '請依系統提示完成安裝。安裝後重新開啟 VocaLoom 即可使用 {{version}}。',
         },
         downloadingLabel: '下載中…',
         installingLabel: '安裝中…',
@@ -2385,9 +2385,9 @@ export const zhTW: typeof zhCN = {
     },
   },
   startup: {
-    loading: '正在啟動 OpenLess…',
+    loading: '正在啟動 VocaLoom…',
     loadingDesc: '正在連接本機服務並檢查相容性。',
-    failed: 'OpenLess 暫時無法啟動',
+    failed: 'VocaLoom 暫時無法啟動',
     recovery:
       '請重新檢查。如果仍然失敗，請完全結束後重開應用程式；升級後出現此問題時，確認已安裝完整的同一版本。',
     retry: '重新檢查',
@@ -2537,10 +2537,10 @@ export const zhTW: typeof zhCN = {
     storageReset: '還原預設',
     storageReveal: '開啟模型總目錄',
     storageDesc:
-      '自訂目錄會在所選位置下建立 OpenLess/models，並自動遷移現有模型；遷移前會取消下載和釋放已載入模型。',
+      '自訂目錄會在所選位置下建立 {{modelsSubdirectory}}，並自動遷移現有模型；遷移前會取消下載和釋放已載入模型。',
     storageChooseTitle: '選擇本地模型儲存父目錄',
     storageChangeConfirm:
-      '將把現有本地模型遷移到 {{path}}/OpenLess/models。遷移前會自動取消下載並釋放已載入模型。是否繼續？',
+      '將把現有本地模型遷移到 {{path}}/{{modelsSubdirectory}}。遷移前會自動取消下載並釋放已載入模型。是否繼續？',
     storageResetConfirm: '將把現有本地模型遷回系統預設目錄。當前目錄：{{path}}。是否繼續？',
     modelDir: '模型目錄',
     revealDir: '開啟目錄',
@@ -2574,7 +2574,7 @@ export const zhTW: typeof zhCN = {
     foundryEnabling: '正在啟用…',
     foundryPrepare: '下載 / 驗證模型',
     runtimeDownloadRestart:
-      '下載操作使用了本機執行元件。請重新啟動 OpenLess 後再啟用；模型不會自動啟用。現在重新啟動？',
+      '下載操作使用了本機執行元件。請重新啟動 VocaLoom 後再啟用；模型不會自動啟用。現在重新啟動？',
     restartNow: '立即重新啟動',
     foundryPreparing: '正在準備…',
     foundryReleasing: '正在釋放…',

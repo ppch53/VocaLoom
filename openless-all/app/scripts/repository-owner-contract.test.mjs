@@ -36,15 +36,23 @@ for (const relativePath of repositoryReferences) {
 const tauriConfig = JSON.parse(
   await readFile(join(repoRoot, 'openless-all/app/src-tauri/tauri.conf.json'), 'utf8'),
 );
-const updaterEndpoints = tauriConfig?.plugins?.updater?.endpoints;
+const macosConfig = JSON.parse(
+  await readFile(join(repoRoot, 'openless-all/app/src-tauri/tauri.macos.conf.json'), 'utf8'),
+);
+const windowsConfig = JSON.parse(
+  await readFile(join(repoRoot, 'openless-all/app/src-tauri/tauri.windows.conf.json'), 'utf8'),
+);
+assert.equal(tauriConfig.plugins?.updater?.endpoints, undefined);
+assert.equal(macosConfig.plugins?.updater?.endpoints, undefined);
+const updaterEndpoints = windowsConfig.plugins?.updater?.endpoints;
 assert(
   Array.isArray(updaterEndpoints) && updaterEndpoints.length > 0,
-  'desktop updater endpoints are missing',
+  'Windows updater endpoints are missing',
 );
 
 // Updater manifests are served by the project CDN, not by the GitHub Release assets. Both
 // halves of that arrangement live in different files, so pin them together here: the endpoint
-// in tauri.conf.json must come from the same CDN base that `update_source.rs` declares, and it
+// in tauri.windows.conf.json must come from the same CDN base that `update_source.rs` declares, and it
 // must be the Stable path.
 const updateSource = await readFile(
   join(repoRoot, 'openless-all/app/src-tauri/src/update_source.rs'),
