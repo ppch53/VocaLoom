@@ -2689,6 +2689,7 @@ struct HistoryProviderAttribution {
 #[derive(Clone)]
 struct CoreEditObservationSink {
     settings: crate::shared_types::VocabularyLearningSettings,
+    decision_settings: crate::decision::DecisionSettings,
     expected_generation: u64,
     generation: Arc<AtomicU64>,
     typed_text: String,
@@ -2749,18 +2750,16 @@ impl CoreEditObservationSink {
 
     async fn decide_terms(
         &self,
-        endpoint: &str,
         edit: crate::host_document::EditPair,
         candidates: Vec<crate::host_document::LearnedRule>,
         audio: Option<Vec<u8>>,
     ) {
         use crate::decision::{self, LearningRoute};
-        let key = CredentialKey {
-            namespace: crate::CredentialNamespace::Application,
-            provider_id: None,
-            account: crate::credentials::DECISION_API_KEY_ACCOUNT.into(),
-        };
-        let key = match self.credentials.read(key).await {
+        let key = match self
+            .credentials
+            .read(crate::credentials::decision_api_key())
+            .await
+        {
             Ok(key) => key,
             Err(error) => {
                 log::warn!("[learn-decision] credential unavailable: {:?}", error.code);
@@ -2774,12 +2773,11 @@ impl CoreEditObservationSink {
                 break;
             }
             let route = decision::judge(
-                endpoint,
+                &self.decision_settings,
                 key.as_ref(),
                 &original,
                 &edited,
                 &candidate,
-                true,
                 audio.as_deref(),
             )
             .await
@@ -2922,8 +2920,7 @@ impl EditObservationSink for CoreEditObservationSink {
         }
         let sink = self.clone();
         self.task_spawner.spawn(Box::pin(async move {
-            sink.decide_terms(crate::decision::ENDPOINT, edit, candidates, audio)
-                .await;
+            sink.decide_terms(edit, candidates, audio).await;
         }));
         true
     }
@@ -6870,6 +6867,42 @@ impl OpenLessBackend {
         self.preferences.get()
     }
 
+    async fn decision_api_key(
+        &self,
+        override_key: Option<SecretValue>,
+    ) -> Result<Option<SecretValue>, BackendError> {
+        match override_key {
+            Some(key) => Ok(Some(key)),
+            None => {
+                self.deps
+                    .credential_store
+                    .read(crate::credentials::decision_api_key())
+                    .await
+            }
+        }
+    }
+
+    pub async fn list_decision_models(
+        &self,
+        protocol: crate::decision::DecisionProtocol,
+        base_url: &str,
+        api_key: Option<SecretValue>,
+    ) -> Result<crate::decision::DecisionModelsResult, BackendError> {
+        let key = self.decision_api_key(api_key).await?;
+        crate::decision::list_models(protocol, base_url, key.as_ref()).await
+    }
+
+    pub async fn test_decision_connection(
+        &self,
+        protocol: crate::decision::DecisionProtocol,
+        base_url: &str,
+        model: &str,
+        api_key: Option<SecretValue>,
+    ) -> crate::decision::DecisionConnectionResult {
+        let key = self.decision_api_key(api_key).await;
+        crate::decision::test_connection(protocol, base_url, model, key).await
+    }
+
     /// Consumes the "first launch of this major version" splash PV marker:
     /// returns false when the config's `splash_seen_version` matches the
     /// given current major (no replay); on mismatch it writes back the major
@@ -7097,6 +7130,8 @@ impl OpenLessBackend {
 
         if (previous.vocabulary_learning_enabled && !preferences.vocabulary_learning_enabled)
             || previous.vocabulary_learning_settings != preferences.vocabulary_learning_settings
+            || (previous.vocabulary_learning_settings.auto_learn
+                && previous.decision_settings != preferences.decision_settings)
         {
             self.vocabulary_learning_epoch
                 .fetch_add(1, Ordering::AcqRel);
@@ -7734,20 +7769,19 @@ impl OpenLessBackend {
             }
         }
         self.disarm_edit_observation();
+        let preferences = self.get_preferences();
         if !enabled
-            || !self.get_preferences().vocabulary_learning_enabled
+            || !preferences.vocabulary_learning_enabled
             || !matches!(insert_outcome, Some(InsertOutcome::Inserted))
             || typed_text.trim().is_empty()
         {
             return;
         }
         let expected_generation = self.edit_observation_generation.load(Ordering::Acquire);
-        let settings = self
-            .get_preferences()
-            .vocabulary_learning_settings
-            .normalized();
+        let settings = preferences.vocabulary_learning_settings.normalized();
         let sink = Arc::new(CoreEditObservationSink {
             settings,
+            decision_settings: preferences.decision_settings,
             expected_generation,
             generation: Arc::clone(&self.edit_observation_generation),
             typed_text: typed_text.to_string(),
@@ -7767,7 +7801,9 @@ impl OpenLessBackend {
             pending_auto_learned: Arc::clone(&self.pending_auto_learned),
             task_spawner: Arc::clone(&self.deps.task_spawner),
         });
-        if let Some(pcm) = pcm {
+        if let Some(pcm) =
+            pcm.filter(|_| settings.auto_learn && sink.decision_settings.supports_audio())
+        {
             self.recent_learning_audio
                 .lock()
                 .expect("learning audio lock poisoned")
@@ -10389,6 +10425,7 @@ mod tests {
         let now = std::time::Instant::now();
         let sink = CoreEditObservationSink {
             settings: crate::shared_types::VocabularyLearningSettings::default(),
+            decision_settings: Default::default(),
             expected_generation: backend.edit_observation_generation.load(Ordering::Acquire),
             generation: Arc::clone(&backend.edit_observation_generation),
             typed_text: "请用 codx 重构这个函数".into(),
@@ -10475,16 +10512,18 @@ mod tests {
             socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
         });
         let edit = crate::host_document::minimal_edit("use Vocalum", "use VocaLoom").unwrap();
-        sink.decide_terms(
-            &endpoint,
-            edit,
-            vec![crate::host_document::LearnedRule {
-                pattern: "Vocalum".into(),
-                replacement: "VocaLoom".into(),
-            }],
-            None,
-        )
-        .await;
+        let mut failing_sink = sink.clone();
+        failing_sink.decision_settings.base_url = endpoint;
+        failing_sink
+            .decide_terms(
+                edit,
+                vec![crate::host_document::LearnedRule {
+                    pattern: "Vocalum".into(),
+                    replacement: "VocaLoom".into(),
+                }],
+                None,
+            )
+            .await;
         server.join().unwrap();
         assert_eq!(
             backend.window_temp_vocab.lock().unwrap().terms("a", now),
@@ -10532,7 +10571,13 @@ mod tests {
         let old: UserPreferences = serde_json::from_str("{}").unwrap();
         assert!(!old.vocabulary_learning_enabled);
         assert_eq!(old.vocabulary_learning_settings, Default::default());
+        assert_eq!(old.decision_settings, Default::default());
+        assert!(old.decision_settings.supports_audio());
         let prefs: UserPreferences = serde_json::from_value(serde_json::json!({
+            "decisionSettings": {
+                "protocol": "openrouter", "baseUrl": "https://example.com",
+                "model": "test/audio", "supportsAudio": false
+            },
             "vocabularyLearningSettings": {
                 "observationSeconds": 0, "suggestionSeconds": 999, "maxPhraseChars": 99
             }
@@ -10547,6 +10592,8 @@ mod tests {
             restored.vocabulary_learning_settings,
             prefs.vocabulary_learning_settings
         );
+        assert_eq!(restored.decision_settings, prefs.decision_settings);
+        assert!(!restored.decision_settings.supports_audio());
     }
 
     #[test]
@@ -10566,6 +10613,7 @@ mod tests {
             .unwrap();
         let sink = CoreEditObservationSink {
             settings: backend.get_preferences().vocabulary_learning_settings,
+            decision_settings: Default::default(),
             expected_generation: backend.edit_observation_generation.load(Ordering::Acquire),
             generation: Arc::clone(&backend.edit_observation_generation),
             typed_text: "甲".repeat(13),
@@ -10632,6 +10680,7 @@ mod tests {
                 auto_learn: false,
                 ..backend.get_preferences().vocabulary_learning_settings
             },
+            decision_settings: Default::default(),
             expected_generation: backend.edit_observation_generation.load(Ordering::Acquire),
             generation: Arc::clone(&backend.edit_observation_generation),
             typed_text: "你好，ZIP和codx".into(),

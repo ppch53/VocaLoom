@@ -1729,6 +1729,8 @@ interface CredentialFieldProps {
   mask?: boolean;
   defaultValue?: string;
   trailing?: ReactNode;
+  inlineAction?: ReactNode;
+  preference?: { value: string; save: (value: string) => Promise<void> };
   onValueChange?: (value: string) => void;
   /** Fires only when the user directly edits the field; initial read, copy, and show/hide do not trigger it. */
   onUserMutation?: () => void;
@@ -1747,6 +1749,8 @@ export function CredentialField({
   mask,
   defaultValue,
   trailing,
+  inlineAction,
+  preference,
   onValueChange,
   onUserMutation,
   options,
@@ -1755,6 +1759,8 @@ export function CredentialField({
 }: CredentialFieldProps) {
   const fieldId = useId();
   const { t } = useTranslation();
+  const preferenceValue = preference?.value;
+  const usesPreference = preferenceValue !== undefined;
   // Let the host ChannelModal settle this field's pending debounced writes before close/switch (#1044 semantics).
   const form = useContext(ProviderFormContext);
   const [value, setValue] = useState('');
@@ -1796,6 +1802,7 @@ export function CredentialField({
   };
 
   useEffect(() => {
+    if (usesPreference) return;
     let cancelled = false;
     setLoaded(false);
     setDirty(false);
@@ -1823,7 +1830,14 @@ export function CredentialField({
     return () => {
       cancelled = true;
     };
-  }, [account, provider, onValueChange]);
+  }, [account, provider, onValueChange, usesPreference]);
+
+  useEffect(() => {
+    if (preferenceValue === undefined || dirty) return;
+    setValue(preferenceValue);
+    onValueChange?.(preferenceValue);
+    setLoaded(true);
+  }, [preferenceValue, dirty, onValueChange]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -1864,7 +1878,7 @@ export function CredentialField({
       // Write in edit order; an older request finishing must not mark the newer value as saved.
       const write = saveQueue.current
         .catch(() => undefined)
-        .then(() => setCredential(account, v, provider));
+        .then(() => (preference ? preference.save(v) : setCredential(account, v, provider)));
       saveQueue.current = write;
       await write;
       if (!mountedRef.current || revision !== editRevision.current) return;
@@ -2075,6 +2089,7 @@ export function CredentialField({
             >
               <Icon name="copy" size={14} />
             </button>
+            {inlineAction}
             {/* readError is a persistent "field unreadable" error and stays in place to tell the
               user the field is unavailable; other transient states (saving / saved / saveError /
               copied / copyError) go through emitSaved to the unified top-right toast instead of
@@ -2107,7 +2122,7 @@ export function CredentialField({
   );
 }
 
-const miniBtnStyle: CSSProperties = {
+export const miniBtnStyle: CSSProperties = {
   height: 32,
   padding: '0 12px',
   border: '0.5px solid var(--ol-line-strong)',

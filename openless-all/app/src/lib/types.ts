@@ -380,6 +380,15 @@ export interface AudioDspConfig {
   processingOrder: AudioDspStage[];
 }
 
+export type DecisionProtocol = 'gemini' | 'openrouter' | 'typesafe' | 'openai';
+
+export interface DecisionSettings {
+  protocol: DecisionProtocol;
+  baseUrl: string;
+  model: string;
+  supportsAudio: boolean | null;
+}
+
 export interface UserPreferences {
   hotkey: HotkeyBinding;
   dictationHotkey: ShortcutBinding;
@@ -598,6 +607,7 @@ export interface UserPreferences {
     /** Added plus removed characters above this multiple of the original discard it. Default 2.0. */
     changedRatio: number;
   };
+  decisionSettings?: DecisionSettings;
   /** Whether Overview shows the yearly activity heatmap card. Default true; turning it off only hides the card, activity counting continues. */
   showOverviewActivityHeatmap: boolean;
   /** Readable layout: wraps same-row controls on small screens or large fonts to avoid horizontal overflow. Default false. */

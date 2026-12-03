@@ -327,6 +327,14 @@ impl CredentialKey {
     }
 }
 
+pub(crate) fn decision_api_key() -> CredentialKey {
+    CredentialKey {
+        namespace: CredentialNamespace::Application,
+        provider_id: None,
+        account: DECISION_API_KEY_ACCOUNT.into(),
+    }
+}
+
 /// Secret value with deliberately redacted diagnostics and no serde support.
 ///
 /// Hosts may expose the value only from an explicitly authorised settings

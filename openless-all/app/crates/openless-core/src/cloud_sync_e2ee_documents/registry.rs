@@ -831,6 +831,13 @@ pub const PREFERENCE_FIELDS: &[PreferenceField] = &[
         reason: "local_consent_or_secret",
     },
     PreferenceField {
+        rust_name: "decision_settings",
+        key: "decisionSettings",
+        class: PreferenceClass::Excluded,
+        shape: PreferenceShape::Object,
+        reason: "local_consent_or_secret",
+    },
+    PreferenceField {
         rust_name: "show_overview_activity_heatmap",
         key: "showOverviewActivityHeatmap",
         class: PreferenceClass::Portable,

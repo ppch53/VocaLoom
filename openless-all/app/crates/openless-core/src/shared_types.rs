@@ -877,6 +877,8 @@ pub struct UserPreferences {
     pub vocabulary_learning_enabled: bool,
     #[serde(default)]
     pub vocabulary_learning_settings: VocabularyLearningSettings,
+    #[serde(default)]
+    pub decision_settings: crate::decision::DecisionSettings,
     /// Whether the Overview shows the "yearly activity" heatmap card.
     /// Default true; turning it off only hides the card — activity keeps
     /// being recorded (persistence/activity.rs), so the full year's data is
@@ -1271,6 +1273,7 @@ struct UserPreferencesWire {
     #[serde(default)]
     vocabulary_learning_enabled: bool,
     vocabulary_learning_settings: VocabularyLearningSettings,
+    decision_settings: crate::decision::DecisionSettings,
     #[serde(default = "default_true")]
     show_overview_activity_heatmap: bool,
     #[serde(default)]
@@ -1479,6 +1482,7 @@ impl Default for UserPreferencesWire {
             cursor_context_enabled: prefs.cursor_context_enabled,
             vocabulary_learning_enabled: prefs.vocabulary_learning_enabled,
             vocabulary_learning_settings: prefs.vocabulary_learning_settings,
+            decision_settings: prefs.decision_settings.clone(),
             show_overview_activity_heatmap: prefs.show_overview_activity_heatmap,
             stacked_row_layout: prefs.stacked_row_layout,
             conservative_layout: prefs.conservative_layout,
@@ -1722,6 +1726,7 @@ impl<'de> Deserialize<'de> for UserPreferences {
             cursor_context_enabled: wire.cursor_context_enabled,
             vocabulary_learning_enabled: wire.vocabulary_learning_enabled,
             vocabulary_learning_settings: wire.vocabulary_learning_settings.normalized(),
+            decision_settings: wire.decision_settings,
             show_overview_activity_heatmap: wire.show_overview_activity_heatmap,
             stacked_row_layout: wire.stacked_row_layout,
             conservative_layout: wire.conservative_layout,
@@ -2108,6 +2113,7 @@ impl Default for UserPreferences {
             cursor_context_enabled: true,
             vocabulary_learning_enabled: false,
             vocabulary_learning_settings: VocabularyLearningSettings::default(),
+            decision_settings: crate::decision::DecisionSettings::default(),
             show_overview_activity_heatmap: true,
             stacked_row_layout: false,
             conservative_layout: false,
