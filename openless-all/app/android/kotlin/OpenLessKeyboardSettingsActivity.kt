@@ -18,6 +18,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -47,6 +48,26 @@ class OpenLessKeyboardSettingsActivity : Activity() {
             setPadding(voiceDp(3), voiceDp(5), voiceDp(3), voiceDp(12))
             accessibilityHeading()
         })
+        layout.addView(card(voiceUi("系统输入法", "System input method")) {
+            val inputMethods = getSystemService(InputMethodManager::class.java)
+            val active = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+                ?.startsWith("$packageName/") == true
+            val enabled = inputMethods?.enabledInputMethodList?.any { it.packageName == packageName } == true
+            val status = when {
+                active -> voiceUi("正在使用 VocaLoom", "VocaLoom is active")
+                enabled -> voiceUi("已启用，当前使用其他输入法", "Enabled, another keyboard is active")
+                else -> voiceUi("请先在系统设置启用 VocaLoom", "Enable VocaLoom in system settings")
+            }
+            addView(voiceLabel(status, 14f, voiceMuted))
+            link(voiceUi("管理输入法", "Manage input methods")) {
+                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            }
+            if (enabled && !active) {
+                link(voiceUi("选择当前输入法", "Choose the active keyboard")) {
+                    inputMethods?.showInputMethodPicker()
+                }
+            }
+        }, cardParams())
         layout.addView(card(voiceUi("键盘切换", "Keyboard switching")) {
             toggle(voiceUi("切回后自动开录", "Record when switching back"),
                 "vocaloom_auto_record_on_switch", VocaLoomSwitchBridge.isAutoRecordOnSwitchEnabled(this@OpenLessKeyboardSettingsActivity)) {

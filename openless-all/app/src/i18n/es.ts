@@ -1406,6 +1406,8 @@ export const es: typeof zhCN = {
       title: 'Almacenamiento de datos',
       desc: 'Historial de conversaciones y contexto guardados en este dispositivo.',
       cursorContextLabel: 'Contexto del cursor (experimental)',
+      androidCursorContextDesc:
+        'Envía el texto cercano al cursor y un extracto de la pantalla visible al proveedor que ajusta la transcripción. Los campos de contraseña y las aplicaciones sensibles conocidas están protegidos. El aprendizaje tiene su propio ajuste.',
       cursorContextDesc:
         'Envía un fragmento breve del texto cercano al cursor al modelo como referencia para nombres propios, homófonos y pronombres al pulir (macOS / Windows / Android). El dictado, las notas rápidas y las notas en la nube lo usan, pero el contexto en sí nunca se guarda en notas, historial ni registros; con un modelo en la nube se envía a ese proveedor junto con la solicitud de pulido. Es independiente del aprendizaje local. Se excluyen contraseñas, terminales y aplicaciones sensibles conocidas.',
     },
@@ -2197,6 +2199,8 @@ export const es: typeof zhCN = {
       androidImeDisabled: 'Sin activar',
       androidOverlayLabel: 'Ventana flotante',
       androidAccessibilityLabel: 'Servicio de accesibilidad',
+      androidVoiceKeyboardAccessibility:
+        'Activa el botón de cambio en la barra de sugerencias. Si el aprendizaje está activo, VocaLoom también detecta las correcciones manuales.',
       androidAccessibilityImpact:
         'Actívalo para insertar los resultados en el campo actual sin cambiar de teclado. Si está desactivado, los resultados se copian al portapapeles para pegarlos manualmente.',
       androidAccessibilityGrantedStale: 'Autorizado, sin conexión',
@@ -2371,7 +2375,10 @@ export const es: typeof zhCN = {
     inputMethod: {
       guidanceTitle: 'Método de entrada de VocaLoom',
       enableSystemIme:
-        'En Ajustes de Android → Teclado / Métodos de entrada, activa OpenLess Voice y selecciónalo cuando lo necesites.',
+        'En Ajustes de Android → Teclado / Métodos de entrada, activa VocaLoom y selecciónalo cuando lo necesites.',
+      openVoiceKeyboard: 'Abrir los ajustes del teclado de VocaLoom',
+      voiceKeyboardSwitching:
+        'Configura el inicio automático de la grabación al volver y el botón de la barra de sugerencias. Shizuku permite volver directamente a VocaLoom.',
       longPressLogo:
         'En el teclado de VocaLoom, mantén pulsado el logo de la esquina superior izquierda para abrir los ajustes nativos del teclado.',
     },
@@ -2624,7 +2631,7 @@ export const es: typeof zhCN = {
     },
     descriptions: {
       general: 'Elige un micrófono, ajusta la grabación y la entrada de texto o conecta tu móvil.',
-      inputMethod: 'Configura la superposición y el método de entrada de Android.',
+      inputMethod: 'Activa el teclado de voz de VocaLoom y configura el cambio de teclado.',
       shortcuts: 'Configura atajos y elige qué sucede al seleccionar texto.',
       services:
         'Elige servicios de reconocimiento de voz y procesamiento de texto. Administra canales, modelos locales y conexiones.',

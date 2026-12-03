@@ -6,43 +6,47 @@ const source = readFileSync(
   new URL('../android/kotlin/OpenLessImeService.kt', import.meta.url),
   'utf8',
 );
-const keyboardKey = source.slice(
-  source.indexOf('internal fun keyboardKey('),
-  source.indexOf('private fun keyRepeatIntervalMs('),
-);
-
-test('a fresh key press clears click suppression left by an out-of-bounds swipe', () => {
-  const down = keyboardKey.match(
-    /MotionEvent\.ACTION_DOWN -> \{([\s\S]*?)MotionEvent\.ACTION_MOVE/,
-  );
-  assert.ok(down, 'keyboardKey must handle ACTION_DOWN');
+test('a mic tap cancels pending auto-start and toggles recording', () => {
   assert.match(
-    down[1],
-    /suppressNextClick = false/,
-    'an out-of-bounds swipe has no native click to clear suppression before the next tap',
+    source,
+    /mic = VoiceKey\(\).apply \{\s*setOnClickListener \{\s*handler\.removeCallbacks\(autoStart\)\s*if \(phase == Phase\.Recording\) stopDictation\(\) else startDictation\(\)/,
+  );
+  assert.match(
+    source,
+    /isEnabled = canSpeak && phase != Phase\.Processing/,
   );
 });
 
-test('a swipe still suppresses the click from the same touch sequence', () => {
-  assert.match(
-    keyboardKey,
-    /if \(event\.actionMasked == MotionEvent\.ACTION_UP && swipePreviewShown\) \{\s*swipeSpecOf\(trackedView\)\?\.first\?\.invoke\(\)\s*suppressNextClick = true/,
+test('only a completed single-pointer horizontal swipe switches the keyboard', () => {
+  const panel = source.slice(
+    source.indexOf('private inner class SwipePanel'),
+    source.indexOf('private inner class BrandMark'),
   );
   assert.match(
-    keyboardKey,
-    /setOnClickListener \{\s*if \(suppressNextClick\) \{\s*suppressNextClick = false\s*\} else \{\s*action\(\)/,
+    panel,
+    /singlePointer && abs\(event\.x - startX\) >= threshold && abs\(event\.x - startX\) > abs\(event\.y - startY\)/,
   );
+  assert.match(
+    panel,
+    /MotionEvent\.ACTION_DOWN -> \{\s*startX = event\.x\s*startY = event\.y\s*singlePointer = true/,
+  );
+  assert.match(panel, /MotionEvent\.ACTION_MOVE -> if \(horizontal\(event, slop\)\) return true/);
+  assert.match(
+    panel,
+    /MotionEvent\.ACTION_UP -> \{\s*if \(horizontal\(event, voiceDp\(72\)\)\) switchToTypingKeyboard\(\)\s*singlePointer = false/,
+  );
+  assert.match(panel, /MotionEvent\.ACTION_POINTER_DOWN, MotionEvent\.ACTION_CANCEL -> singlePointer = false/);
 });
 
-test('a reused English letter panel synchronizes Shift even when its state does not change', () => {
-  const startView = source.slice(
-    source.indexOf('override fun onStartInputView('),
-    source.indexOf('private fun keyboardFootprintKey('),
+test('backspace repeats only while pressed and clears its timer on release or cancellation', () => {
+  const backspace = source.slice(
+    source.indexOf('private fun deleteKey('),
+    source.indexOf('private fun switchToTypingKeyboard('),
   );
-  assert.match(startView, /updateAutoShift\(refresh = false\)/);
+  assert.match(backspace, /key\([^\n]+::deleteBackward\)/);
+  assert.match(backspace, /if \(!isPressed \|\| !isAttachedToWindow\) return/);
   assert.match(
-    startView,
-    /else if \(inputMode == InputMode\.ENGLISH && englishLayer == EnglishLayer\.LETTERS\) \{\s*applyShiftState\(\)/,
-    'onStartInput resets automatic Shift before a cached panel is shown again',
+    backspace,
+    /MotionEvent\.ACTION_UP \|\| event\.actionMasked == MotionEvent\.ACTION_CANCEL\) \{\s*removeCallbacks\(repeat\)/,
   );
 });

@@ -47,6 +47,24 @@ pub fn open_android_local_migration() -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn open_android_keyboard_settings() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::jni::android::with_android_env(|env, context| {
+            crate::android::jni::android::start_activity_class(
+                env,
+                context,
+                "com.openless.app.OpenLessKeyboardSettingsActivity",
+            )
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("Android voice keyboard settings are unavailable on this platform".to_owned())
+    }
+}
+
+#[tauri::command]
 pub fn hide_android_overlay() -> Result<(), String> {
     crate::android::hide_android_overlay()
 }

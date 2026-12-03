@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AndroidPermissionsPanel } from '@android/components/AndroidPermissionsPanel';
+import { AndroidVoiceKeyboardSettings } from '@android/components/AndroidVoiceKeyboardSettings';
 import {
   checkAndroidMicrophoneAccess,
   requestAndroidMicrophoneAccess,
@@ -16,8 +17,7 @@ interface OnboardingProps {
   onComplete: () => void | Promise<void>;
 }
 
-type AndroidStepId =
-  'microphone' | 'accessibility' | 'overlayPermission' | 'overlayConfig' | 'asr' | 'llm';
+type AndroidStepId = 'microphone' | 'accessibility' | 'inputMethod' | 'asr' | 'llm';
 
 export function Onboarding({ onComplete }: OnboardingProps) {
   const { t } = useTranslation();
@@ -55,14 +55,9 @@ function AndroidOnboarding({ onComplete }: OnboardingProps) {
         desc: t('onboarding.androidSteps.accessibilityDesc'),
       },
       {
-        id: 'overlayPermission',
-        title: t('onboarding.androidSteps.overlayPermissionTitle'),
-        desc: t('onboarding.androidSteps.overlayPermissionDesc'),
-      },
-      {
-        id: 'overlayConfig',
-        title: t('onboarding.androidSteps.overlayConfigTitle'),
-        desc: t('onboarding.androidSteps.overlayConfigDesc'),
+        id: 'inputMethod',
+        title: t('settings.inputMethod.guidanceTitle'),
+        desc: t('settings.inputMethod.enableSystemIme'),
       },
       {
         id: 'asr',
@@ -193,17 +188,10 @@ function AndroidStepContent({ step }: { step: AndroidStepId }) {
       </AndroidStepCard>
     );
   }
-  if (step === 'overlayPermission') {
+  if (step === 'inputMethod') {
     return (
       <AndroidStepCard>
-        <AndroidPermissionsPanel mode="overlayPermission" />
-      </AndroidStepCard>
-    );
-  }
-  if (step === 'overlayConfig') {
-    return (
-      <AndroidStepCard>
-        <AndroidPermissionsPanel mode="overlayConfig" />
+        <AndroidVoiceKeyboardSettings />
       </AndroidStepCard>
     );
   }

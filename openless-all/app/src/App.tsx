@@ -556,7 +556,7 @@ function ReadyApp({
           <div style={{ width: '100%', height: '100%', minWidth: 0, position: 'relative' }}>
             {gate === 'ready' && (
               <div className="ol-main-arrival">
-                <FloatingShell os={os} />
+                <FloatingShell os={os} platform={platformCaps?.platform} />
               </div>
             )}
             {(gate === 'onboarding' || onboardingHandoff) && (

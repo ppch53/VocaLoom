@@ -273,8 +273,7 @@ export function AndroidPermissionsPanel({ mode = 'all' }: AndroidPermissionsPane
     }
   };
 
-  const showOverlayPermission =
-    mode === 'all' || mode === 'permissionsOnly' || mode === 'overlayPermission';
+  const showOverlayPermission = mode === 'all' || mode === 'overlayPermission';
   const showAccessibility =
     mode === 'all' || mode === 'permissionsOnly' || mode === 'accessibility';
   const showOverlayConfig = mode === 'all' || mode === 'overlayConfig';
@@ -376,7 +375,11 @@ export function AndroidPermissionsPanel({ mode = 'all' }: AndroidPermissionsPane
                 textAlign: hintAlign,
               }}
             >
-              {t('settings.permissions.androidAccessibilityImpact')}
+              {t(
+                mode === 'all'
+                  ? 'settings.permissions.androidAccessibilityImpact'
+                  : 'settings.permissions.androidVoiceKeyboardAccessibility',
+              )}
             </span>
           </div>
         </SettingRow>

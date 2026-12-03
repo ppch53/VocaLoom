@@ -6,6 +6,7 @@ import {
   resolveServiceView,
   visibleAdvancedPages,
 } from './navigation';
+import { ANDROID_MAIN_TABS, visibleShellTab } from '../../lib/navLabels';
 
 const assert = {
   deepEqual(actual: unknown, expected: unknown, message: string) {
@@ -91,8 +92,43 @@ assert.equal(
 );
 assert.deepEqual(
   visibleAdvancedPages('android', 'android').map((item) => item.id),
-  ['testingFeatures', 'vocabularyLearning', 'customSyncServer', 'debug'],
-  'the pipeline switch lives in Services on every platform',
+  ['vocabularyLearning', 'customSyncServer'],
+  'Android retains vocabulary learning and the custom E2EE server entry',
+);
+assert.equal(
+  visibleSettingsSections(true, 'android').some((item) => item.id === 'shortcuts'),
+  false,
+  'Android hides desktop shortcuts even with inconsistent capability flags',
+);
+assert.deepEqual(
+  availableServiceViews(true, 'mac', 'android'),
+  ['llm', 'asr', 'omni', 'connections'],
+  'Android services only show cloud providers and connections',
+);
+assert.equal(
+  availableServiceViews(true, 'mac', 'desktop').includes('models'),
+  true,
+  'macOS retains its existing model navigation',
+);
+assert.deepEqual(
+  ANDROID_MAIN_TABS.map((item) => item.id),
+  ['overview', 'history', 'vocab', 'style'],
+  'Android navigation uses the core pages and the settings action',
+);
+for (const tab of [
+  'marketplace',
+  'translation',
+  'selectionAsk',
+  'quickNote',
+  'localAsr',
+] as const) {
+  assert.equal(visibleShellTab(tab, 'android'), 'overview', `Android does not navigate to ${tab}`);
+  assert.equal(visibleShellTab(tab, 'desktop'), tab, `desktop still navigates to ${tab}`);
+}
+assert.equal(
+  visibleShellTab('corrections', 'android'),
+  'corrections',
+  'manual replacements remain reachable from the dictionary',
 );
 console.log('settings navigation tests passed');
 

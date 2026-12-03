@@ -13,7 +13,7 @@ import {
   removeCorrectionRule,
   setCorrectionRuleEnabled,
 } from '../lib/ipc';
-import type { CorrectionRule } from '../lib/types';
+import type { CorrectionRule, PlatformKind } from '../lib/types';
 import { useMobileLayout } from '../lib/useMobileLayout';
 import { Btn, Card, PageHeader } from './_atoms';
 
@@ -31,9 +31,13 @@ function isSupportedCorrectionRule(pattern: string, replacement: string) {
   return true;
 }
 
-export function Corrections() {
+export function Corrections({
+  platform,
+  onBackToVocabulary,
+}: { platform?: PlatformKind; onBackToVocabulary?: () => void } = {}) {
   const { t } = useTranslation();
   const mobile = useMobileLayout();
+  const android = platform === 'android';
   const [rules, setRules] = useState<CorrectionRule[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [onlyLearnedRules, setOnlyLearnedRules] = useState(false);
@@ -114,7 +118,9 @@ export function Corrections() {
   };
 
   const learnedRuleCount = rules.filter((r) => r.source === 'learned').length;
-  const visibleRules = onlyLearnedRules ? rules.filter((r) => r.source === 'learned') : rules;
+  let visibleRules = rules;
+  if (android) visibleRules = rules.filter((rule) => rule.source !== 'learned');
+  else if (onlyLearnedRules) visibleRules = rules.filter((rule) => rule.source === 'learned');
 
   const onToggleCorrectionRule = async (rule: CorrectionRule) => {
     const next = !rule.enabled;
@@ -134,6 +140,11 @@ export function Corrections() {
         desc={t('vocab.corrections.tip')}
         right={
           <div style={{ display: 'flex', gap: 8 }}>
+            {android && onBackToVocabulary && (
+              <Btn variant="ghost" size="sm" onClick={onBackToVocabulary}>
+                {t('vocab.title')}
+              </Btn>
+            )}
             <Btn icon="refresh" variant="ghost" size="sm" onClick={() => void refresh()}>
               {t('common.refresh')}
             </Btn>
@@ -188,7 +199,7 @@ export function Corrections() {
               {t('common.add')}
             </Btn>
           </div>
-          {learnedRuleCount > 0 && (
+          {!android && learnedRuleCount > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <label
                 style={{

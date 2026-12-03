@@ -1329,6 +1329,8 @@ export const zhCN = {
       cursorContextLabel: '光标上下文（实验）',
       cursorContextDesc:
         '润色时把光标附近的一小段文字发给模型作参考，用于专有词、同音词和指代的判断（macOS / Windows / Android）。听写、速记和云笔记都会参考，但上下文本身不会写入笔记、历史或日志；使用云端模型时会随本次润色请求发送给该模型服务。此开关与本地手改学词独立；排除密码框、终端及已知敏感应用。',
+      androidCursorContextDesc:
+        '将光标附近文字和经提炼的当前屏幕可见内容随润色请求发给所选服务。密码框和已知敏感应用受隐私门禁保护。手改学词可单独设置。',
     },
     localMigration: {
       title: '本地配置迁移',
@@ -2039,6 +2041,7 @@ export const zhCN = {
       androidImeDisabled: '未启用',
       androidOverlayLabel: '悬浮窗',
       androidAccessibilityLabel: '无障碍服务',
+      androidVoiceKeyboardAccessibility: '支持候选栏的语音切换键。开启学词后，还可识别手动纠错。',
       androidAccessibilityImpact:
         '开启后可在不切换键盘的情况下把结果输出到当前输入框；不开启时仍会复制到剪贴板，需要手动粘贴。',
       androidAccessibilityGrantedStale: '已授权，未连接',
@@ -2197,7 +2200,10 @@ export const zhCN = {
     },
     inputMethod: {
       guidanceTitle: 'VocaLoom 输入法',
-      enableSystemIme: '请在系统设置 → 键盘 / 输入法中启用 OpenLess Voice，并在需要时切换到它。',
+      enableSystemIme: '在 Android 系统键盘设置中启用 VocaLoom，再将它选为当前输入法。',
+      openVoiceKeyboard: '打开 VocaLoom 键盘设置',
+      voiceKeyboardSwitching:
+        '在键盘设置中开启切回后自动录音，设置选词栏切换格和纵向位置。授权 Shizuku 后可直接切回。',
       longPressLogo: '在 VocaLoom 输入法键盘中长按左上角的 logo，可打开原生键盘设置。',
     },
     advanced: {
@@ -2428,7 +2434,7 @@ export const zhCN = {
     },
     descriptions: {
       general: '选择麦克风、设置录音方式与文字输入，也可连接手机输入。',
-      inputMethod: '配置 Android 悬浮窗和输入法，快速开始手机端输入。',
+      inputMethod: '启用 VocaLoom 语音键盘，并配置键盘切换。',
       shortcuts: '搜索、分类与自定义各功能的快捷键。',
       services: '选择语音识别与文字处理服务，管理渠道、本地模型和网络连接。',
       appearance: '调整主题、页面排版和界面语言，让阅读更舒服。',
