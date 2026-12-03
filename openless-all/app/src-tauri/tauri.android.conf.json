@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OpenLess",
+  "productName": "VocaLoom",
   "identifier": "com.openless.app",
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "OpenLess",
+        "title": "VocaLoom",
         "width": 1240,
         "height": 800,
         "minWidth": 360,
