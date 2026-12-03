@@ -70,6 +70,48 @@ pub async fn list_provider_models(
         })
 }
 
+#[tauri::command]
+pub fn preview_decision_endpoint(
+    protocol: openless_core::decision::DecisionProtocol,
+    base_url: String,
+) -> openless_core::decision::DecisionEndpointPreview {
+    openless_core::decision::preview_decision_endpoint(protocol, &base_url)
+}
+
+#[tauri::command]
+pub async fn list_decision_models(
+    core: CoreState<'_>,
+    protocol: openless_core::decision::DecisionProtocol,
+    base_url: String,
+    api_key: Option<String>,
+) -> Result<openless_core::decision::DecisionModelsResult, String> {
+    core.list_decision_models(
+        protocol,
+        &base_url,
+        api_key.map(openless_core::SecretValue::new),
+    )
+    .await
+    .map_err(|error| error.message)
+}
+
+#[tauri::command]
+pub async fn test_decision_connection(
+    core: CoreState<'_>,
+    protocol: openless_core::decision::DecisionProtocol,
+    base_url: String,
+    model: String,
+    api_key: Option<String>,
+) -> Result<openless_core::decision::DecisionConnectionResult, String> {
+    Ok(core
+        .test_decision_connection(
+            protocol,
+            &base_url,
+            &model,
+            api_key.map(openless_core::SecretValue::new),
+        )
+        .await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -147,6 +147,7 @@ export let mockSettings: UserPreferences = {
     removedRatio: 0.5,
     changedRatio: 2.0,
   },
+  decisionSettings: { protocol: 'gemini', baseUrl: '', model: '', supportsAudio: null },
   showOverviewActivityHeatmap: true,
   stackedRowLayout: false,
   conservativeLayout: false,

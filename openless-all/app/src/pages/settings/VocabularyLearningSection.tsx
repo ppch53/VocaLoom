@@ -5,7 +5,7 @@ import { SelectLite } from '../../components/ui/SelectLite';
 import type { UserPreferences } from '../../lib/types';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
 import { Card } from '../_atoms';
-import { CredentialField } from './ProvidersSection';
+import { DecisionProviderSettings } from './DecisionProviderSettings';
 import { btnGhostStyle, ExperimentalSectionTitle, SettingRow, Toggle } from './shared';
 
 const defaults = {
@@ -80,19 +80,7 @@ export function VocabularyLearningSection() {
           />
         </SettingRow>
       )}
-      {isMac && (
-        <>
-          <CredentialField
-            label={t('settings.vocabularyLearning.decisionKeyLabel')}
-            account="decision.api_key"
-            mono
-            mask
-          />
-          <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ol-ink-3)' }}>
-            {t('settings.vocabularyLearning.decisionKeyHint')}
-          </p>
-        </>
-      )}
+      {isMac && <DecisionProviderSettings />}
       {visibleParameters.map(({ key, min, max, unit }) => (
         <SettingRow
           key={key}
