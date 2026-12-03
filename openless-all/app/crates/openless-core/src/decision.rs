@@ -344,10 +344,12 @@ fn request_body(protocol: DecisionProtocol, model: &str, text: &str, audio: Opti
     json!({ "model": model, "state": state, "questions": questions })
 }
 
-/// Classify only the changed words, adding a pronunciation check when the model can use the clip.
+/// Classify the edit with its local sentence context, adding a pronunciation check when the model can use the clip.
 pub(crate) async fn judge(
     settings: &DecisionSettings,
     key: Option<&SecretValue>,
+    before: &str,
+    after: &str,
     rule: &LearnedRule,
     pcm: Option<&[u8]>,
 ) -> Result<LearningRoute, BackendError> {
@@ -360,7 +362,7 @@ pub(crate) async fn judge(
         .transpose()?
         .map(|wav| base64::engine::general_purpose::STANDARD.encode(wav));
     let text = format!(
-        "[本地词级改动]\n{:?} → {:?}\n候选词：{:?}",
+        "[听写落地原文]\n{before}\n\n[用户手改后最终文本]\n{after}\n\n[本地词级改动]\n{:?} → {:?}\n候选词：{:?}",
         rule.pattern, rule.replacement, rule.replacement
     );
     request_decision(
@@ -846,7 +848,7 @@ mod tests {
             ..Default::default()
         };
         for key in [None, Some(SecretValue::new("  "))] {
-            let result = judge(&settings, key.as_ref(), &rule(), Some(&[1, 0]))
+            let result = judge(&settings, key.as_ref(), "Use codx", "Use Codex", &rule(), Some(&[1, 0]))
                 .await
                 .unwrap();
             assert_eq!(result, LearningRoute::Temporary);
@@ -957,6 +959,8 @@ mod tests {
             let result = judge(
                 &settings,
                 Some(&SecretValue::new("fixture-key")),
+                "Use codx",
+                "Use Codex",
                 &rule(),
                 has_pcm.then_some(&[1, 0][..]),
             )
@@ -968,7 +972,8 @@ mod tests {
             assert!(request.headers.contains("x-goog-api-key: fixture-key"));
             let body = request.body;
             assert_eq!(body["model"], GEMINI_MODEL);
-            assert!(body["input"][0]["text"].as_str().unwrap().contains("Codex"));
+            let sent_text = body["input"][0]["text"].as_str().unwrap();
+            assert!(sent_text.contains("Use codx") && sent_text.contains("Use Codex"));
             assert_eq!(body["questions"]["learn_action"]["type"], "choice");
             if with_audio {
                 assert_eq!(body["questions"]["matches_audio"]["type"], "noul");
@@ -1016,6 +1021,8 @@ mod tests {
                     judge(
                         &settings,
                         Some(&SecretValue::new("fixture-key")),
+                        "Use codx",
+                        "Use Codex",
                         &rule(),
                         Some(&[1, 0])
                     )
@@ -1038,7 +1045,8 @@ mod tests {
                     3
                 );
                 if supports_audio {
-                    assert!(body["state"][0].as_str().unwrap().contains("Codex"));
+                    let sent_text = body["state"][0].as_str().unwrap();
+                    assert!(sent_text.contains("Use codx") && sent_text.contains("Use Codex"));
                     assert_eq!(body["state"][1]["type"], "input_audio");
                     assert_eq!(body["state"][1]["input_audio"]["format"], "wav");
                     assert_wav(&body["state"][1]["input_audio"]["data"]);
@@ -1047,7 +1055,8 @@ mod tests {
                         .unwrap();
                     assert!(criteria.contains_key("true") && criteria.contains_key("false"));
                 } else {
-                    assert!(body["state"].as_str().unwrap().contains("Codex"));
+                    let sent_text = body["state"].as_str().unwrap();
+                    assert!(sent_text.contains("Use codx") && sent_text.contains("Use Codex"));
                     assert!(body["questions"].get("matches_audio").is_none());
                 }
             }
@@ -1086,6 +1095,8 @@ mod tests {
                 judge(
                     &settings,
                     Some(&SecretValue::new("fixture-key")),
+                    "Use codx",
+                    "Use Codex",
                     &rule(),
                     Some(&[1, 0])
                 )
@@ -1099,7 +1110,8 @@ mod tests {
                 .headers
                 .contains("authorization: bearer fixture-key"));
             assert_eq!(request.body["model"], "gpt-6-luna");
-            assert!(request.body["input"].as_str().unwrap().contains("Codex"));
+            let sent_text = request.body["input"].as_str().unwrap();
+            assert!(sent_text.contains("Use codx") && sent_text.contains("Use Codex"));
             let questions = request.body["questions"].as_array().unwrap();
             assert_eq!(questions.len(), 1);
             assert_eq!(questions[0]["name"], "learn_action");

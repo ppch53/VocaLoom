@@ -2750,6 +2750,7 @@ impl CoreEditObservationSink {
 
     async fn decide_terms(
         &self,
+        edit: crate::host_document::EditPair,
         candidates: Vec<crate::host_document::LearnedRule>,
         audio: Option<Vec<u8>>,
     ) {
@@ -2765,6 +2766,8 @@ impl CoreEditObservationSink {
                 None
             }
         };
+        let original = format!("{}{}{}", edit.before, edit.source, edit.after);
+        let edited = format!("{}{}{}", edit.before, edit.target, edit.after);
         for candidate in candidates {
             if !self.learning_is_current() {
                 break;
@@ -2772,6 +2775,8 @@ impl CoreEditObservationSink {
             let route = decision::judge(
                 &self.decision_settings,
                 key.as_ref(),
+                &original,
+                &edited,
                 &candidate,
                 audio.as_deref(),
             )
@@ -2915,7 +2920,7 @@ impl EditObservationSink for CoreEditObservationSink {
         }
         let sink = self.clone();
         self.task_spawner.spawn(Box::pin(async move {
-            sink.decide_terms(candidates, audio).await;
+            sink.decide_terms(edit, candidates, audio).await;
         }));
         true
     }
@@ -10506,10 +10511,12 @@ mod tests {
             assert!(socket.read(&mut [0; 4096]).unwrap() > 0);
             socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
         });
+        let edit = crate::host_document::minimal_edit("use Vocalum", "use VocaLoom").unwrap();
         let mut failing_sink = sink.clone();
         failing_sink.decision_settings.base_url = endpoint;
         failing_sink
             .decide_terms(
+                edit,
                 vec![crate::host_document::LearnedRule {
                     pattern: "Vocalum".into(),
                     replacement: "VocaLoom".into(),
