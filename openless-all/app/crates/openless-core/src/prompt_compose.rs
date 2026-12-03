@@ -698,7 +698,11 @@ mod tests {
 
     #[test]
     fn the_envelope_keeps_recent_window_and_caret_text() {
-        let window = format!("Antigravity，{}\n{}", "头".repeat(3_000), "尾".repeat(300));
+        let window = format!(
+            "项目 Antigravity，{}\n{}",
+            "头".repeat(3_000),
+            "尾".repeat(300)
+        );
         let before = format!("{}{}", "远".repeat(100), "前".repeat(250));
         let after = format!("{}{}", "后".repeat(100), "远".repeat(100));
         let envelope = ContextEnvelope {

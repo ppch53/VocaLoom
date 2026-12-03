@@ -927,8 +927,6 @@ export const fr: typeof zhCN = {
   },
   autoLearned: {
     title: 'Appris',
-    analyzing: 'Analyse de la correction…',
-    undo: 'Annuler l’apprentissage {{pattern}} → {{replacement}}',
     undoLabel: 'Annuler',
     retry: 'Échec de l’annulation. Réessayez.',
     retryShort: 'Réessayer',
@@ -948,6 +946,12 @@ export const fr: typeof zhCN = {
     cleanUp: 'Nettoyer',
     restoreCleanup: 'Annuler le nettoyage',
     noCleanupSnapshot: 'Aucune sauvegarde de nettoyage pour le moment.',
+    cleanupSummary: 'Supprimés {{dropped}} · Fusionnés {{merged}} · Archivés {{archived}}',
+    cleanupNoChanges: 'Aucun nettoyage nécessaire',
+    cleanupBusy: 'Le nettoyage est en cours ou le dictionnaire a changé. Réessayez.',
+    cleanupPlanInvalid: 'Le modèle a renvoyé un plan de nettoyage invalide.',
+    cleanupProviderError:
+      'Le nettoyage a échoué. Vérifiez le canal de révision actif et réessayez.',
     selectAllVisible: 'Sélectionner les résultats actuels',
     selecting: 'Sélectionner',
     doneSelecting: 'Terminé',
@@ -1388,11 +1392,9 @@ export const fr: typeof zhCN = {
     },
     vocabularyLearning: {
       autoLearn: 'Apprendre automatiquement',
-      autoLearnHint:
-        'Sur macOS, le modèle de révision actuel évalue les corrections et enregistre les termes. Désactivez pour confirmer chaque suggestion.',
-      semanticDescription:
-        'Observe les modifications locales après la dictée. Sur macOS, le mode automatique envoie la dictée et le champ avant et après modification au modèle de révision actuel, puis permet une annulation limitée dans le temps. Le mode confirmation, Windows et Android conservent une observation locale et une confirmation individuelle. Les mots de passe, terminaux et applications sensibles sont exclus.',
-
+      decisionKeyLabel: 'Clé API Decision (offre payante Gemini)',
+      decisionKeyHint:
+        'Avec une clé, les corrections et l’audio disponible sont envoyés à Gemini. Sans clé, les termes restent temporaires dans cette fenêtre.',
       title: 'Apprendre des corrections',
       enabled: 'Activer l’apprentissage des corrections',
       observationSeconds: 'Durée d’observation',

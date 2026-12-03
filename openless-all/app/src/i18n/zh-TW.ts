@@ -862,8 +862,6 @@ export const zhTW: typeof zhCN = {
   },
   autoLearned: {
     title: '已學會',
-    analyzing: '正在分析詞條修改…',
-    undo: '撤銷學習 {{pattern}} → {{replacement}}',
     undoLabel: '撤銷',
     retry: '撤銷失敗，請重試',
     retryShort: '重試',
@@ -883,6 +881,11 @@ export const zhTW: typeof zhCN = {
     cleanUp: '整理詞典',
     restoreCleanup: '撤銷整理',
     noCleanupSnapshot: '目前沒有整理快照。',
+    cleanupSummary: '刪除 {{dropped}} · 合併 {{merged}} · 封存 {{archived}}',
+    cleanupNoChanges: '無需整理',
+    cleanupBusy: '正在整理或詞典已變更，請重試。',
+    cleanupPlanInvalid: '模型傳回的整理方案無效。',
+    cleanupProviderError: '詞典整理失敗，請檢查目前的潤色通道後重試。',
     selectAllVisible: '選取目前結果',
     selecting: '選取',
     doneSelecting: '完成',
@@ -1293,10 +1296,9 @@ export const zhTW: typeof zhCN = {
     },
     vocabularyLearning: {
       autoLearn: '自動學詞',
-      autoLearnHint: 'macOS 使用目前的潤色模型判斷詞語修正並自動加入詞典；關閉後逐條確認。',
-      semanticDescription:
-        '聽寫後觀察目前輸入框的局部修改。macOS 自動模式會將聽寫及修改前後文字傳送給目前的潤色模型判斷，學會後可限時撤銷；確認模式及 Windows、Android 維持本機觀察和逐條確認。排除密碼欄位、終端機及已知敏感應用程式。',
-
+      decisionKeyLabel: 'Decision API 金鑰（Gemini 付費級別）',
+      decisionKeyHint:
+        '填寫後會將手動修改與可用的錄音片段傳送給 Gemini 判斷。留空時只在目前視窗暫時記詞。',
       title: '手改學詞',
       enabled: '啟用手改學詞',
       observationSeconds: '觀察時長',

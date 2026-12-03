@@ -365,7 +365,7 @@ impl TextStreamSink for DiscardTextStream {
 
 impl SelectionVoiceWorkflow {
     fn corrected_instruction(&self, transcript: &str) -> Result<String, BackendError> {
-        let rules = self.correction_rules.list()?;
+        let rules = self.correction_rules.list_manual()?;
         Ok(apply_correction_rules(transcript, &rules))
     }
 
@@ -654,7 +654,7 @@ impl SelectionVoiceWorkflow {
 
 impl SelectionVoicePersistence {
     fn corrected_text(&self, text: String) -> String {
-        match self.correction_rules.list() {
+        match self.correction_rules.list_manual() {
             Ok(rules) => apply_correction_rules(&text, &rules),
             Err(error) => {
                 log::warn!(

@@ -4,7 +4,7 @@
 //! cancellation guards. Native hosts only implement the narrow ports from
 //! [`crate::ports`]; they never duplicate session or fallback decisions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -30,6 +30,7 @@ const BUFFERED_TRANSCRIPTION_STOP_THRESHOLD_BYTES: usize =
 const BUFFERED_TRANSCRIPTION_FORWARD_CHUNK_BYTES: usize = 64 * 1024;
 // Reserve space for the WAV header when the judge needs to attach this clip.
 const MAX_LEARNING_PCM_BYTES: usize = 2 * 1024 * 1024 - 44;
+const LEARNING_PCM_TAIL_BYTES: usize = 60 * crate::audio::DICTATION_SAMPLE_RATE as usize * 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolishFailurePolicy {
@@ -146,21 +147,38 @@ struct PipelineResources {
 
 struct LearningAudioTap {
     downstream: Arc<BufferedTranscriptionSession>,
-    pcm: Mutex<Option<Vec<u8>>>,
+    pcm: Mutex<LearningPcm>,
+}
+
+#[derive(Default)]
+struct LearningPcm {
+    bytes: VecDeque<u8>,
+    clipped: bool,
+}
+
+impl LearningPcm {
+    fn append(&mut self, pcm: &[u8]) {
+        if self.bytes.len() + pcm.len() > MAX_LEARNING_PCM_BYTES {
+            self.clipped = true;
+        }
+        let limit = if self.clipped {
+            LEARNING_PCM_TAIL_BYTES
+        } else {
+            MAX_LEARNING_PCM_BYTES
+        };
+        let tail = &pcm[pcm.len().saturating_sub(limit)..];
+        let discard = (self.bytes.len() + tail.len()).saturating_sub(limit);
+        self.bytes.drain(..discard);
+        self.bytes.extend(tail);
+    }
 }
 
 impl AudioConsumer for LearningAudioTap {
     fn consume_pcm_chunk(&self, pcm: &[u8]) {
-        {
-            let mut saved = self.pcm.lock().expect("learning PCM lock poisoned");
-            if let Some(bytes) = saved.as_mut() {
-                if pcm.len() > MAX_LEARNING_PCM_BYTES - bytes.len() {
-                    *saved = None;
-                } else {
-                    bytes.extend_from_slice(pcm);
-                }
-            }
-        }
+        self.pcm
+            .lock()
+            .expect("learning PCM lock poisoned")
+            .append(pcm);
         self.downstream.consume_pcm_chunk(pcm);
     }
 }
@@ -349,12 +367,12 @@ impl DictationEngine for PipelineDictationEngine {
             ));
             let learning_audio = (context.insertion.observe_edits
                 && context.insertion.enabled
-                && context.polish.window_key.is_some()
+                && context.insertion.learning_window_key.is_some()
                 && context.output_target == DictationOutputTarget::ForegroundApp)
                 .then(|| {
                     Arc::new(LearningAudioTap {
                         downstream: Arc::clone(&buffered),
-                        pcm: Mutex::new(Some(Vec::new())),
+                        pcm: Mutex::new(LearningPcm::default()),
                     })
                 });
             let registered = {
@@ -1099,17 +1117,34 @@ impl DictationEngine for PipelineDictationEngine {
                 let output = if let Some(error) = context.deferred_llm_error.clone() {
                     Err(error)
                 } else {
-                    let context = context.route_polish_model(
-                        asr_transcript.as_deref().unwrap_or(&transcript.text),
-                    );
-                    polisher
+                    let (routed, fast) = Arc::clone(&context)
+                        .route_polish_model(asr_transcript.as_deref().unwrap_or(&transcript.text));
+                    let output = polisher
                         .polish(
                             session_id,
-                            context,
+                            routed,
                             transcript.text.clone(),
-                            polish_partials,
+                            Arc::clone(&polish_partials),
                         )
-                        .await
+                        .await;
+                    match output {
+                        Err(error)
+                            if fast
+                                && error.code != BackendErrorCode::Cancelled
+                                && !session.cancelled.load(Ordering::Acquire) =>
+                        {
+                            log::info!("[polish-route] fast_failed fallback=primary");
+                            polisher
+                                .polish(
+                                    session_id,
+                                    Arc::clone(&context),
+                                    transcript.text.clone(),
+                                    polish_partials,
+                                )
+                                .await
+                        }
+                        output => output,
+                    }
                 };
                 // A second boundary also protects hosts using a different
                 // TextPolisher implementation or a non-streaming transport.
@@ -1244,7 +1279,10 @@ impl DictationEngine for PipelineDictationEngine {
                 raw_text: transcript.text,
                 asr_transcript,
                 learning_pcm: learning_audio
-                    .and_then(|tap| tap.pcm.lock().expect("learning PCM lock poisoned").take())
+                    .map(|tap| {
+                        let mut pcm = tap.pcm.lock().expect("learning PCM lock poisoned");
+                        Vec::from(std::mem::take(&mut pcm.bytes))
+                    })
                     .filter(|pcm| !pcm.is_empty()),
                 polished_text: polish_output.text,
                 polish_source: polish_output.source_text,
@@ -3382,6 +3420,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_fast_polish_retries_the_primary_model_once() {
+        struct RetryPolisher(Mutex<Vec<String>>);
+
+        impl TextPolisher for RetryPolisher {
+            fn polish(
+                &self,
+                _session_id: SessionId,
+                context: Arc<DictationContext>,
+                raw_text: String,
+                _partials: Arc<dyn TextStreamSink>,
+            ) -> BoxFuture<'static, Result<crate::ports::PolishOutput, BackendError>> {
+                let model = context.llm.model.clone().unwrap();
+                self.0.lock().unwrap().push(model.clone());
+                Box::pin(async move {
+                    if model == "fast" {
+                        Err(BackendError::new(BackendErrorCode::Provider, "HTTP 404"))
+                    } else {
+                        Ok(crate::ports::PolishOutput::text(format!("{raw_text}.")))
+                    }
+                })
+            }
+
+            fn cancel(
+                &self,
+                _session_id: SessionId,
+            ) -> BoxFuture<'static, Result<(), BackendError>> {
+                Box::pin(async { Ok(()) })
+            }
+        }
+
+        let polisher = Arc::new(RetryPolisher(Mutex::new(Vec::new())));
+        let mut fixture = fixture_engine(
+            false,
+            Ok(crate::ports::PolishOutput::text("unused")),
+            None,
+            None,
+        );
+        fixture.engine.polisher = polisher.clone();
+        let mut context = DictationContext::default();
+        context.polish.mode = crate::types::PolishMode::Light;
+        context.polish.fast_polish_model = Some("fast".into());
+        context.llm.model = Some("primary".into());
+        let session_id = SessionId::new();
+        fixture
+            .engine
+            .start(session_id, Arc::new(context), fixture.progress.clone())
+            .await
+            .unwrap();
+        let result = fixture
+            .engine
+            .finish(session_id, fixture.progress.clone())
+            .await
+            .unwrap();
+
+        assert_eq!(*polisher.0.lock().unwrap(), ["fast", "primary"]);
+        assert_eq!(result.polished_text, format!("{}.", result.raw_text));
+        assert!(!result.polish_failed);
+    }
+
+    #[test]
+    fn a_long_learning_recording_keeps_the_last_sixty_seconds() {
+        let mut clip = LearningPcm::default();
+        clip.append(&[1, 0]);
+        clip.append(&vec![2; MAX_LEARNING_PCM_BYTES - 2]);
+        assert_eq!(clip.bytes.len(), MAX_LEARNING_PCM_BYTES);
+        clip.append(&[3, 0]);
+        assert_eq!(clip.bytes.len(), LEARNING_PCM_TAIL_BYTES);
+        clip.append(&[4, 0]);
+        let saved = Vec::from(clip.bytes);
+        assert_eq!(saved.len(), LEARNING_PCM_TAIL_BYTES);
+        assert!(saved[..saved.len() - 4].iter().all(|&byte| byte == 2));
+        assert_eq!(saved[saved.len() - 4..], [3, 0, 4, 0]);
+    }
+
+    #[tokio::test]
     async fn short_learning_pcm_comes_from_the_capture_without_an_archive() {
         let fixture = fixture_engine(
             false,
@@ -3392,7 +3505,7 @@ mod tests {
         let mut context = DictationContext::default();
         context.recording.archive_enabled = false;
         context.insertion.observe_edits = true;
-        context.polish.window_key = Some("a".into());
+        context.insertion.learning_window_key = Some("a".into());
         let session_id = SessionId::new();
         fixture
             .engine

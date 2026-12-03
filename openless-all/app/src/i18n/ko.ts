@@ -887,8 +887,6 @@ export const ko: typeof zhCN = {
   },
   autoLearned: {
     title: '학습 완료',
-    analyzing: '수정 내용 분석 중…',
-    undo: '{{pattern}} → {{replacement}} 학습 취소',
     undoLabel: '취소',
     retry: '취소하지 못했습니다. 다시 시도하세요.',
     retryShort: '재시도',
@@ -908,6 +906,12 @@ export const ko: typeof zhCN = {
     cleanUp: '사전 정리',
     restoreCleanup: '정리 취소',
     noCleanupSnapshot: '아직 정리 스냅샷이 없습니다.',
+    cleanupSummary: '삭제 {{dropped}} · 병합 {{merged}} · 보관 {{archived}}',
+    cleanupNoChanges: '정리할 항목이 없습니다',
+    cleanupBusy: '정리 중이거나 사전이 변경되었습니다. 다시 시도해 주세요.',
+    cleanupPlanInvalid: '모델이 잘못된 정리 계획을 반환했습니다.',
+    cleanupProviderError:
+      '사전을 정리하지 못했습니다. 현재 다듬기 채널을 확인하고 다시 시도해 주세요.',
     selectAllVisible: '현재 결과 선택',
     selecting: '선택',
     doneSelecting: '완료',
@@ -1330,11 +1334,9 @@ export const ko: typeof zhCN = {
     },
     vocabularyLearning: {
       autoLearn: '자동 학습',
-      autoLearnHint:
-        'macOS에서 현재 다듬기 모델로 수정 내용을 판단해 저장합니다. 끄면 항목별로 확인합니다.',
-      semanticDescription:
-        '받아쓰기 후 입력란의 일부 수정을 관찰합니다. macOS 자동 모드는 받아쓴 내용과 수정 전후 텍스트를 현재 다듬기 모델에 보내 판단하고 저장 후 일정 시간 취소할 수 있습니다. 확인 모드와 Windows, Android는 로컬 관찰과 항목별 확인을 사용합니다. 암호 입력란, 터미널과 민감한 앱은 제외합니다.',
-
+      decisionKeyLabel: 'Decision API 키(Gemini 유료 요금제)',
+      decisionKeyHint:
+        '키를 설정하면 수정 내용과 사용 가능한 녹음이 Gemini에 전송됩니다. 비워 두면 현재 창에서만 단어를 임시로 기억합니다.',
       title: '수정으로 단어 학습',
       enabled: '수정 학습 사용',
       observationSeconds: '관찰 시간',

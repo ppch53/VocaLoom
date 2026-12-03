@@ -917,8 +917,6 @@ export const de: typeof zhCN = {
   },
   autoLearned: {
     title: 'Gelernt',
-    analyzing: 'Korrektur wird analysiert…',
-    undo: 'Lernen rückgängig machen: {{pattern}} → {{replacement}}',
     undoLabel: 'Rückgängig',
     retry: 'Rückgängig fehlgeschlagen. Erneut versuchen.',
     retryShort: 'Erneut',
@@ -938,6 +936,13 @@ export const de: typeof zhCN = {
     cleanUp: 'Aufräumen',
     restoreCleanup: 'Aufräumen rückgängig',
     noCleanupSnapshot: 'Es gibt noch keinen Sicherungsstand.',
+    cleanupSummary: 'Gelöscht {{dropped}} · Zusammengeführt {{merged}} · Archiviert {{archived}}',
+    cleanupNoChanges: 'Kein Aufräumen nötig',
+    cleanupBusy:
+      'Der Vorgang läuft bereits oder das Wörterbuch wurde geändert. Versuchen Sie es erneut.',
+    cleanupPlanInvalid: 'Das Modell hat einen ungültigen Plan zurückgegeben.',
+    cleanupProviderError:
+      'Aufräumen fehlgeschlagen. Prüfen Sie den aktiven Überarbeitungskanal und versuchen Sie es erneut.',
     selectAllVisible: 'Aktuelle Ergebnisse auswählen',
     selecting: 'Auswählen',
     doneSelecting: 'Fertig',
@@ -1375,11 +1380,9 @@ export const de: typeof zhCN = {
     },
     vocabularyLearning: {
       autoLearn: 'Automatisch lernen',
-      autoLearnHint:
-        'Unter macOS bewertet das aktuelle Überarbeitungsmodell Korrekturen und speichert Begriffe. Ausschalten, um jeden Vorschlag zu bestätigen.',
-      semanticDescription:
-        'Beobachtet lokale Änderungen nach dem Diktieren. Unter macOS sendet der automatische Modus das Diktat sowie den Feldinhalt vor und nach der Bearbeitung an das aktuelle Überarbeitungsmodell und bietet eine befristete Rücknahme. Bestätigungsmodus, Windows und Android verwenden lokale Beobachtung und Einzelbestätigung. Passwortfelder, Terminals und sensible Apps sind ausgeschlossen.',
-
+      decisionKeyLabel: 'Decision-API-Schlüssel (kostenpflichtiger Gemini-Tarif)',
+      decisionKeyHint:
+        'Mit Schlüssel werden Korrekturen und verfügbare Aufnahmen an Gemini gesendet. Ohne Schlüssel bleiben Begriffe vorübergehend in diesem Fenster.',
       title: 'Aus Korrekturen lernen',
       enabled: 'Lernen aus Korrekturen aktivieren',
       observationSeconds: 'Beobachtungsdauer',

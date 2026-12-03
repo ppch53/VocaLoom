@@ -108,8 +108,21 @@ unsafe fn copy_focus(source: AxUiElementRef) -> Result<OwnedElement, ReadError> 
 }
 
 pub(super) unsafe fn set_true(element: AxUiElementRef, name: &[u8]) -> Option<AxError> {
+    set_boolean(element, name, true)
+}
+
+pub(super) unsafe fn set_boolean(
+    element: AxUiElementRef,
+    name: &[u8],
+    enabled: bool,
+) -> Option<AxError> {
     let attribute = cfstring_from_static(name)?;
-    let error = AXUIElementSetAttributeValue(element, attribute, super::kCFBooleanTrue);
+    let value = if enabled {
+        super::kCFBooleanTrue
+    } else {
+        super::kCFBooleanFalse
+    };
+    let error = AXUIElementSetAttributeValue(element, attribute, value);
     CFRelease(attribute);
     Some(error)
 }
@@ -230,12 +243,15 @@ impl FocusProbe for NativeProbe {
             // only a fallback when that switch is unsupported or insufficient.
             if (self.manual != Some(AX_ERROR_SUCCESS) || enhanced_fallback)
                 && self.enhanced.is_none()
+                && self.window != Some(AX_ERROR_SUCCESS)
             {
-                self.enhanced = set_true(app, b"AXEnhancedUserInterface\0");
                 if let Some(window) = copy_element_attr(app, b"AXFocusedWindow\0") {
                     AXUIElementSetMessagingTimeout(window, AX_MESSAGING_TIMEOUT_SECS);
                     self.window = set_true(window, b"AXEnhancedUserInterface\0");
                     CFRelease(window as CFTypeRef);
+                }
+                if self.window != Some(AX_ERROR_SUCCESS) {
+                    self.enhanced = set_true(app, b"AXEnhancedUserInterface\0");
                 }
             }
         }

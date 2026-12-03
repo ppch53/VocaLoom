@@ -555,6 +555,7 @@ fn parse_vault_account(
     let expected_namespace = match account {
         CredentialAccount::ArkApiKey
         | CredentialAccount::ArkModelId
+        | CredentialAccount::ArkFastModelId
         | CredentialAccount::ArkEndpoint => openless_core::CredentialNamespace::Llm,
         CredentialAccount::OmniApiKey
         | CredentialAccount::OmniEndpoint
@@ -947,6 +948,7 @@ fn credential_key(
             match parsed {
                 CredentialAccount::ArkApiKey
                 | CredentialAccount::ArkModelId
+                | CredentialAccount::ArkFastModelId
                 | CredentialAccount::ArkEndpoint => openless_core::CredentialNamespace::Llm,
                 CredentialAccount::OmniApiKey
                 | CredentialAccount::OmniEndpoint
@@ -972,6 +974,7 @@ fn account_provider_kind(account: CredentialAccount) -> CredentialProviderKind {
     match account {
         CredentialAccount::ArkApiKey
         | CredentialAccount::ArkModelId
+        | CredentialAccount::ArkFastModelId
         | CredentialAccount::ArkEndpoint => CredentialProviderKind::Llm,
         CredentialAccount::VolcengineAppKey
         | CredentialAccount::VolcengineAccessKey
@@ -1013,6 +1016,7 @@ fn parse_account(s: &str) -> Result<CredentialAccount, String> {
         "volcengine.api_key" => Ok(CredentialAccount::VolcengineApiKey),
         "ark.api_key" => Ok(CredentialAccount::ArkApiKey),
         "ark.model_id" => Ok(CredentialAccount::ArkModelId),
+        openless_core::credentials::LLM_FAST_MODEL_ACCOUNT => Ok(CredentialAccount::ArkFastModelId),
         "ark.endpoint" => Ok(CredentialAccount::ArkEndpoint),
         "asr.api_key" => Ok(CredentialAccount::AsrApiKey),
         "asr.endpoint" => Ok(CredentialAccount::AsrEndpoint),
@@ -1141,6 +1145,7 @@ mod tests {
         for account in [
             openless_core::credentials::LLM_API_KEY_ACCOUNT,
             openless_core::credentials::LLM_MODEL_ACCOUNT,
+            openless_core::credentials::LLM_FAST_MODEL_ACCOUNT,
             openless_core::credentials::LLM_ENDPOINT_ACCOUNT,
         ] {
             let key = openless_core::CredentialKey::new(

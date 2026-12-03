@@ -913,8 +913,6 @@ export const es: typeof zhCN = {
   },
   autoLearned: {
     title: 'Aprendido',
-    analyzing: 'Analizando corrección…',
-    undo: 'Deshacer aprendizaje {{pattern}} → {{replacement}}',
     undoLabel: 'Deshacer',
     retry: 'No se pudo deshacer. Inténtalo de nuevo.',
     retryShort: 'Reintentar',
@@ -934,6 +932,12 @@ export const es: typeof zhCN = {
     cleanUp: 'Depurar',
     restoreCleanup: 'Deshacer depuración',
     noCleanupSnapshot: 'Aún no hay una copia de la depuración.',
+    cleanupSummary: 'Eliminados {{dropped}} · Combinados {{merged}} · Archivados {{archived}}',
+    cleanupNoChanges: 'No hay nada que depurar',
+    cleanupBusy: 'La depuración está en curso o el diccionario ha cambiado. Inténtalo de nuevo.',
+    cleanupPlanInvalid: 'El modelo devolvió un plan de depuración no válido.',
+    cleanupProviderError:
+      'No se pudo depurar el diccionario. Revisa el canal de edición activo y vuelve a intentarlo.',
     selectAllVisible: 'Seleccionar resultados actuales',
     selecting: 'Seleccionar',
     doneSelecting: 'Listo',
@@ -1368,11 +1372,9 @@ export const es: typeof zhCN = {
     },
     vocabularyLearning: {
       autoLearn: 'Aprender automáticamente',
-      autoLearnHint:
-        'En macOS, el modelo de edición actual evalúa las correcciones y guarda los términos. Desactívalo para confirmar cada sugerencia.',
-      semanticDescription:
-        'Observa cambios locales tras el dictado. En macOS, el modo automático envía el dictado y el campo antes y después de editar al modelo de edición actual y permite deshacer durante un tiempo limitado. El modo de confirmación, Windows y Android mantienen la observación local y la confirmación individual. Se excluyen contraseñas, terminales y aplicaciones sensibles.',
-
+      decisionKeyLabel: 'Clave de API de Decision (plan de pago de Gemini)',
+      decisionKeyHint:
+        'Con una clave, se envían a Gemini las correcciones y el audio disponible. Si la dejas en blanco, los términos solo se recuerdan temporalmente en esta ventana.',
       title: 'Aprender de las correcciones',
       enabled: 'Activar aprendizaje de correcciones',
       observationSeconds: 'Tiempo de observación',

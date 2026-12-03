@@ -78,6 +78,7 @@ pub struct DictationStartOptions {
     /// Decides which recent dictations are eligible context (see
     /// [`eligible_polish_context_turns`]).
     pub window_key: Option<String>,
+    pub learning_window_key: Option<String>,
 }
 
 impl Default for DictationStartOptions {
@@ -91,6 +92,7 @@ impl Default for DictationStartOptions {
             front_app: None,
             cursor_context: None,
             window_key: None,
+            learning_window_key: None,
         }
     }
 }
@@ -245,6 +247,7 @@ pub struct PolishHistoryTurn {
 pub struct DictationInsertionContext {
     pub enabled: bool,
     pub observe_edits: bool,
+    pub learning_window_key: Option<String>,
     pub streaming: bool,
     pub save_streamed_text_to_clipboard: bool,
     /// Show the live transcript as an underlined composition in the target (Windows TSF).
@@ -490,7 +493,7 @@ impl DictationContext {
                 chinese_script_preference: preferences.chinese_script_preference,
                 output_language_preference: preferences.output_language_preference,
                 llm_thinking_enabled: preferences.llm_thinking_enabled,
-                fast_polish_model: preferences.fast_polish_model.clone(),
+                fast_polish_model: None,
                 recent_session_terms: Vec::new(),
                 context_window_minutes: preferences.polish_context_window_minutes,
                 polish_skip_max_chars: preferences.polish_skip_max_chars,
@@ -509,6 +512,10 @@ impl DictationContext {
                             | DictationOutputTarget::VoiceEdit
                     ),
                 observe_edits: preferences.vocabulary_learning_enabled,
+                learning_window_key: options
+                    .learning_window_key
+                    .clone()
+                    .and_then(non_blank_owned),
                 // An undecided Android capture must not stream text into the
                 // foreground app before the terminal gesture classifies it.
                 streaming: !matches!(
@@ -832,19 +839,23 @@ impl DictationContext {
             && !self.polish.selection_input
     }
 
-    pub(crate) fn route_polish_model(mut self: Arc<Self>, raw_transcript: &str) -> Arc<Self> {
+    pub(crate) fn route_polish_model(
+        mut self: Arc<Self>,
+        raw_transcript: &str,
+    ) -> (Arc<Self>, bool) {
         if !self.is_plain_dictation_output() {
-            return self;
+            return (self, false);
         }
         let primary = self
             .llm
             .model
             .as_deref()
             .or_else(|| crate::provider_rules::default_llm_model(&self.llm.provider_type));
+        let fast = self.polish.fast_polish_model.as_deref().map(str::trim);
         let (model, route, reason) = select_polish_model(
             raw_transcript,
             primary,
-            self.polish.fast_polish_model.as_deref(),
+            fast.filter(|fast| Some(*fast) != primary),
         );
         log::info!(
             "[polish-route] route={route} reason={reason} model={}",
@@ -854,7 +865,7 @@ impl DictationContext {
             let selected = model.map(str::to_owned);
             Arc::make_mut(&mut self).llm.model = selected;
         }
-        self
+        (self, route == "fast")
     }
 
     /// Issue #1032: a short transcript (at most `polish_skip_max_chars`

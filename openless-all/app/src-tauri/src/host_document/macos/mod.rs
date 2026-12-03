@@ -209,6 +209,7 @@ extern "C" {
     fn CFURLGetTypeID() -> CFTypeId;
     /// The singleton `true`; `AXEnhancedUserInterface` takes a `CFBoolean`.
     static kCFBooleanTrue: CFTypeRef;
+    static kCFBooleanFalse: CFTypeRef;
 }
 
 const K_AX_VALUE_CG_POINT_TYPE: i32 = 1;
@@ -224,7 +225,7 @@ pub(super) struct CGSize {
 mod collect;
 mod focus;
 mod keys;
-pub(crate) use collect::{collect_outer_blocking, window_key_blocking, OuterBudget, OuterOutcome};
+pub(crate) use collect::{collect_outer_blocking, window_keys_blocking, OuterBudget, OuterOutcome};
 
 /// Result of acquiring the focused element. The caller must `CFRelease` the ref in `Ready`.
 enum GatedElement {
@@ -1716,8 +1717,10 @@ pub(super) fn spawn_edit_settlement_watcher(
                 return;
             };
             let (element, baseline, pid, input_box_id) = focused;
-            if thread_sink.window_key().is_some_and(|expected| unsafe {
-                collect::window_key_for_element(element.as_ref()).as_deref() != Some(expected)
+            if thread_sink.learning_window_key().is_some_and(|expected| unsafe {
+                collect::window_keys_for_element(element.as_ref(), false)
+                    .and_then(|keys| keys.learning)
+                    .as_deref() != Some(expected)
             }) {
                 thread_sink.discarded();
                 return;

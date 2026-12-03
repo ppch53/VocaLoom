@@ -139,6 +139,13 @@ async fn transcript_correction_polish_and_auto_classification_are_core_owned() {
     backend
         .add_correction_rule("牵引".to_string(), "迁移".to_string())
         .unwrap();
+    openless_core::CorrectionRuleStore::at_data_dir(&data_dir)
+        .add_with_source(
+            "什么".into(),
+            "哪里".into(),
+            openless_core::RuleSource::Learned,
+        )
+        .unwrap();
     let voice = &backend.services().selection_voice;
     let session_id = voice
         .begin(SelectionCapture {
@@ -585,6 +592,13 @@ async fn preview_apply_consumes_state_only_after_the_host_confirms_success() {
     let (backend, data_dir) = backend();
     backend
         .add_correction_rule("{num}粒".to_string(), "{num}例".to_string())
+        .unwrap();
+    openless_core::CorrectionRuleStore::at_data_dir(&data_dir)
+        .add_with_source(
+            "edited".into(),
+            "wrong".into(),
+            openless_core::RuleSource::Learned,
+        )
         .unwrap();
     let voice = &backend.services().selection_voice;
     let session_id = voice

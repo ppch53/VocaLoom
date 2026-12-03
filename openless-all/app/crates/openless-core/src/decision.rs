@@ -49,13 +49,14 @@ struct DecisionResponse {
     answers: Answers,
 }
 
-/// Submit both questions against the same audio and text, with a local-only path for an empty key.
+/// Classify the edit, adding a pronunciation check when the model can use the clip.
 pub(crate) async fn judge(
     endpoint: &str,
     key: Option<&SecretValue>,
     before: &str,
     after: &str,
     rule: &LearnedRule,
+    supports_audio: bool,
     pcm: Option<&[u8]>,
 ) -> Result<LearningRoute, BackendError> {
     let Some(key) = key
@@ -82,7 +83,8 @@ pub(crate) async fn judge(
             }
         }
     });
-    if let Some(pcm) = pcm {
+    let audio = pcm.filter(|pcm| supports_audio && !pcm.is_empty());
+    if let Some(pcm) = audio {
         let wav = crate::audio::encode_dictation_wav(pcm)?;
         input.push(json!({
             "type": "audio",
@@ -112,7 +114,7 @@ pub(crate) async fn judge(
         .await
         .map_err(|_| provider_error("Gemini Decisions returned invalid answers"))?;
     let answers = response.answers;
-    if pcm.is_some() {
+    if audio.is_some() {
         match answers.matches_audio {
             Some(Answer::Noul { noul, confidence })
                 if (0.0..=1.0).contains(&noul) && (0.0..=1.0).contains(&confidence) =>
@@ -130,9 +132,18 @@ pub(crate) async fn judge(
     }
     let route = match answers.learn_action {
         Answer::Choice { choice, confidence } if (0.0..=1.0).contains(&confidence) => {
+            let (permanent_min, temporary_min) = if audio.is_some() {
+                (0.85, 0.55)
+            } else {
+                (0.95, 0.60)
+            };
             match choice {
-                LearnAction::PermanentTerm if confidence >= 0.85 => LearningRoute::Permanent,
-                LearnAction::PermanentTerm if confidence >= 0.55 => LearningRoute::Temporary,
+                LearnAction::PermanentTerm if confidence >= permanent_min => {
+                    LearningRoute::Permanent
+                }
+                LearnAction::PermanentTerm if confidence >= temporary_min => {
+                    LearningRoute::Temporary
+                }
                 LearnAction::SessionTemp if confidence >= 0.60 => LearningRoute::Temporary,
                 _ => LearningRoute::Ignore,
             }
@@ -172,6 +183,7 @@ mod tests {
                 "codx",
                 "Codex",
                 &rule(),
+                true,
                 Some(&[1, 0]),
             )
             .await
@@ -182,15 +194,90 @@ mod tests {
 
     #[tokio::test]
     async fn http_mock_checks_the_multimodal_wire_and_confidence_gates() {
-        for (probability, choice, confidence, with_audio, route) in [
-            (0.30, "permanent_term", 0.96, true, LearningRoute::Ignore),
-            (0.90, "permanent_term", 0.85, true, LearningRoute::Permanent),
-            (0.90, "permanent_term", 0.55, true, LearningRoute::Temporary),
-            (0.90, "permanent_term", 0.54, true, LearningRoute::Ignore),
-            (0.90, "session_temp", 0.60, false, LearningRoute::Temporary),
-            (0.90, "session_temp", 0.59, false, LearningRoute::Ignore),
-            (0.90, "ignore", 0.99, false, LearningRoute::Ignore),
+        for (probability, choice, confidence, supports_audio, has_pcm, route) in [
+            (
+                0.30,
+                "permanent_term",
+                0.96,
+                true,
+                true,
+                LearningRoute::Ignore,
+            ),
+            (
+                0.90,
+                "permanent_term",
+                0.85,
+                true,
+                true,
+                LearningRoute::Permanent,
+            ),
+            (
+                0.90,
+                "permanent_term",
+                0.55,
+                true,
+                true,
+                LearningRoute::Temporary,
+            ),
+            (
+                0.90,
+                "permanent_term",
+                0.54,
+                true,
+                true,
+                LearningRoute::Ignore,
+            ),
+            (
+                0.90,
+                "permanent_term",
+                0.95,
+                false,
+                true,
+                LearningRoute::Permanent,
+            ),
+            (
+                0.90,
+                "permanent_term",
+                0.94,
+                false,
+                true,
+                LearningRoute::Temporary,
+            ),
+            (
+                0.90,
+                "permanent_term",
+                0.60,
+                true,
+                false,
+                LearningRoute::Temporary,
+            ),
+            (
+                0.90,
+                "permanent_term",
+                0.59,
+                true,
+                false,
+                LearningRoute::Ignore,
+            ),
+            (
+                0.90,
+                "session_temp",
+                0.60,
+                false,
+                true,
+                LearningRoute::Temporary,
+            ),
+            (
+                0.90,
+                "session_temp",
+                0.59,
+                false,
+                true,
+                LearningRoute::Ignore,
+            ),
+            (0.90, "ignore", 0.99, false, true, LearningRoute::Ignore),
         ] {
+            let with_audio = supports_audio && has_pcm;
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let endpoint = format!("http://{}/v1beta/decisions", listener.local_addr().unwrap());
             let server = std::thread::spawn(move || {
@@ -250,7 +337,8 @@ mod tests {
                 "Use codx",
                 "Use Codex",
                 &rule(),
-                with_audio.then_some(&[1, 0][..]),
+                supports_audio,
+                has_pcm.then_some(&[1, 0][..]),
             )
             .await
             .unwrap();

@@ -40,6 +40,8 @@ pub struct HostContextCapture {
     /// which must degrade to the previous, key-less behaviour rather than to an
     /// empty history.
     pub window_key: Option<String>,
+    /// In-memory window identity for temporary vocabulary, independent of the title.
+    pub learning_window_key: Option<String>,
 }
 
 /// The native destination and host-context reader captured from one foreground-target snapshot.
@@ -912,7 +914,7 @@ pub trait EditObservationSink: Send + Sync {
 
     fn discarded(&self) {}
 
-    fn window_key(&self) -> Option<&str> {
+    fn learning_window_key(&self) -> Option<&str> {
         None
     }
 

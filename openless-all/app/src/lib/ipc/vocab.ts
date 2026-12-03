@@ -11,8 +11,26 @@ export function listVocab(): Promise<DictionaryEntry[]> {
   return invokeOrMock('list_vocab', undefined, () => mockVocab.map((entry) => ({ ...entry })));
 }
 
-export function cleanUpVocab(): Promise<boolean> {
-  return invokeOrMock('clean_up_vocab', undefined, () => false);
+export interface VocabularyCleanupSummary {
+  changed: boolean;
+  dropped: number;
+  merged: number;
+  archived: number;
+  hasSnapshot: boolean;
+}
+
+export function cleanUpVocab(): Promise<VocabularyCleanupSummary> {
+  return invokeOrMock('clean_up_vocab', undefined, () => ({
+    changed: false,
+    dropped: 0,
+    merged: 0,
+    archived: 0,
+    hasSnapshot: false,
+  }));
+}
+
+export function hasVocabCleanupSnapshot(): Promise<boolean> {
+  return invokeOrMock('has_vocab_cleanup_snapshot', undefined, () => false);
 }
 
 export function restoreVocabCleanup(): Promise<boolean> {

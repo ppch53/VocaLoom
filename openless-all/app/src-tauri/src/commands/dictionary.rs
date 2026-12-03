@@ -13,16 +13,22 @@ pub fn list_vocab(core: CoreState<'_>) -> Result<Vec<DictionaryEntry>, String> {
 }
 
 #[tauri::command]
-pub async fn clean_up_vocab(core: CoreState<'_>) -> Result<bool, String> {
-    core.maintain_vocabulary(true)
-        .await
-        .map_err(|error| error.to_string())
+pub async fn clean_up_vocab(
+    core: CoreState<'_>,
+) -> Result<openless_core::VocabularyCleanupSummary, openless_core::BackendError> {
+    core.maintain_vocabulary(true).await
 }
 
 #[tauri::command]
-pub fn restore_vocab_cleanup(core: CoreState<'_>) -> Result<bool, String> {
+pub fn has_vocab_cleanup_snapshot(
+    core: CoreState<'_>,
+) -> Result<bool, openless_core::BackendError> {
+    core.has_vocab_cleanup_snapshot()
+}
+
+#[tauri::command]
+pub fn restore_vocab_cleanup(core: CoreState<'_>) -> Result<bool, openless_core::BackendError> {
     core.restore_vocabulary_cleanup()
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

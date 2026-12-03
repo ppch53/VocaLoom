@@ -903,8 +903,6 @@ export const en: typeof zhCN = {
   },
   autoLearned: {
     title: 'Learned',
-    analyzing: 'Analyzing edit…',
-    undo: 'Undo learning {{pattern}} → {{replacement}}',
     undoLabel: 'Undo',
     retry: 'Undo failed. Try again.',
     retryShort: 'Retry',
@@ -924,6 +922,12 @@ export const en: typeof zhCN = {
     cleanUp: 'Clean up',
     restoreCleanup: 'Undo cleanup',
     noCleanupSnapshot: 'There is no cleanup snapshot yet.',
+    cleanupSummary: 'Deleted {{dropped}} · Merged {{merged}} · Archived {{archived}}',
+    cleanupNoChanges: 'No cleanup needed',
+    cleanupBusy: 'Dictionary cleanup is already running or the dictionary changed. Try again.',
+    cleanupPlanInvalid: 'The model returned an invalid cleanup plan.',
+    cleanupProviderError:
+      'Dictionary cleanup failed. Check the current polish channel and try again.',
     selectAllVisible: 'Select current results',
     selecting: 'Select',
     doneSelecting: 'Done',
@@ -1350,11 +1354,9 @@ export const en: typeof zhCN = {
     },
     vocabularyLearning: {
       autoLearn: 'Learn automatically',
-      autoLearnHint:
-        'On macOS, use the current polish model to judge corrections and save terms; turn off to confirm each suggestion.',
-      semanticDescription:
-        'Observe local edits after dictation. On macOS, automatic mode sends the dictated text and the field before and after editing to the current polish model, then offers a timed undo. Confirmation mode, Windows and Android keep local observation and per-item confirmation. Password fields, terminals and known sensitive apps are excluded.',
-
+      decisionKeyLabel: 'Decision API Key (Gemini Paid Tier)',
+      decisionKeyHint:
+        'With a key, edits and available audio are sent to Gemini. Leave it blank to remember terms only in this window.',
       title: 'Learn from corrections',
       enabled: 'Enable learning from corrections',
       observationSeconds: 'Observation duration',

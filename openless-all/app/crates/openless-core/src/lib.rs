@@ -391,7 +391,7 @@ pub use types::{
 };
 pub use vocabulary::{
     builtin_vocab_presets, list_vocab_presets, resolve_vocab_presets, save_vocab_presets,
-    DictionaryStore,
+    DictionaryStore, VocabularyCleanupSummary,
 };
 pub use voice_activation::{
     normalize_phrase, validate_phrase, PhraseValidationError, VoiceActivationCommand,

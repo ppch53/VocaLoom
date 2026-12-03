@@ -468,15 +468,22 @@ pub(crate) async fn probe_around_cursor_for_target(
     }
 }
 
-/// Opaque key for the window the caret is in, or `None` when it cannot be read.
+#[derive(Default)]
+pub(crate) struct WindowKeys {
+    pub history: Option<String>,
+    pub learning: Option<String>,
+}
+
+/// Collect opaque keys for the window the caret is in.
 ///
 /// Read on the key-down path (one `AXTitle` call) because the capture needs it
 /// *before* the recording: it decides which previous dictations are eligible
 /// context. Never blocks: the gate failure paths return `None`.
 #[cfg(target_os = "macos")]
-pub(crate) async fn window_key_for_target(
+pub(crate) async fn window_keys_for_target(
     target: Option<crate::selection::SelectionInsertionTarget>,
-) -> Option<String> {
+    include_history: bool,
+) -> WindowKeys {
     let gate = GateInputs {
         secure_input: crate::unicode_keystroke::is_secure_input_enabled(),
         bundle_id: target
@@ -487,19 +494,20 @@ pub(crate) async fn window_key_for_target(
         subrole: None,
     };
     let handle = tokio::task::spawn_blocking(move || {
-        macos::window_key_blocking(gate, target)
+        macos::window_keys_blocking(gate, target, include_history)
     });
     match tokio::time::timeout(READ_TIMEOUT, handle).await {
         Ok(Ok(key)) => key,
-        Ok(Err(_)) | Err(_) => None,
+        Ok(Err(_)) | Err(_) => WindowKeys::default(),
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) async fn window_key_for_target(
+pub(crate) async fn window_keys_for_target(
     _target: Option<crate::selection::SelectionInsertionTarget>,
-) -> Option<String> {
-    None
+    _include_history: bool,
+) -> WindowKeys {
+    WindowKeys::default()
 }
 
 /// Collect the outer layers on the caller's own thread.

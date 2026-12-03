@@ -545,6 +545,7 @@ macro_rules! app_invoke_handler_desktop {
             commands::accept_pending_correction,
             commands::add_learned_vocab,
             commands::clean_up_vocab,
+            commands::has_vocab_cleanup_snapshot,
             commands::restore_vocab_cleanup,
             commands::reject_pending_correction,
             commands::dismiss_vocab_suggestions,
@@ -671,6 +672,7 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::add_vocab,
             $crate::commands::add_learned_vocab,
             $crate::commands::clean_up_vocab,
+            $crate::commands::has_vocab_cleanup_snapshot,
             $crate::commands::restore_vocab_cleanup,
             $crate::commands::list_auto_learned,
             $crate::commands::undo_auto_learned,
@@ -927,14 +929,19 @@ fn run_desktop() {
             #[cfg(target_os = "macos")]
             if let Some(backend) = app.try_state::<Arc<openless_core::OpenLessBackend>>() {
                 let backend = Arc::downgrade(&*backend);
+                let app = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let mut clock = tokio::time::interval(std::time::Duration::from_secs(60));
                     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     loop {
                         clock.tick().await;
                         let Some(backend) = backend.upgrade() else { break; };
-                        if let Err(error) = backend.maintain_vocabulary(false).await {
-                            log::debug!("[vocab-maintenance] {:?}", error.code);
+                        match backend.maintain_vocabulary(false).await {
+                            Ok(summary) if summary.changed => {
+                                let _ = app.emit_to("main", "vocab:cleanup-completed", summary);
+                            }
+                            Err(error) => log::debug!("[vocab-maintenance] {:?}", error.code),
+                            Ok(_) => {}
                         }
                     }
                 });

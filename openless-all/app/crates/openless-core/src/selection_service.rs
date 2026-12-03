@@ -364,7 +364,7 @@ impl SelectionServiceInner {
         session_id: SessionId,
         replacement_text: String,
     ) -> Result<String, BackendError> {
-        let rules = match self.correction_rules.list() {
+        let rules = match self.correction_rules.list_manual() {
             Ok(rules) => rules,
             Err(error) => {
                 log::warn!(

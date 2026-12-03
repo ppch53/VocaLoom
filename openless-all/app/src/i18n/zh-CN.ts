@@ -862,8 +862,6 @@ export const zhCN = {
   },
   autoLearned: {
     title: '已学会',
-    analyzing: '正在分析词条修改…',
-    undo: '撤销学习 {{pattern}} → {{replacement}}',
     undoLabel: '撤销',
     retry: '撤销失败，请重试',
     retryShort: '重试',
@@ -883,6 +881,11 @@ export const zhCN = {
     cleanUp: '整理词典',
     restoreCleanup: '撤销整理',
     noCleanupSnapshot: '暂无整理快照。',
+    cleanupSummary: '删除 {{dropped}} · 合并 {{merged}} · 归档 {{archived}}',
+    cleanupNoChanges: '无需整理',
+    cleanupBusy: '正在整理或词典已变化，请重试。',
+    cleanupPlanInvalid: '模型返回的整理方案无效。',
+    cleanupProviderError: '词典整理失败，请检查当前润色通道后重试。',
     selectAllVisible: '选择当前结果',
     selecting: '选择',
     doneSelecting: '完成',
@@ -1293,10 +1296,9 @@ export const zhCN = {
     },
     vocabularyLearning: {
       autoLearn: '自动学词',
-      autoLearnHint: 'macOS 使用当前润色模型判断词语纠错并自动入库；关闭后使用逐条确认卡。',
-      semanticDescription:
-        '听写后观察当前输入框的局部修改。macOS 自动模式会将听写文本与修改前后文本发送给当前润色模型判断，学会后可限时撤销；确认模式及 Windows、Android 保持本地观察和逐条确认。排除密码框、终端及已知敏感应用。',
-
+      decisionKeyLabel: 'Decision API 密钥（Gemini 付费层级）',
+      decisionKeyHint:
+        '填写后会将手改内容和可用的录音片段发送给 Gemini 判断。留空时只在当前窗口临时记词。',
       title: '手改学词',
       enabled: '启用手改学词',
       observationSeconds: '观察时长',

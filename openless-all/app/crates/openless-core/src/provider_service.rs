@@ -747,9 +747,8 @@ async fn fetch_models(
         .ok_or_else(|| provider_error("provider endpoint is not configured"))?;
     let is_gemini = resolved.kind != ProviderKind::Asr && resolved.provider_type == "gemini";
     let url = if is_gemini {
-        let base = crate::asr::gemini::endpoint_url(endpoint, "")
-            .map_err(|_| invalid_request("provider endpoint is invalid"))?;
-        models_url(&base)?
+        crate::llm_gemini::models_url(endpoint)
+            .map_err(|_| invalid_request("provider endpoint is invalid"))?
     } else {
         models_url(endpoint)?
     };

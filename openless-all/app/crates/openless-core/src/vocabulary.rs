@@ -1,17 +1,23 @@
 //! Vocabulary entries, hit accounting, and preset persistence.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 
 use crate::errors::{BackendError, BackendErrorCode};
 use crate::persistence::{atomic_write, persistence_error};
 use crate::shared_types::LEARNED_VOCAB_NOTE;
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use crate::types::{DictionaryEntry, VocabPreset, VocabPresetStore};
+
+mod maintenance;
+pub use maintenance::VocabularyCleanupSummary;
+pub(crate) use maintenance::CLEANUP_PROMPT;
 
 pub(crate) const WINDOW_TEMP_VOCAB_TTL: Duration = Duration::from_secs(15 * 60);
+const WINDOW_TEMP_VOCAB_LIMIT: usize = 20;
 
 #[derive(Default)]
 pub(crate) struct WindowTempVocab {
@@ -26,6 +32,15 @@ impl WindowTempVocab {
         if let Some((_, deadline)) = terms.iter_mut().find(|(term, _)| term == &phrase) {
             *deadline = expires;
         } else {
+            if terms.len() == WINDOW_TEMP_VOCAB_LIMIT {
+                let oldest = terms
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, (_, deadline))| *deadline)
+                    .map(|(index, _)| index)
+                    .expect("a full vocabulary contains entries");
+                terms.remove(oldest);
+            }
             terms.push((phrase, expires));
         }
     }
@@ -40,37 +55,30 @@ impl WindowTempVocab {
             .collect()
     }
 
-    pub(crate) fn record_hits(&mut self, window: &str, transcript: &str, now: Instant) -> bool {
+    pub(crate) fn record_hits(&mut self, window: &str, transcript: &str, now: Instant) {
         self.expire(now);
         let Some(terms) = self.windows.get_mut(window) else {
-            return false;
+            return;
         };
         let transcript = transcript.to_lowercase();
-        let mut hit = false;
         for (term, expires) in terms {
             if count_occurrences(&transcript, &term.to_lowercase()) > 0 {
                 *expires = now + WINDOW_TEMP_VOCAB_TTL;
-                hit = true;
             }
         }
-        hit
     }
 
     pub(crate) fn close(&mut self, window: &str) {
         self.windows.remove(window);
     }
 
-    pub(crate) fn expire(&mut self, now: Instant) {
+    fn expire(&mut self, now: Instant) {
         self.windows.retain(|_, terms| {
             terms.retain(|(_, expires)| *expires > now);
             !terms.is_empty()
         });
     }
 }
-use crate::types::{DictionaryEntry, VocabPreset, VocabPresetStore};
-
-mod maintenance;
-pub(crate) use maintenance::CLEANUP_PROMPT;
 
 /// Number of recently added manual entries that are guaranteed ASR hotword
 /// seats before hit-count ranking is applied.
@@ -189,9 +197,6 @@ impl DictionaryStore {
                 let _guard = self.lock_store()?;
                 let mut entries = self.read_locked()?;
                 let entry = new_entry(phrase, note);
-                if entry.note.as_deref() == Some(LEARNED_VOCAB_NOTE) {
-                    self.protect_manual_source(&entry.id)?;
-                }
                 entries.insert(0, entry.clone());
                 self.write_locked(&entries)?;
                 Ok(entry)
@@ -205,6 +210,22 @@ impl DictionaryStore {
         phrase: String,
         note: Option<String>,
     ) -> Result<Option<DictionaryEntry>, BackendError> {
+        self.add_unique(phrase, note, false)
+    }
+
+    pub(crate) fn add_automatically_learned(
+        &self,
+        phrase: String,
+    ) -> Result<Option<DictionaryEntry>, BackendError> {
+        self.add_unique(phrase, Some(LEARNED_VOCAB_NOTE.into()), true)
+    }
+
+    fn add_unique(
+        &self,
+        phrase: String,
+        note: Option<String>,
+        automatic: bool,
+    ) -> Result<Option<DictionaryEntry>, BackendError> {
         crate::cloud_sync_e2ee_store::gate::with_registered_mutation(
             &self.path,
             crate::cloud_sync_e2ee_store::gate::ChangeOrigin::User,
@@ -215,13 +236,19 @@ impl DictionaryStore {
                 }
                 let _guard = self.lock_store()?;
                 let mut entries = self.read_locked()?;
-                if entries
+                if let Some(existing) = entries
                     .iter()
-                    .any(|entry| entry.phrase.eq_ignore_ascii_case(&phrase))
+                    .find(|entry| entry.phrase.eq_ignore_ascii_case(&phrase))
                 {
+                    if !automatic {
+                        self.protect_manual_source(&existing.id)?;
+                    }
                     return Ok(None);
                 }
                 let entry = new_entry(phrase, note);
+                if automatic {
+                    self.record_automatic_source(&entry.id)?;
+                }
                 entries.push(entry.clone());
                 self.write_locked(&entries)?;
                 Ok(Some(entry))
@@ -306,6 +333,7 @@ impl DictionaryStore {
                         )
                     })?;
                 if entry.phrase != phrase {
+                    self.protect_manual_source(id)?;
                     entry.phrase = phrase;
                     self.write_locked(&entries)?;
                 }
@@ -487,6 +515,27 @@ mod tests {
     use crate::types::VocabPreset;
 
     #[test]
+    fn a_full_window_evicts_the_earliest_deadline_after_hits_extend_it() {
+        let mut store = WindowTempVocab::default();
+        let start = Instant::now();
+        for n in 0..WINDOW_TEMP_VOCAB_LIMIT {
+            store.add(
+                "a",
+                format!("term-{n:02}"),
+                start + Duration::from_secs(n as u64),
+            );
+        }
+        let now = start + Duration::from_secs(30);
+        store.record_hits("a", "term-00", now);
+        store.add("a", "newcomer".into(), now);
+        let terms = store.terms("a", now);
+        assert_eq!(terms.len(), 20);
+        assert!(terms.iter().any(|term| term == "term-00"));
+        assert!(!terms.iter().any(|term| term == "term-01"));
+        assert!(terms.iter().any(|term| term == "newcomer"));
+    }
+
+    #[test]
     fn temporary_vocabulary_slides_on_add_and_hit_and_stays_in_its_window() {
         let mut vocabulary = WindowTempVocab::default();
         let now = Instant::now();
@@ -494,7 +543,7 @@ mod tests {
         vocabulary.add("a", "Codex".into(), now);
         vocabulary.add("b", "Batonbox".into(), now);
         vocabulary.add("a", "Codex".into(), now + 10 * minute);
-        assert!(vocabulary.record_hits("a", "Use CODEX", now + 20 * minute));
+        vocabulary.record_hits("a", "Use CODEX", now + 20 * minute);
         assert_eq!(vocabulary.terms("a", now + 34 * minute), ["Codex"]);
         assert!(vocabulary.terms("b", now + 34 * minute).is_empty());
         assert!(vocabulary.terms("a", now + 35 * minute).is_empty());

@@ -5,9 +5,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{
-    atomic_write, persistence_error, DictionaryEntry, DictionaryStore, LEARNED_VOCAB_NOTE,
-};
+use super::{atomic_write, persistence_error, DictionaryEntry, DictionaryStore};
 use crate::cloud_sync_e2ee_store::gate::{with_registered_mutation, ChangeOrigin};
 use crate::{BackendError, BackendErrorCode};
 
@@ -17,8 +15,8 @@ pub(crate) const CLEANUP_PROMPT: &str = r#"
 1. 删除明显的普通日常词、通用动词、形容词、情绪词、半截词或乱码。也可以删除超过 30 天从未命中的低价值自动词。保护手动添加的词条。
 2. 仅合并大小写或空格不同的重复变体，选行业常用写法，例如 Openless 与 OpenLess 合并成 OpenLess。保留有辨识价值的专名、缩写、域名和易错术语。
 3. 清理后仍有超过 150 个常驻词时，将超过 60 天未命中的自动冷词归档，保留原词条。
-4. 只输出一个 JSON 对象。必须包含下列四个数组，空数组用 []。from、phrase 引用输入中的原词条，to 是规范词。不要使用代码围栏或额外说明。
-{"keep":["规范词"],"merges":[{"from":["Openless","openless"],"to":"OpenLess","reason":"统一大小写"}],"dropped":[{"phrase":"连续","reason":"普通词"}],"archived":[{"phrase":"旧项目名","reason":"长期未命中"}]}
+4. 只输出一个 JSON 对象。必须包含下列三个数组，空数组用 []。from、phrase 引用输入中的原词条，to 是规范词。其余词条默认保留。不要使用代码围栏或额外说明。
+{"merges":[{"from":["Openless","openless"],"to":"OpenLess","reason":"统一大小写"}],"dropped":[{"phrase":"连续","reason":"普通词"}],"archived":[{"phrase":"旧项目名","reason":"长期未命中"}]}
 "#;
 
 const NEW_TERMS_THRESHOLD: usize = 20;
@@ -29,8 +27,11 @@ const SNAPSHOTS_TO_KEEP: usize = 3;
 #[serde(default)]
 struct MaintenanceState {
     last_cleanup_at: Option<i64>,
+    last_attempt_at: Option<i64>,
     last_hits: HashMap<String, i64>,
-    manual_ids: HashSet<String>,
+    // Older versions shared one note across automatic and user-confirmed words.
+    // Only rows with explicit local Decision provenance are eligible for cleanup.
+    automatic_ids: HashSet<String>,
     archived_ids: HashSet<String>,
     snapshots: Vec<Snapshot>,
 }
@@ -47,37 +48,56 @@ pub(crate) struct MaintenanceInput {
     pub(crate) prompt: String,
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VocabularyCleanupSummary {
+    pub changed: bool,
+    pub dropped: usize,
+    pub merged: usize,
+    pub archived: usize,
+    pub has_snapshot: bool,
+}
+
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Plan {
-    keep: Vec<String>,
     merges: Vec<Merge>,
     dropped: Vec<PhraseAction>,
     archived: Vec<PhraseAction>,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Merge {
     from: Vec<String>,
     to: String,
-    #[serde(rename = "reason")]
+    #[serde(default, rename = "reason")]
     _reason: String,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct PhraseAction {
     phrase: String,
-    #[serde(rename = "reason")]
+    #[serde(default, rename = "reason")]
     _reason: String,
 }
 
 impl DictionaryStore {
     pub(super) fn protect_manual_source(&self, id: &str) -> Result<(), BackendError> {
         let mut state = self.read_maintenance_locked()?;
-        state.manual_ids.insert(id.to_owned());
+        if state.automatic_ids.remove(id) {
+            self.write_maintenance_locked(&state)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn record_automatic_source(&self, id: &str) -> Result<(), BackendError> {
+        let mut state = self.read_maintenance_locked()?;
+        state.automatic_ids.insert(id.to_owned());
         self.write_maintenance_locked(&state)
+    }
+
+    pub(crate) fn has_cleanup_snapshot(&self) -> Result<bool, BackendError> {
+        let _guard = self.lock_store()?;
+        Ok(!self.read_maintenance_locked()?.snapshots.is_empty())
     }
 
     pub(crate) fn maintenance_input(
@@ -89,21 +109,22 @@ impl DictionaryStore {
         let entries = self.read_locked()?;
         let mut state = self.read_maintenance_locked()?;
         self.save_recent_hits_locked(&mut state)?;
+        if !manual {
+            if state.last_cleanup_at.is_none() {
+                state.last_cleanup_at = Some(now.timestamp_millis());
+                self.write_maintenance_locked(&state)?;
+                return Ok(None);
+            }
+            if !due(&entries, &state, now) {
+                return Ok(None);
+            }
+        }
         if !entries.iter().any(|entry| entry.enabled) {
             return Ok(None);
         }
-        if !manual && !due(&entries, &state, now) {
-            if state.last_cleanup_at.is_none()
-                && entries
-                    .iter()
-                    .all(|entry| parse_time(&entry.created_at).is_none())
-            {
-                // Old dictionaries may have no dates. Start their interval when
-                // the scheduler first sees them.
-                state.last_cleanup_at = Some(now.timestamp_millis());
-                self.write_maintenance_locked(&state)?;
-            }
-            return Ok(None);
+        if !manual {
+            state.last_attempt_at = Some(now.timestamp_millis());
+            self.write_maintenance_locked(&state)?;
         }
         let terms: Vec<_> = entries
             .iter()
@@ -129,24 +150,38 @@ impl DictionaryStore {
         input: MaintenanceInput,
         response: &str,
         now: DateTime<Utc>,
-    ) -> Result<bool, BackendError> {
-        let plan: Plan = serde_json::from_str(response).map_err(|_| invalid_plan())?;
+    ) -> Result<VocabularyCleanupSummary, BackendError> {
+        let response = crate::output_cleaning::strip_markdown_fence(response.trim());
+        let json = response
+            .find('{')
+            .zip(response.rfind('}'))
+            .and_then(|(start, end)| response.get(start..=end))
+            .ok_or_else(invalid_plan)?;
+        let plan: Plan = serde_json::from_str(json).map_err(|_| invalid_plan())?;
         validate_plan(&plan, &input.entries)?;
         with_registered_mutation(&self.path, ChangeOrigin::User, || {
             let _guard = self.lock_store()?;
             let before = self.read_locked()?;
-            if before != input.entries {
+            if before.len() != input.entries.len()
+                || before
+                    .iter()
+                    .zip(input.entries)
+                    .any(|(current, mut original)| {
+                        original.hits = current.hits;
+                        *current != original
+                    })
+            {
                 return Err(BackendError::new(
                     BackendErrorCode::Busy,
                     "dictionary changed during cleanup",
                 ));
             }
-            let old_state = self.read_maintenance_locked()?;
+            let mut old_state = self.read_maintenance_locked()?;
+            self.save_recent_hits_locked(&mut old_state)?;
             let mut state = old_state.clone();
             let mut after = before.clone();
-            apply_plan(&plan, &mut after, &mut state, now);
-            let changed = before != after;
-            if changed {
+            let mut summary = apply_plan(&plan, &mut after, &mut state, now);
+            if summary.changed {
                 state.snapshots.push(Snapshot {
                     before,
                     after: after.clone(),
@@ -156,10 +191,18 @@ impl DictionaryStore {
                     state.snapshots.remove(0);
                 }
             }
+            summary.has_snapshot = !state.snapshots.is_empty();
+            state.automatic_ids.retain(|id| {
+                after.iter().any(|entry| entry.id == *id)
+                    || state
+                        .snapshots
+                        .iter()
+                        .any(|snapshot| snapshot.before.iter().any(|entry| entry.id == *id))
+            });
             state.last_cleanup_at = Some(now.timestamp_millis());
             // Write the rollback snapshot first, before replacing the dictionary.
             self.write_maintenance_locked(&state)?;
-            if changed {
+            if summary.changed {
                 if let Err(error) = self.write_locked(&after) {
                     if error.code != BackendErrorCode::OutcomeUnknown {
                         self.write_maintenance_locked(&old_state)?;
@@ -167,7 +210,7 @@ impl DictionaryStore {
                     return Err(error);
                 }
             }
-            Ok(changed)
+            Ok(summary)
         })
     }
 
@@ -248,9 +291,8 @@ impl DictionaryStore {
 }
 
 fn is_auto(entry: &DictionaryEntry, state: &MaintenanceState) -> bool {
-    // The existing on-disk and sync schema uses this reserved marker. Explicit
-    // manual additions remain manual even when they supplied the same note.
-    entry.note.as_deref() == Some(LEARNED_VOCAB_NOTE) && !state.manual_ids.contains(&entry.id)
+    entry.note.as_deref() == Some(super::LEARNED_VOCAB_NOTE)
+        && state.automatic_ids.contains(&entry.id)
 }
 
 fn parse_time(value: &str) -> Option<DateTime<Utc>> {
@@ -260,25 +302,24 @@ fn parse_time(value: &str) -> Option<DateTime<Utc>> {
 }
 
 fn due(entries: &[DictionaryEntry], state: &MaintenanceState, now: DateTime<Utc>) -> bool {
-    let last_cleanup = state
+    if state
+        .last_attempt_at
+        .and_then(DateTime::from_timestamp_millis)
+        .is_some_and(|attempt| now - attempt < TimeDelta::hours(24))
+    {
+        return false;
+    }
+    let since = state
         .last_cleanup_at
-        .and_then(DateTime::from_timestamp_millis);
-    let since = last_cleanup
-        .or_else(|| {
-            entries
-                .iter()
-                .filter_map(|entry| parse_time(&entry.created_at))
-                .min()
-        })
+        .and_then(DateTime::from_timestamp_millis)
         .unwrap_or(now);
     now - since >= TimeDelta::days(7)
         || entries
             .iter()
             .filter(|entry| {
-                is_auto(entry, state)
-                    && last_cleanup.is_none_or(|cutoff| {
-                        parse_time(&entry.created_at).is_some_and(|added| added > cutoff)
-                    })
+                entry.enabled
+                    && is_auto(entry, state)
+                    && parse_time(&entry.created_at).is_some_and(|added| added > since)
             })
             .take(NEW_TERMS_THRESHOLD)
             .count()
@@ -302,7 +343,6 @@ fn invalid_plan() -> BackendError {
 
 fn validate_plan(plan: &Plan, entries: &[DictionaryEntry]) -> Result<(), BackendError> {
     let known: HashSet<_> = entries.iter().map(|entry| entry.phrase.as_str()).collect();
-    let canonical: HashSet<_> = plan.merges.iter().map(|merge| merge.to.as_str()).collect();
     let mut merge_sources = HashSet::new();
     for merge in &plan.merges {
         let target = normalized(&merge.to);
@@ -318,14 +358,10 @@ fn validate_plan(plan: &Plan, entries: &[DictionaryEntry]) -> Result<(), Backend
         }
     }
     if plan
-        .keep
+        .dropped
         .iter()
-        .any(|term| !known.contains(term.as_str()) && !canonical.contains(term.as_str()))
-        || plan
-            .dropped
-            .iter()
-            .chain(&plan.archived)
-            .any(|action| !known.contains(action.phrase.as_str()))
+        .chain(&plan.archived)
+        .any(|action| !known.contains(action.phrase.as_str()))
     {
         return Err(invalid_plan());
     }
@@ -337,7 +373,8 @@ fn apply_plan(
     entries: &mut Vec<DictionaryEntry>,
     state: &mut MaintenanceState,
     now: DateTime<Utc>,
-) {
+) -> VocabularyCleanupSummary {
+    let mut summary = VocabularyCleanupSummary::default();
     for merge in &plan.merges {
         let matches = |entry: &DictionaryEntry| {
             merge.from.contains(&entry.phrase) || entry.phrase == merge.to
@@ -353,6 +390,7 @@ fn apply_plan(
         let mut hits = target.hits;
         let mut last_hit = state.last_hits.get(&target_id).copied();
         let mut any_enabled = target.enabled;
+        let before_merge = entries.len();
         entries.retain(|entry| {
             let remove = entry.id != target_id && matches(entry) && is_auto(entry, state);
             if remove {
@@ -362,12 +400,17 @@ fn apply_plan(
             }
             !remove
         });
+        let removed_variant = entries.len() < before_merge;
         let target = entries
             .iter_mut()
             .find(|entry| entry.id == target_id)
             .unwrap();
         target.hits = hits;
-        if is_auto(target, state) {
+        let canonicalized = is_auto(target, state);
+        if removed_variant || (canonicalized && target.phrase != merge.to) {
+            summary.merged += 1;
+        }
+        if canonicalized {
             target.phrase = merge.to.clone();
             target.enabled = any_enabled;
         }
@@ -375,17 +418,14 @@ fn apply_plan(
             state.last_hits.insert(target_id, last_hit);
         }
     }
-    let keep: HashSet<_> = plan.keep.iter().map(String::as_str).collect();
     let dropped: HashSet<_> = plan
         .dropped
         .iter()
         .map(|action| action.phrase.as_str())
         .collect();
-    entries.retain(|entry| {
-        !is_auto(entry, state)
-            || keep.contains(entry.phrase.as_str())
-            || !dropped.contains(entry.phrase.as_str())
-    });
+    let before_drop = entries.len();
+    entries.retain(|entry| !is_auto(entry, state) || !dropped.contains(entry.phrase.as_str()));
+    summary.dropped = before_drop - entries.len();
 
     let mut active = entries.iter().filter(|entry| entry.enabled).count();
     let archives: HashSet<_> = plan
@@ -409,12 +449,12 @@ fn apply_plan(
         if entry.enabled
             && is_auto(entry, state)
             && archives.contains(entry.phrase.as_str())
-            && !keep.contains(entry.phrase.as_str())
             && last_use.is_some_and(|last_use| now - last_use > TimeDelta::days(60))
         {
             entry.enabled = false;
             state.archived_ids.insert(entry.id.clone());
             active -= 1;
+            summary.archived += 1;
         }
     }
     state.archived_ids.retain(|id| {
@@ -422,11 +462,14 @@ fn apply_plan(
             .iter()
             .any(|entry| entry.id == *id && !entry.enabled)
     });
+    summary.changed = summary.dropped + summary.merged + summary.archived > 0;
+    summary
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared_types::LEARNED_VOCAB_NOTE;
     use chrono::TimeZone;
     use std::fs;
 
@@ -460,27 +503,95 @@ mod tests {
 
     #[test]
     fn checks_seven_days_or_twenty_new_automatic_terms() {
-        let (store, _dir, now) = fixture();
+        let (_, _dir, now) = fixture();
         let checkpoint = now - TimeDelta::days(1);
         let mut entries: Vec<_> = (0..19)
             .map(|n| entry(&format!("Auto{n}"), true, 0, now))
             .collect();
         entries.push(entry("Manual", false, 0, now));
-        store.write_locked(&entries).unwrap();
-        store
-            .write_maintenance_locked(&MaintenanceState {
-                last_cleanup_at: Some(checkpoint.timestamp_millis()),
-                ..Default::default()
-            })
-            .unwrap();
+        let mut state = MaintenanceState {
+            last_cleanup_at: Some(checkpoint.timestamp_millis()),
+            automatic_ids: entries[..19].iter().map(|term| term.id.clone()).collect(),
+            ..Default::default()
+        };
+        assert!(!due(&entries, &state, now));
+        assert!(due(&entries, &state, checkpoint + TimeDelta::days(7)));
+        let newest = entry("Auto20", true, 0, now);
+        state.automatic_ids.insert(newest.id.clone());
+        entries.push(newest);
+        assert!(due(&entries, &state, now));
+    }
+
+    #[test]
+    fn first_automatic_check_only_starts_the_clock_for_an_old_dictionary() {
+        let (store, dir, now) = fixture();
+        let old = entry("Old", true, 0, now - TimeDelta::days(90));
+        store.write_locked(&[old]).unwrap();
         assert!(store.maintenance_input(now, false).unwrap().is_none());
+        let store = DictionaryStore::at_data_dir(&dir.0);
+        let state = store.read_maintenance_locked().unwrap();
+        assert_eq!(state.last_cleanup_at, Some(now.timestamp_millis()));
+        assert!(state.last_attempt_at.is_none());
         assert!(store
-            .maintenance_input(checkpoint + TimeDelta::days(7), false)
+            .maintenance_input(now + TimeDelta::minutes(1), false)
+            .unwrap()
+            .is_none());
+        assert!(store.maintenance_input(now, true).unwrap().is_some());
+        assert!(store
+            .maintenance_input(now + TimeDelta::days(7), false)
             .unwrap()
             .is_some());
-        entries.push(entry("Auto20", true, 0, now));
-        store.write_locked(&entries).unwrap();
-        assert!(store.maintenance_input(now, false).unwrap().is_some());
+    }
+
+    #[test]
+    fn automatic_attempts_back_off_after_network_invalid_plan_and_busy_failures() {
+        for failure in [
+            None,
+            Some(BackendErrorCode::Provider),
+            Some(BackendErrorCode::Busy),
+        ] {
+            let (store, dir, now) = fixture();
+            store.add("KeepMe".into(), None).unwrap();
+            store
+                .maintenance_input(now - TimeDelta::days(7), false)
+                .unwrap();
+            let input = store.maintenance_input(now, false).unwrap().unwrap();
+            if let Some(code) = failure {
+                let response = if code == BackendErrorCode::Busy {
+                    store.add("Concurrent".into(), None).unwrap();
+                    r#"{"merges":[],"dropped":[],"archived":[]}"#
+                } else {
+                    "incomplete response"
+                };
+                assert_eq!(
+                    store
+                        .apply_maintenance(input, response, now)
+                        .unwrap_err()
+                        .code,
+                    code
+                );
+            }
+
+            let store = DictionaryStore::at_data_dir(&dir.0);
+            assert_eq!(
+                store.read_maintenance_locked().unwrap().last_attempt_at,
+                Some(now.timestamp_millis())
+            );
+            for wait in [
+                TimeDelta::minutes(1),
+                TimeDelta::hours(24) - TimeDelta::seconds(1),
+            ] {
+                assert!(store
+                    .maintenance_input(now + wait, false)
+                    .unwrap()
+                    .is_none());
+            }
+            assert!(store.maintenance_input(now, true).unwrap().is_some());
+            assert!(store
+                .maintenance_input(now + TimeDelta::hours(24), false)
+                .unwrap()
+                .is_some());
+        }
     }
 
     #[test]
@@ -497,6 +608,9 @@ mod tests {
             entry("连续", true, 0, old),
         ]);
         store.write_locked(&entries).unwrap();
+        for term in &entries[151..] {
+            store.record_automatic_source(&term.id).unwrap();
+        }
         let manual = store
             .add("KeepMe".into(), Some(LEARNED_VOCAB_NOTE.into()))
             .unwrap();
@@ -504,17 +618,30 @@ mod tests {
         assert!(input
             .prompt
             .contains(r#""phrase":"KeepMe","source":"manual""#));
+        assert_eq!(store.record_hits("OpenLess").unwrap(), 2);
         let result = r#"{
-            "keep":["OpenLess"],
-            "merges":[{"from":["OpenLess","openless"],"to":"OPENLESS","reason":"case"}],
-            "dropped":[{"phrase":"连续","reason":"ordinary"},{"phrase":"KeepMe","reason":"malicious"}],
-            "archived":[{"phrase":"cold-project","reason":"cold"},{"phrase":"Manual1","reason":"malicious"}]
+            "keep":["Ignored legacy name"],
+            "merges":[{"from":["OpenLess","openless"],"to":"OPENLESS","confidence":0.8}],
+            "dropped":[{"phrase":"连续"},{"phrase":"KeepMe","confidence":1}],
+            "archived":[{"phrase":"cold-project"},{"phrase":"Manual1","reason":"malicious"}],
+            "other":true
         }"#;
-        assert!(store.apply_maintenance(input, result, now).unwrap());
+        assert_eq!(
+            store
+                .apply_maintenance(input, &format!("备注\n```json\n{result}\n```"), now)
+                .unwrap(),
+            VocabularyCleanupSummary {
+                changed: true,
+                dropped: 1,
+                merged: 1,
+                archived: 1,
+                has_snapshot: true
+            }
+        );
         let cleaned = store.list().unwrap();
         assert!(cleaned
             .iter()
-            .any(|term| term.phrase == "OpenLess" && term.hits == 5));
+            .any(|term| term.phrase == "OpenLess" && term.hits == 7));
         assert!(!cleaned
             .iter()
             .any(|term| term.phrase == "openless" || term.phrase == "连续"));
@@ -534,11 +661,14 @@ mod tests {
         assert!(restored.contains(&manual));
         assert!(entries
             .iter()
-            .filter(|entry| entry.phrase != "OpenLess")
+            .filter(|entry| !entry.phrase.eq_ignore_ascii_case("OpenLess"))
             .all(|entry| restored.contains(entry)));
         assert!(restored
             .iter()
-            .any(|entry| entry.phrase == "OpenLess" && entry.hits == 3));
+            .any(|entry| entry.phrase == "OpenLess" && entry.hits == 4));
+        assert!(restored
+            .iter()
+            .any(|entry| entry.phrase == "openless" && entry.hits == 4));
         assert!(!store.roll_back_maintenance().unwrap());
     }
 
@@ -549,8 +679,7 @@ mod tests {
         store.write_locked(&before).unwrap();
         for response in [
             "```json\n{}\n```",
-            r#"{"keep":[],"merges":[],"dropped":[],"archived":[],"extra":true}"#,
-            r#"{"keep":[],"merges":[{"from":["Old","Other"],"to":"Old","reason":"invented"}],"dropped":[],"archived":[]}"#,
+            r#"{"merges":[{"from":["Old","Other"],"to":"Old","reason":"invented"}],"dropped":[],"archived":[]}"#,
         ] {
             let input = store.maintenance_input(now, true).unwrap().unwrap();
             assert!(store.apply_maintenance(input, response, now).is_err());
@@ -573,6 +702,19 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_learned_note_does_not_grant_permission_to_remove_a_word() {
+        let (store, _dir, now) = fixture();
+        let legacy = entry("ConfirmedEarlier", true, 0, now);
+        store.write_locked(std::slice::from_ref(&legacy)).unwrap();
+        let input = store.maintenance_input(now, true).unwrap().unwrap();
+        let response = "```\n{\"merges\":[],\"archived\":[],\"dropped\":[{\"phrase\":\"ConfirmedEarlier\"}]}\n```";
+        let summary = store.apply_maintenance(input, response, now).unwrap();
+        assert_eq!(summary, VocabularyCleanupSummary::default());
+        assert_eq!(store.list().unwrap(), [legacy]);
+        assert!(!store.has_cleanup_snapshot().unwrap());
+    }
+
+    #[test]
     fn persists_hit_times_and_keeps_three_snapshots() {
         let (store, dir, now) = fixture();
         store.add("Manual".into(), None).unwrap();
@@ -585,17 +727,18 @@ mod tests {
 
         for n in 0..4 {
             let term = format!("Auto{n}");
-            store
-                .add_if_absent(term.clone(), Some(LEARNED_VOCAB_NOTE.into()))
-                .unwrap();
+            store.add_automatically_learned(term.clone()).unwrap();
             let input = store.maintenance_input(now, true).unwrap().unwrap();
             let response = json!({
-                "keep": [], "merges": [], "archived": [],
+                "merges": [], "archived": [],
                 "dropped": [{"phrase": term, "reason": "fixture"}]
             });
-            assert!(store
-                .apply_maintenance(input, &response.to_string(), now)
-                .unwrap());
+            assert!(
+                store
+                    .apply_maintenance(input, &response.to_string(), now)
+                    .unwrap()
+                    .changed
+            );
         }
         for _ in 0..3 {
             assert!(store.roll_back_maintenance().unwrap());

@@ -893,8 +893,6 @@ export const ja: typeof zhCN = {
   },
   autoLearned: {
     title: '学習しました',
-    analyzing: '語彙の修正を分析中…',
-    undo: '{{pattern}} → {{replacement}} の学習を取り消す',
     undoLabel: '取り消す',
     retry: '取り消せませんでした。再試行してください。',
     retryShort: '再試行',
@@ -914,6 +912,12 @@ export const ja: typeof zhCN = {
     cleanUp: '辞書を整理',
     restoreCleanup: '整理を取り消す',
     noCleanupSnapshot: '整理前のスナップショットはまだありません。',
+    cleanupSummary: '削除 {{dropped}} · 統合 {{merged}} · アーカイブ {{archived}}',
+    cleanupNoChanges: '整理は不要です',
+    cleanupBusy: '整理が進行中か、辞書が更新されました。もう一度お試しください。',
+    cleanupPlanInvalid: 'モデルが無効な整理プランを返しました。',
+    cleanupProviderError:
+      '辞書の整理に失敗しました。使用中の文章整理チャンネルを確認し、もう一度お試しください。',
     selectAllVisible: '現在の結果を選択',
     selecting: '選択',
     doneSelecting: '完了',
@@ -1338,11 +1342,9 @@ export const ja: typeof zhCN = {
     },
     vocabularyLearning: {
       autoLearn: '自動学習',
-      autoLearnHint:
-        'macOS では現在の文章整理モデルが修正を判定して登録します。オフにすると個別に確認します。',
-      semanticDescription:
-        '音声入力後の局所的な編集を観察します。macOS の自動モードは入力文と編集前後のテキストを現在の文章整理モデルに送り、登録後に一定時間取り消せます。確認モードと Windows、Android はローカル観察と個別確認を使用します。パスワード欄、ターミナル、機密性の高いアプリは除外します。',
-
+      decisionKeyLabel: 'Decision API キー（Gemini 有料プラン）',
+      decisionKeyHint:
+        'キーを設定すると、修正内容と利用可能な録音を Gemini に送信します。空欄では現在のウィンドウでのみ一時的に単語を記憶します。',
       title: '修正から単語を学習',
       enabled: '修正からの学習を有効にする',
       observationSeconds: '監視時間',

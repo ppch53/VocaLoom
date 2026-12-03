@@ -24,7 +24,12 @@ import {
   setVocabEnabled,
   updateVocab,
 } from '../lib/ipc';
-import { cleanUpVocab, restoreVocabCleanup } from '../lib/ipc/vocab';
+import {
+  cleanUpVocab,
+  hasVocabCleanupSnapshot,
+  restoreVocabCleanup,
+  type VocabularyCleanupSummary,
+} from '../lib/ipc/vocab';
 import type { DictionaryEntry, VocabPreset } from '../lib/types';
 import { DEFAULT_VOCAB_PRESETS, loadVocabPresets, persistVocabPresets } from '../lib/vocabPresets';
 import { useExitMount } from '../lib/useExitMount';
@@ -42,6 +47,7 @@ type SourceFilter = 'all' | 'auto' | 'manual';
 export function Vocab() {
   const { t } = useTranslation();
   const mobile = useMobileLayout();
+  const isMac = detectOS() === 'mac';
   const [entries, setEntries] = useState<DictionaryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -64,7 +70,9 @@ export function Vocab() {
   const [newWordDraft, setNewWordDraft] = useState('');
   const [newWordTemplateIds, setNewWordTemplateIds] = useState<string[]>([]);
   const [saveState, setSaveState] = useState<'idle' | 'saved'>('idle');
+  const [saveMessage, setSaveMessage] = useState('');
   const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+  const [hasCleanupSnapshot, setHasCleanupSnapshot] = useState(false);
   const editMount = useExitMount(editingEntry !== null);
   const newWordMount = useExitMount(newWordOpen);
 
@@ -118,7 +126,33 @@ export function Vocab() {
     };
   }, []);
 
-  const flashSaved = () => {
+  useEffect(() => {
+    if (!isMac || !isTauri) return;
+    let cancelled = false;
+    let cleanupObserved = false;
+    let unlisten: (() => void) | undefined;
+    void (async () => {
+      const { listen } = await import('@tauri-apps/api/event');
+      const handle = await listen<VocabularyCleanupSummary>('vocab:cleanup-completed', (event) => {
+        cleanupObserved = true;
+        if (!cancelled) setHasCleanupSnapshot(event.payload.hasSnapshot);
+      });
+      if (cancelled) {
+        handle();
+        return;
+      }
+      unlisten = handle;
+      const exists = await hasVocabCleanupSnapshot();
+      if (!cancelled && !cleanupObserved) setHasCleanupSnapshot(exists);
+    })().catch((error) => console.error('[vocab] cleanup snapshot status failed', error));
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [isMac]);
+
+  const flashSaved = (message = t('common.saved')) => {
+    setSaveMessage(message);
     setSaveState('saved');
     window.setTimeout(() => setSaveState('idle'), 1600);
   };
@@ -127,12 +161,38 @@ export function Vocab() {
     setMaintenanceBusy(true);
     setError(null);
     try {
-      const changed = await (restore ? restoreVocabCleanup() : cleanUpVocab());
-      if (changed) await refresh();
-      if (restore && !changed) setError(t('vocab.noCleanupSnapshot'));
-      else flashSaved();
+      if (restore) {
+        const restored = await restoreVocabCleanup();
+        setHasCleanupSnapshot(await hasVocabCleanupSnapshot());
+        if (restored) {
+          await refresh();
+          flashSaved();
+        } else {
+          setError(t('vocab.noCleanupSnapshot'));
+        }
+      } else {
+        const summary = await cleanUpVocab();
+        setHasCleanupSnapshot(summary.hasSnapshot);
+        if (summary.changed) await refresh();
+        flashSaved(
+          summary.changed ? t('vocab.cleanupSummary', { ...summary }) : t('vocab.cleanupNoChanges'),
+        );
+      }
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error ? error.code : null;
+      const message =
+        typeof error === 'object' && error !== null && 'message' in error ? error.message : error;
+      if (code === 'busy') setError(t('vocab.cleanupBusy'));
+      else if (code === 'provider' || code === 'invalid_argument' || code === 'invalid_state') {
+        setError(
+          t(
+            message === 'invalid dictionary cleanup plan'
+              ? 'vocab.cleanupPlanInvalid'
+              : 'vocab.cleanupProviderError',
+          ),
+        );
+      } else setError(t('common.operationFailed'));
     } finally {
       setMaintenanceBusy(false);
     }
@@ -426,12 +486,15 @@ export function Vocab() {
         desc={t('vocab.desc')}
         right={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {detectOS() === 'mac' && (
+            {isMac && (
               <>
                 <Btn disabled={maintenanceBusy} onClick={() => void runMaintenance(false)}>
                   {t('vocab.cleanUp')}
                 </Btn>
-                <Btn disabled={maintenanceBusy} onClick={() => void runMaintenance(true)}>
+                <Btn
+                  disabled={maintenanceBusy || !hasCleanupSnapshot}
+                  onClick={() => void runMaintenance(true)}
+                >
                   {t('vocab.restoreCleanup')}
                 </Btn>
               </>
@@ -462,7 +525,7 @@ export function Vocab() {
         }
       />
 
-      <SavedToast saveState={saveState} message={t('common.saved')} />
+      <SavedToast saveState={saveState} message={saveMessage} durationMs={1600} />
 
       {/* Toolbar: source segment filter + circular search (expands leftward on click). */}
       <div

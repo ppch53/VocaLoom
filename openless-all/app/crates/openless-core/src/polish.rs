@@ -1711,17 +1711,8 @@ fn build_polish_history_messages(
     messages
 }
 
-pub(crate) fn chat_completions_url(base_url: &str) -> String {
-    let trimmed = base_url.trim();
-    let Ok(mut url) = reqwest::Url::parse(trimmed) else {
-        let fallback = trimmed.trim_end_matches('/');
-        return format!("{fallback}/chat/completions");
-    };
-    let path = url.path().trim_end_matches('/');
-    if !path.ends_with("/chat/completions") {
-        url.set_path(&format!("{path}/chat/completions"));
-    }
-    url.to_string()
+pub(crate) fn chat_completions_url(base_url: &str) -> Result<String, LLMError> {
+    crate::llm_protocol::endpoint_url(base_url, "/chat/completions")
 }
 
 pub fn http_client_builder(base_url: &str, timeout_secs: u64) -> reqwest::ClientBuilder {
@@ -2317,7 +2308,8 @@ mod tests {
         assert_eq!(
             chat_completions_url(
                 "https://user:pass@example.com/v1?token=query-secret#client-fragment"
-            ),
+            )
+            .unwrap(),
             "https://user:pass@example.com/v1/chat/completions?token=query-secret#client-fragment"
         );
     }

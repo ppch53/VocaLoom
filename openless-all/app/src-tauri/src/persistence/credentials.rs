@@ -986,6 +986,8 @@ struct CredsLlmEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    fastModel: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     extraHeaders: Option<HashMap<String, String>>,
@@ -1030,6 +1032,7 @@ impl CredsLlmEntry {
             && self.apiKey.as_deref().unwrap_or("").is_empty()
             && self.baseURL.as_deref().unwrap_or("").is_empty()
             && self.model.as_deref().unwrap_or("").is_empty()
+            && self.fastModel.is_none()
             && self.temperature.is_none()
             && self.requestFormat.is_none()
             && self.messagesThinking.is_none()
@@ -2634,6 +2637,7 @@ fn lookup_account(root: &CredsRoot, account: CredentialAccount) -> Option<String
         CredentialAccount::VolcengineApiKey => asr.and_then(|e| pick(&e.volcengineApiKey)),
         CredentialAccount::ArkApiKey => llm.and_then(|e| pick(&e.apiKey)),
         CredentialAccount::ArkModelId => llm.and_then(|e| pick(&e.model)),
+        CredentialAccount::ArkFastModelId => llm.and_then(|e| pick(&e.fastModel)),
         CredentialAccount::ArkEndpoint => llm.and_then(|e| pick(&e.baseURL)),
         CredentialAccount::AsrApiKey => asr.and_then(|e| pick(&e.apiKey)),
         CredentialAccount::AsrEndpoint => asr.and_then(|e| pick(&e.baseURL)),
@@ -2728,6 +2732,12 @@ fn write_account(root: &mut CredsRoot, account: CredentialAccount, value: Option
             let entry = root.providers.llm.entry(llm_id).or_default();
             entry.model = normalized;
         }
+        CredentialAccount::ArkFastModelId => {
+            let entry = root.providers.llm.entry(llm_id).or_default();
+            entry.fastModel = normalized
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty());
+        }
         CredentialAccount::ArkEndpoint => {
             let entry = root.providers.llm.entry(llm_id).or_default();
             entry.baseURL = normalized;
@@ -2798,6 +2808,7 @@ pub enum CredentialAccount {
     VolcengineApiKey,
     ArkApiKey,
     ArkModelId,
+    ArkFastModelId,
     ArkEndpoint,
     /// Active ASR provider's API key (used by Whisper-compatible providers).
     AsrApiKey,
@@ -2841,6 +2852,7 @@ impl CredentialAccount {
             CredentialAccount::VolcengineApiKey => "volcengine.api_key",
             CredentialAccount::ArkApiKey => "ark.api_key",
             CredentialAccount::ArkModelId => "ark.model_id",
+            CredentialAccount::ArkFastModelId => openless_core::credentials::LLM_FAST_MODEL_ACCOUNT,
             CredentialAccount::ArkEndpoint => "ark.endpoint",
             CredentialAccount::AsrApiKey => "asr.api_key",
             CredentialAccount::AsrEndpoint => "asr.endpoint",
@@ -3076,11 +3088,17 @@ fn apply_credential_metadata(
         metadata.list_channels(ChannelKind::Asr),
         |entry, name| entry.displayName = name,
     );
-    replace_channel_metadata(
-        &mut root.providers.llm,
-        metadata.list_channels(ChannelKind::Llm),
-        |entry, name| entry.displayName = name,
-    );
+    let llm_channels = metadata.list_channels(ChannelKind::Llm);
+    for channel in &llm_channels {
+        if let Some(entry) = root.providers.llm.get_mut(&channel.id) {
+            if entry.channel.providerType.as_deref() != Some(channel.provider_type.as_str()) {
+                entry.fastModel = None;
+            }
+        }
+    }
+    replace_channel_metadata(&mut root.providers.llm, llm_channels, |entry, name| {
+        entry.displayName = name
+    });
     root.active.asr = metadata.selected_provider(openless_core::ProviderSlot::Asr);
     root.active.llm = metadata.selected_provider(openless_core::ProviderSlot::Llm);
     root.omni.active = metadata.active_provider(openless_core::ProviderSlot::Omni);
@@ -3476,6 +3494,15 @@ fn apply_sync_credentials_root(
                         apiKey: value("ark.api_key"),
                         baseURL: value("ark.endpoint"),
                         model: value("ark.model_id"),
+                        fastModel: root
+                            .providers
+                            .llm
+                            .get(&channel.id)
+                            .filter(|entry| {
+                                entry.channel.providerType.as_deref()
+                                    == Some(&channel.provider_type)
+                            })
+                            .and_then(|entry| entry.fastModel.clone()),
                         temperature,
                         extraHeaders: headers,
                         requestFormat: value("ark.request_format"),
@@ -5974,6 +6001,7 @@ mod encrypted_sync_tests {
                 apiKey: Some("llm-secret".into()),
                 baseURL: Some("https://api.example/v1".into()),
                 model: Some("model".into()),
+                fastModel: Some("fast-model".into()),
                 temperature: Some(0.7),
                 extraHeaders: Some(HashMap::from([(
                     "x-provider-key".into(),
@@ -6033,6 +6061,10 @@ mod encrypted_sync_tests {
         );
         let restored = apply_sync_credentials_root(&root, &capture).unwrap();
         assert_eq!(export_sync_credentials_root(&restored).unwrap(), capture);
+        assert_eq!(
+            restored.providers.llm["stable-llm"].fastModel.as_deref(),
+            Some("fast-model")
+        );
         assert_eq!(
             lookup_marketplace_github_token(&restored).as_deref(),
             Some("local-only-oauth")

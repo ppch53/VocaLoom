@@ -5385,7 +5385,11 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
     #[cfg(target_os = "macos")]
     fn learning_window_key(&self) -> BoxFuture<'static, Option<String>> {
         let target = self.target.clone();
-        Box::pin(crate::host_document::window_key_for_target(target))
+        Box::pin(async move {
+            crate::host_document::window_keys_for_target(target, false)
+                .await
+                .learning
+        })
     }
 
     fn capture(
@@ -5480,15 +5484,16 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
             // One `AXTitle` read on the key-down path: the same-window filter over
             // recent dictations needs the identity of the window *before* the
             // recording, and this is the cheapest moment to ask for it.
-            let window_key = if include_cursor {
-                crate::host_document::window_key_for_target(outer_target.clone()).await
+            let window_keys = if include_cursor {
+                crate::host_document::window_keys_for_target(outer_target, true).await
             } else {
-                None
+                crate::host_document::WindowKeys::default()
             };
             Ok(openless_core::HostContextCapture {
                 front_app,
                 cursor_context,
-                window_key,
+                window_key: window_keys.history,
+                learning_window_key: window_keys.learning,
             })
         })
     }

@@ -81,12 +81,17 @@ export function VocabularyLearningSection() {
         </SettingRow>
       )}
       {isMac && (
-        <CredentialField
-          label="Decision API Key (Gemini Paid Tier)"
-          account="decision.api_key"
-          mono
-          mask
-        />
+        <>
+          <CredentialField
+            label={t('settings.vocabularyLearning.decisionKeyLabel')}
+            account="decision.api_key"
+            mono
+            mask
+          />
+          <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ol-ink-3)' }}>
+            {t('settings.vocabularyLearning.decisionKeyHint')}
+          </p>
+        </>
       )}
       {visibleParameters.map(({ key, min, max, unit }) => (
         <SettingRow

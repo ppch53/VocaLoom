@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use openless_core::dictation_context::{BrowserContext, CaptureScope, EnrichedContext};
 
-use super::super::{BlockReason, DocumentWindow, GateInputs, ReadOutcome};
+use super::super::{BlockReason, DocumentWindow, GateInputs, ReadOutcome, WindowKeys};
 use super::{
     cfstring_to_rust, copy_attr, copy_element_attr, copy_string_attr,
     focused_element_passing_the_gate, read_document, AXUIElementGetTypeID, AxUiElementRef,
@@ -166,7 +166,7 @@ unsafe fn collect_gated(
     // The element's own bundle id, not the front app sampled at key-down: the
     // user may have switched apps while the recording was running.
     let bundle = owner_bundle(focused);
-    enable_enhanced_ui(focused);
+    let _app_accessibility = enable_enhanced_ui(focused);
     std::thread::sleep(ENHANCED_UI_SETTLE);
     let (main, web) = content_ancestors(focused, cancelled);
     let browser = web.as_ref().map(|web| browser_context(web.as_ref()));
@@ -218,6 +218,7 @@ unsafe fn collect_gated(
         if let (Some(root), Some(viewport)) = (root, viewport) {
             let (text, stats) = collect_visible(
                 root,
+                Some(&AxNode::borrowed(focused)),
                 OUTER_VISIBLE_CHARS,
                 VISIBLE_DEPTH_LIMIT,
                 Some(viewport),
@@ -352,6 +353,7 @@ pub(super) enum NodeText {
 
 /// The traversal's node interface, shared by native reads and synthetic trees.
 pub(super) trait VisibleNode {
+    fn same_element(&self, other: &Self) -> bool;
     fn text(&self) -> NodeText;
     fn leaf_value(&self) -> Option<String>;
     fn children(&self) -> Vec<Self>
@@ -404,6 +406,7 @@ impl VisibleReadStats {
 /// panel is not a short read.
 pub(super) fn collect_visible<T: VisibleNode>(
     root: &T,
+    focused: Option<&T>,
     cap_chars: usize,
     depth_limit: usize,
     viewport: Option<ScreenRect>,
@@ -413,6 +416,7 @@ pub(super) fn collect_visible<T: VisibleNode>(
     let mut stats = VisibleReadStats::default();
     walk(
         root,
+        focused,
         0,
         depth_limit,
         cap_chars,
@@ -426,6 +430,7 @@ pub(super) fn collect_visible<T: VisibleNode>(
 
 fn walk<T: VisibleNode>(
     node: &T,
+    focused: Option<&T>,
     depth: usize,
     depth_limit: usize,
     cap_chars: usize,
@@ -441,6 +446,9 @@ fn walk<T: VisibleNode>(
     // calls on a hung app would overrun the deadline by more than half a second.
     if stopped() {
         stats.time_limited = true;
+        return;
+    }
+    if focused.is_some_and(|focused| node.same_element(focused)) {
         return;
     }
     if stats.nodes >= VISIBLE_NODE_LIMIT {
@@ -515,6 +523,7 @@ fn walk<T: VisibleNode>(
     for child in children {
         walk(
             &child,
+            focused,
             depth + 1,
             depth_limit,
             cap_chars,
@@ -657,69 +666,115 @@ unsafe fn copy_url_attr(element: AxUiElementRef, attribute: &[u8]) -> Option<Str
     text
 }
 
-/// Ask the owning application and focused window to expose their accessibility
-/// tree before looking up the content ancestors. Unsupported flags are optional.
-unsafe fn enable_enhanced_ui(element: AxUiElementRef) {
-    let mut codes = Vec::new();
-    let mut pid = 0;
-    if super::AXUIElementGetPid(element, &mut pid) == AX_ERROR_SUCCESS && pid > 0 {
-        let app = super::AXUIElementCreateApplication(pid);
-        if !app.is_null() {
-            super::AXUIElementSetMessagingTimeout(app, super::super::AX_MESSAGING_TIMEOUT_SECS);
-            codes.push(super::focus::set_true(app, b"AXManualAccessibility\0"));
-            codes.push(super::focus::set_true(app, b"AXEnhancedUserInterface\0"));
-            CFRelease(app as CFTypeRef);
+const ENHANCED_UI_ATTR: &[u8] = b"AXEnhancedUserInterface\0";
+
+struct RestoreAppAccessibility(OwnedElement);
+
+impl Drop for RestoreAppAccessibility {
+    fn drop(&mut self) {
+        unsafe {
+            super::focus::set_boolean(self.0.as_ref(), ENHANCED_UI_ATTR, false);
         }
-    }
-    let window = copy_element_attr(element, b"AXWindow\0");
-    for target in [window, Some(element)].into_iter().flatten() {
-        codes.push(super::focus::set_true(target, b"AXEnhancedUserInterface\0"));
-    }
-    if let Some(window) = window {
-        CFRelease(window as CFTypeRef);
-    }
-    if !codes.contains(&Some(AX_ERROR_SUCCESS)) {
-        log::info!("[context-capture] enhanced_ui=unavailable codes={codes:?}");
     }
 }
 
-/// Opaque key for "the window the caret is in".
-///
-/// Used to decide which recent dictations are worth sending as context: turns from
-/// another window are noise, and worse, they can pull the polish towards a
-/// different subject.
-///
-/// The key is a hash rather than `bundle · title` so that a document's **title
-/// never leaves the host**: titles are file paths, customer names and page titles,
-/// and the history file is plain JSON on disk. Include the AX window identity
-/// so two same-title windows cannot share temporary vocabulary.
-pub(crate) fn window_key_blocking(
+/// Ask for Chromium/Electron accessibility first. On other apps, try Enhanced
+/// UI on the window or focused element before changing the application.
+unsafe fn enable_enhanced_ui(element: AxUiElementRef) -> Option<RestoreAppAccessibility> {
+    let mut pid = 0;
+    let app = if super::AXUIElementGetPid(element, &mut pid) == AX_ERROR_SUCCESS && pid > 0 {
+        let app = super::AXUIElementCreateApplication(pid);
+        (!app.is_null()).then(|| {
+            super::AXUIElementSetMessagingTimeout(app, super::super::AX_MESSAGING_TIMEOUT_SECS);
+            OwnedElement::from(app)
+        })
+    } else {
+        None
+    };
+    let set_flag = |target, flag| super::focus::set_true(target, flag) == Some(AX_ERROR_SUCCESS);
+    let mut restore_app = false;
+    if !enable_accessibility(
+        || {
+            app.as_ref()
+                .is_some_and(|app| set_flag(app.as_ref(), b"AXManualAccessibility\0"))
+        },
+        || {
+            let window = copy_element_attr(element, b"AXWindow\0").map(OwnedElement::from);
+            window
+                .as_ref()
+                .is_some_and(|window| set_flag(window.as_ref(), ENHANCED_UI_ATTR))
+                || set_flag(element, ENHANCED_UI_ATTR)
+        },
+        || {
+            app.as_ref().is_some_and(|app| {
+                let previous = copy_attr(app.as_ref(), ENHANCED_UI_ATTR).and_then(|value| {
+                    let enabled = (CFGetTypeID(value) == CFBooleanGetTypeID())
+                        .then(|| CFBooleanGetValue(value) != 0);
+                    CFRelease(value);
+                    enabled
+                });
+                if previous == Some(true) {
+                    return true;
+                }
+                let enabled = set_flag(app.as_ref(), ENHANCED_UI_ATTR);
+                restore_app = enabled && previous == Some(false);
+                enabled
+            })
+        },
+    ) {
+        log::info!("[context-capture] enhanced_ui=unavailable");
+    }
+    app.filter(|_| restore_app).map(RestoreAppAccessibility)
+}
+
+fn enable_accessibility(
+    manual: impl FnOnce() -> bool,
+    local_enhanced: impl FnOnce() -> bool,
+    app_enhanced: impl FnOnce() -> bool,
+) -> bool {
+    manual() || local_enhanced() || app_enhanced()
+}
+
+/// Read both keys from one gated AX window.
+pub(crate) fn window_keys_blocking(
     gate: GateInputs,
     target: Option<crate::selection::SelectionInsertionTarget>,
-) -> Option<String> {
+    include_history: bool,
+) -> WindowKeys {
     unsafe {
         if let Some(target) = target.as_ref() {
             if !crate::selection::selection_insertion_target_is_current(target) {
-                return None;
+                return WindowKeys::default();
             }
         }
         let focused = match focused_element_passing_the_gate(gate) {
             GatedElement::Ready(element) => element,
-            GatedElement::Blocked(_) | GatedElement::Unavailable(_) => return None,
+            GatedElement::Blocked(_) | GatedElement::Unavailable(_) => {
+                return WindowKeys::default();
+            }
         };
-        let key = window_key_for_element(focused);
-        CFRelease(focused as CFTypeRef);
-        key
+        let focused = OwnedElement::from(focused);
+        window_keys_for_element(focused.as_ref(), include_history).unwrap_or_default()
     }
 }
 
-pub(super) unsafe fn window_key_for_element(element: AxUiElementRef) -> Option<String> {
+pub(super) unsafe fn window_keys_for_element(
+    element: AxUiElementRef,
+    include_history: bool,
+) -> Option<WindowKeys> {
     let bundle = owner_bundle(element)?;
-    let window = copy_element_attr(element, b"AXWindow\0")?;
-    let title = copy_string_attr(window, b"AXTitle\0").unwrap_or_default();
-    let identity = core_foundation::base::CFHash(window as CFTypeRef).to_string();
-    CFRelease(window as CFTypeRef);
-    Some(stable_key(&[&bundle, &identity, &title]))
+    let window = OwnedElement::from(copy_element_attr(element, b"AXWindow\0")?);
+    let title = include_history
+        .then(|| copy_string_attr(window.as_ref(), b"AXTitle\0").unwrap_or_default());
+    let identity = core_foundation::base::CFHash(window.as_ref() as CFTypeRef).to_string();
+    Some(window_keys(&bundle, title.as_deref(), &identity))
+}
+
+fn window_keys(bundle: &str, title: Option<&str>, identity: &str) -> WindowKeys {
+    WindowKeys {
+        history: title.map(|title| stable_key(&[bundle, title])),
+        learning: Some(stable_key(&[bundle, identity])),
+    }
 }
 
 /// FNV-1a over UTF-8, rendered as 16 hex characters.
@@ -811,6 +866,10 @@ impl Drop for AxNode {
 }
 
 impl VisibleNode for AxNode {
+    fn same_element(&self, other: &Self) -> bool {
+        unsafe { super::CFEqual(self.element as CFTypeRef, other.element as CFTypeRef) != 0 }
+    }
+
     fn text(&self) -> NodeText {
         // Containers can aggregate the entire scrollback into AXValue. Read
         // their individually positioned text children instead.
@@ -987,6 +1046,7 @@ mod tests {
 
     #[derive(Clone, Default)]
     struct FakeNode {
+        id: Option<u32>,
         text: Option<&'static str>,
         visible_range: Option<&'static str>,
         fallback_value: Option<&'static str>,
@@ -999,6 +1059,10 @@ mod tests {
     }
 
     impl VisibleNode for FakeNode {
+        fn same_element(&self, other: &Self) -> bool {
+            self.id.is_some() && self.id == other.id
+        }
+
         fn text(&self) -> NodeText {
             if let Some(range) = self.visible_range {
                 NodeText::VisibleRange(range.to_string())
@@ -1039,6 +1103,73 @@ mod tests {
 
     fn never() -> impl Fn() -> bool {
         || false
+    }
+
+    #[test]
+    fn a_focused_editor_and_its_descendants_are_skipped() {
+        let focused = FakeNode {
+            id: Some(1),
+            text: Some("draft"),
+            children: vec![leaf("draft child")],
+            ..FakeNode::default()
+        };
+        let tree = FakeNode {
+            children: vec![
+                leaf("prior message"),
+                focused.clone(),
+                leaf("following message"),
+            ],
+            ..FakeNode::default()
+        };
+        let (text, stats) = collect_visible(
+            &tree,
+            Some(&focused),
+            10_000,
+            VISIBLE_DEPTH_LIMIT,
+            None,
+            &never(),
+        );
+        assert_eq!(text, "prior message\nfollowing message");
+        assert!(!stats.partial());
+    }
+
+    #[test]
+    fn accessibility_prefers_manual_then_scoped_then_application() {
+        assert!(enable_accessibility(
+            || true,
+            || panic!("scoped"),
+            || panic!("app")
+        ));
+        assert!(enable_accessibility(|| false, || true, || panic!("app")));
+        let app_called = Cell::new(false);
+        assert!(enable_accessibility(
+            || false,
+            || false,
+            || {
+                app_called.set(true);
+                true
+            }
+        ));
+        assert!(app_called.get());
+    }
+
+    #[test]
+    fn history_uses_the_legacy_key_and_learning_follows_the_native_window() {
+        let first = window_keys("com.example.App", Some("Inbox"), "100");
+        let retitled = window_keys("com.example.App", Some("(3) Inbox"), "100");
+        let reopened = window_keys("com.example.App", Some("Inbox"), "200");
+        let learning_only = window_keys("com.example.App", None, "100");
+
+        assert_eq!(
+            first.history,
+            Some(stable_key(&["com.example.App", "Inbox"]))
+        );
+        assert_eq!(first.history, reopened.history);
+        assert_ne!(first.history, retitled.history);
+        assert_eq!(first.learning, retitled.learning);
+        assert_ne!(first.learning, reopened.learning);
+        assert_eq!(first.learning, learning_only.learning);
+        assert!(learning_only.history.is_none());
     }
 
     #[test]
@@ -1085,7 +1216,8 @@ mod tests {
             children: vec![leaf("可见正文")],
             ..FakeNode::default()
         };
-        let (text, stats) = collect_visible(&tree, 10_000, VISIBLE_DEPTH_LIMIT, None, &never());
+        let (text, stats) =
+            collect_visible(&tree, None, 10_000, VISIBLE_DEPTH_LIMIT, None, &never());
         assert_eq!(text, "可见正文");
         assert!(!tree.children_read.get());
         assert!(!stats.partial());
@@ -1098,8 +1230,9 @@ mod tests {
             children: vec![leaf("子节点文本")],
             ..FakeNode::default()
         };
-        let collect =
-            |tree: &FakeNode| collect_visible(tree, 10_000, VISIBLE_DEPTH_LIMIT, None, &never()).0;
+        let collect = |tree: &FakeNode| {
+            collect_visible(tree, None, 10_000, VISIBLE_DEPTH_LIMIT, None, &never()).0
+        };
         assert_eq!(collect(&tree), "子节点文本");
         tree.children.clear();
         assert_eq!(collect(&tree), "短文本");
@@ -1137,7 +1270,8 @@ mod tests {
             ],
             ..FakeNode::default()
         };
-        let (text, partial) = collect_visible(&tree, 10_000, VISIBLE_DEPTH_LIMIT, None, &never());
+        let (text, partial) =
+            collect_visible(&tree, None, 10_000, VISIBLE_DEPTH_LIMIT, None, &never());
         assert_eq!(text, "顶层\n可见正文");
         assert!(
             !partial.partial(),
@@ -1152,7 +1286,7 @@ mod tests {
             children: vec![leaf("abcdefghij")],
             ..FakeNode::default()
         };
-        let (text, partial) = collect_visible(&tree, 6, VISIBLE_DEPTH_LIMIT, None, &never());
+        let (text, partial) = collect_visible(&tree, None, 6, VISIBLE_DEPTH_LIMIT, None, &never());
         assert_eq!(text.chars().count(), 6);
         assert!(partial.char_limited);
     }
@@ -1175,7 +1309,7 @@ mod tests {
             children: vec![chain(6), leaf("正文第一段"), leaf("正文第二段")],
             ..FakeNode::default()
         };
-        let (text, short) = collect_visible(&tree, 10_000, 3, None, &never());
+        let (text, short) = collect_visible(&tree, None, 10_000, 3, None, &never());
         assert!(!text.contains("工具栏"), "the deep branch is left unread");
         assert!(text.contains("正文第一段") && text.contains("正文第二段"));
         assert!(
@@ -1198,7 +1332,7 @@ mod tests {
             children: vec![leaf("乙丙丁戊己庚辛")],
             ..FakeNode::default()
         };
-        let (text, short) = collect_visible(&tree, 4, VISIBLE_DEPTH_LIMIT, None, &stopped);
+        let (text, short) = collect_visible(&tree, None, 4, VISIBLE_DEPTH_LIMIT, None, &stopped);
         assert_eq!(text.chars().count(), 4);
         assert!(short.partial());
         // 甲 + 乙丙丁戊己庚辛 never gets a second visitor: the walk stopped.
@@ -1220,7 +1354,7 @@ mod tests {
             }],
             ..FakeNode::default()
         };
-        let (text, partial) = collect_visible(&deep, 10_000, 2, None, &never());
+        let (text, partial) = collect_visible(&deep, None, 10_000, 2, None, &never());
         assert_eq!(text, "1\n2\n3");
         assert!(partial.depth_limited);
     }
@@ -1237,7 +1371,8 @@ mod tests {
             children: vec![leaf("二"), leaf("三"), leaf("四")],
             ..FakeNode::default()
         };
-        let (text, partial) = collect_visible(&tree, 10_000, VISIBLE_DEPTH_LIMIT, None, &stopped);
+        let (text, partial) =
+            collect_visible(&tree, None, 10_000, VISIBLE_DEPTH_LIMIT, None, &stopped);
         assert!(text.starts_with('一'));
         assert!(!text.contains('四'));
         assert!(
@@ -1271,7 +1406,7 @@ mod tests {
             children: vec![leaf("正文")],
             ..FakeNode::default()
         };
-        let (text, stats) = collect_visible(&tree, 10_000, 1, None, &never());
+        let (text, stats) = collect_visible(&tree, None, 10_000, 1, None, &never());
         assert_eq!(text, "正文");
         assert!(!stats.partial());
         assert_eq!(stats.max_depth, 1);
@@ -1283,10 +1418,11 @@ mod tests {
             children: vec![child],
             ..FakeNode::default()
         });
-        let (old_text, old_stats) = collect_visible(&tree, 10_000, 12, None, &never());
+        let (old_text, old_stats) = collect_visible(&tree, None, 10_000, 12, None, &never());
         assert!(old_text.is_empty());
         assert!(old_stats.depth_limited);
-        let (text, stats) = collect_visible(&tree, 10_000, VISIBLE_DEPTH_LIMIT, None, &never());
+        let (text, stats) =
+            collect_visible(&tree, None, 10_000, VISIBLE_DEPTH_LIMIT, None, &never());
         assert!(text.contains("OrionKite"));
         assert!(!stats.partial());
     }
@@ -1331,6 +1467,7 @@ mod tests {
         };
         let (text, stats) = collect_visible(
             &tree,
+            None,
             10_000,
             VISIBLE_DEPTH_LIMIT,
             Some(rect(0.0, 800.0)),
@@ -1361,6 +1498,7 @@ mod tests {
         };
         let (text, stats) = collect_visible(
             &tree,
+            None,
             10_000,
             VISIBLE_DEPTH_LIMIT,
             Some(rect(0.0, 800.0)),
@@ -1389,6 +1527,7 @@ mod tests {
         };
         let (text, _) = collect_visible(
             &tree,
+            None,
             10_000,
             VISIBLE_DEPTH_LIMIT,
             Some(rect(0.0, 800.0)),
@@ -1403,7 +1542,7 @@ mod tests {
             children: (0..VISIBLE_NODE_LIMIT).map(|_| leaf("正文")).collect(),
             ..FakeNode::default()
         };
-        let (_, stats) = collect_visible(&tree, 10_000, VISIBLE_DEPTH_LIMIT, None, &never());
+        let (_, stats) = collect_visible(&tree, None, 10_000, VISIBLE_DEPTH_LIMIT, None, &never());
         assert_eq!(stats.nodes, VISIBLE_NODE_LIMIT);
         assert!(stats.node_limited);
         assert!(!stats.char_limited);
@@ -1422,6 +1561,7 @@ mod tests {
         };
         let (text, stats) = collect_visible(
             &tree,
+            None,
             10_000,
             VISIBLE_DEPTH_LIMIT,
             Some(rect(0.0, 800.0)),

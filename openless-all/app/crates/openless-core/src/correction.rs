@@ -40,6 +40,12 @@ impl CorrectionRuleStore {
         self.read_locked()
     }
 
+    pub(crate) fn list_manual(&self) -> Result<Vec<CorrectionRule>, BackendError> {
+        let mut rules = self.list()?;
+        rules.retain(|rule| rule.source == RuleSource::Manual);
+        Ok(rules)
+    }
+
     pub(crate) fn sync_snapshot(
         &self,
         permit: &crate::cloud_sync_e2ee_store::gate::ExclusivePermit,
