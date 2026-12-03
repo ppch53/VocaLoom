@@ -4,13 +4,25 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.database.ContentObserver
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -23,6 +35,20 @@ import java.util.concurrent.atomic.AtomicReference
 class OpenLessAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val keyboardRefreshRunnable = Runnable { updateKeyboardOverlayState() }
+    private val candidateTileWindowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+    private val candidateTileRefresh = Runnable { updateCandidateBarSwitchTile(findInputMethodBounds()) }
+    private val defaultImeObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            updateCandidateBarSwitchTile(findInputMethodBounds())
+        }
+    }
+    private var observingDefaultIme = false
+    private var candidateTileActive = false
+    private var candidateTileEpoch = 0L
+    private var candidateTile: CandidateBarWaveTileView? = null
+    private var candidateTileEnabled = false
+    private var candidateTileOffsetDp = 0
+    private var lastCandidatePrefsRequest = -CANDIDATE_PREFS_REFRESH_MS
     private var lastEditableFocus: AccessibilityNodeInfo? = null
     private var selectionGeneration = 0L
     private var capturedSelection: OpenLessAccessibilitySelection? = null
@@ -232,6 +258,14 @@ class OpenLessAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        candidateTileActive = true
+        if (!observingDefaultIme) {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, defaultImeObserver,
+            )
+            observingDefaultIme = true
+        }
+        requestCandidateTilePreferences(force = true)
         vocabularyEpoch++
         refreshVocabularyCard()
         requestVocabulary("current") { ok, response ->
@@ -244,9 +278,13 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        candidateTileActive = instance === this
         vocabularyEvent(event)
         when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_CLICKED -> rememberFocusedEditable(event)
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                rememberFocusedEditable(event)
+                updateCandidateBarSwitchTile(findInputMethodBounds())
+            }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 rememberFocusedEditable(event)
@@ -263,11 +301,17 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        stopCandidateTile()
         invalidateVocabularyLifecycle()
         invalidateSelectionTarget()
     }
 
     override fun onDestroy() {
+        stopCandidateTile()
+        if (observingDefaultIme) {
+            contentResolver.unregisterContentObserver(defaultImeObserver)
+            observingDefaultIme = false
+        }
         invalidateVocabularyLifecycle()
         mainHandler.removeCallbacks(keyboardRefreshRunnable)
         invalidateEditableCache()
@@ -278,6 +322,12 @@ class OpenLessAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        candidateTile?.refreshAppearance()
+        updateCandidateBarSwitchTile(findInputMethodBounds())
+    }
+
     private fun scheduleKeyboardOverlayRefresh() {
         mainHandler.removeCallbacks(keyboardRefreshRunnable)
         for (delayMs in KEYBOARD_REFRESH_DELAYS_MS) {
@@ -286,13 +336,14 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     private fun updateKeyboardOverlayState() {
+        val imeBounds = findInputMethodBounds()
+        updateCandidateBarSwitchTile(imeBounds)
         if (!shouldTrackKeyboard()) {
             return
         }
         if (!canDrawOverlays()) {
             return
         }
-        val imeBounds = findInputMethodBounds()
         val intent =
             Intent(this, OpenLessOverlayService::class.java).apply {
                 action = OpenLessOverlayService.ACTION_KEYBOARD_CHANGED
@@ -311,17 +362,238 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     private fun findInputMethodBounds(): Rect? {
-        for (window in windows) {
-            if (window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
-                continue
+        val currentWindows = windows
+        return try {
+            currentWindows.firstNotNullOfOrNull { window ->
+                if (window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) null
+                else Rect().also(window::getBoundsInScreen).takeUnless { it.isEmpty }
             }
-            val bounds = Rect()
-            window.getBoundsInScreen(bounds)
-            if (!bounds.isEmpty) {
-                return bounds
+        } finally {
+            currentWindows.forEach { it.recycle() }
+        }
+    }
+
+    private fun requestCandidateTilePreferences(force: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastCandidatePrefsRequest < CANDIDATE_PREFS_REFRESH_MS) return
+        lastCandidatePrefsRequest = now
+        val epoch = candidateTileEpoch
+        OpenLessVocabularyIpc.request(this, "tile_prefs") { ok, response ->
+            if (!candidateTileActive || epoch != candidateTileEpoch || instance !== this) return@request
+            candidateTileEnabled = ok && response?.getBoolean("enabled") == true
+            candidateTileOffsetDp = if (ok) {
+                VocaLoomSwitchBridge.clampCandidateTileYOffsetDp(response?.getInt("yOffsetDp") ?: 0)
+            } else 0
+            updateCandidateBarSwitchTile(findInputMethodBounds())
+        }
+    }
+
+    private fun defaultInputMethod(): String? = runCatching {
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+    }.getOrNull()
+
+    private fun isVocaLoomCurrentlyActiveIme(defaultIme: String?): Boolean =
+        CandidateBarTilePolicy.isOwnIme(defaultIme, packageName)
+
+    private fun isFocusedNodeSensitiveOrPassword(): Boolean {
+        val root = rootInActiveWindow ?: return true
+        return try {
+            if (root.isPassword || ImePrivacyPolicy.isSensitivePackage(root.packageName?.toString())) return true
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: return true
+            try {
+                val targetPackage = focused.packageName?.toString()
+                focused.isPassword || ImeLearningPolicy.isPassword(focused.inputType) ||
+                    targetPackage.isNullOrBlank() || ImePrivacyPolicy.isSensitivePackage(targetPackage)
+            } finally {
+                if (focused !== root) focused.recycle()
+            }
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun canShowCandidateTile(imeBounds: Rect?, defaultIme: String?): Boolean {
+        if (!candidateTileEnabled || imeBounds == null) return false
+        return CandidateBarTilePolicy.shouldShowTile(
+            enabled = true,
+            imeTop = imeBounds.top,
+            imeBottom = imeBounds.bottom,
+            defaultIme = defaultIme,
+            ownPackageName = packageName,
+            sensitiveOrPassword = isFocusedNodeSensitiveOrPassword(),
+        )
+    }
+
+    private fun updateCandidateBarSwitchTile(imeBounds: Rect?) {
+        mainHandler.removeCallbacks(candidateTileRefresh)
+        if (!candidateTileActive || imeBounds == null) {
+            removeCandidateTile()
+            return
+        }
+        val defaultIme = defaultInputMethod()
+        if (defaultIme.isNullOrBlank() || isVocaLoomCurrentlyActiveIme(defaultIme)) {
+            removeCandidateTile()
+            return
+        }
+        requestCandidateTilePreferences()
+        val untilRefresh = lastCandidatePrefsRequest + CANDIDATE_PREFS_REFRESH_MS - SystemClock.uptimeMillis()
+        mainHandler.postDelayed(candidateTileRefresh, untilRefresh.coerceAtLeast(1L))
+        if (!canShowCandidateTile(imeBounds, defaultIme)) {
+            removeCandidateTile()
+            return
+        }
+        val params = candidateTileLayout(imeBounds)
+        if (params == null) {
+            removeCandidateTile()
+            return
+        }
+        try {
+            val view = candidateTile
+            if (view == null) {
+                val tile = CandidateBarWaveTileView(this).apply {
+                    setOnClickListener { switchFromCandidateTile(this) }
+                }
+                candidateTileWindowManager.addView(tile, params)
+                candidateTile = tile
+            } else {
+                val current = view.layoutParams as WindowManager.LayoutParams
+                if (current.x != params.x || current.y != params.y ||
+                    current.width != params.width || current.height != params.height
+                ) candidateTileWindowManager.updateViewLayout(view, params)
+            }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not place the voice switch tile", error)
+            removeCandidateTile()
+        }
+    }
+
+    private fun candidateTileLayout(imeBounds: Rect): WindowManager.LayoutParams? {
+        val display = Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        val safe = Rect(display)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = candidateTileWindowManager.maximumWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            display.set(metrics.bounds)
+            safe.set(display.left + insets.left, display.top + insets.top,
+                display.right - insets.right, display.bottom - insets.bottom)
+        }
+        val width = voiceDp(44)
+        val height = voiceDp(36)
+        val margin = voiceDp(4)
+        val right = minOf(safe.right, imeBounds.right) - margin
+        val maxTop = minOf(safe.bottom, imeBounds.bottom) - height
+        if (right - width < maxOf(safe.left, imeBounds.left) || maxTop < safe.top) return null
+
+        return WindowManager.LayoutParams(
+            width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = display.right - right
+            y = CandidateBarTilePolicy.computeTileTopPx(
+                imeBounds.top, voiceDp(3), voiceDp(candidateTileOffsetDp), safe.top, maxTop,
+            ) - display.top
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
+            setTitle("VocaLoom voice switch")
+        }
+    }
+
+    private fun switchFromCandidateTile(tile: CandidateBarWaveTileView) {
+        if (!candidateTileActive || candidateTile !== tile ||
+            !canShowCandidateTile(findInputMethodBounds(), defaultInputMethod())
+        ) {
+            removeCandidateTile()
+            return
+        }
+        tile.isEnabled = false
+        OpenLessVocabularyIpc.request(this, "switch_to_vocaloom") { _, _ ->
+            if (candidateTile === tile) {
+                tile.isEnabled = true
+                updateCandidateBarSwitchTile(findInputMethodBounds())
             }
         }
-        return null
+    }
+
+    private fun stopCandidateTile() {
+        candidateTileActive = false
+        candidateTileEpoch++
+        candidateTileEnabled = false
+        lastCandidatePrefsRequest = -CANDIDATE_PREFS_REFRESH_MS
+        mainHandler.removeCallbacks(candidateTileRefresh)
+        removeCandidateTile()
+    }
+
+    private fun removeCandidateTile() {
+        val tile = candidateTile ?: return
+        candidateTile = null
+        tile.visibility = View.GONE
+        try {
+            candidateTileWindowManager.removeView(tile)
+        } catch (_: IllegalArgumentException) { /* The system already removed the window. */ }
+    }
+
+    private class CandidateBarWaveTileView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var keyColor = Color.WHITE
+        private var waveColor = 0xff1f2937.toInt()
+        private var shadowColor = Color.argb(42, 0, 0, 0)
+
+        init {
+            layoutDirection = LAYOUT_DIRECTION_LTR
+            isFocusable = true
+            refreshAppearance()
+        }
+
+        fun refreshAppearance() {
+            val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+            val fallback = if (dark) 0xff45474a.toInt() else Color.WHITE
+            keyColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val color = if (dark) android.R.color.system_neutral2_700 else android.R.color.system_neutral1_0
+                runCatching { context.getColor(color) }.getOrDefault(fallback)
+            } else fallback
+            waveColor = if (dark) 0xffe8eaed.toInt() else 0xff1f2937.toInt()
+            shadowColor = Color.argb(if (dark) 85 else 42, 0, 0, 0)
+            contentDescription = if (resources.configuration.locales[0]?.language == "zh")
+                "切换到 VocaLoom 语音键盘" else "Switch to VocaLoom voice keyboard"
+            invalidate()
+        }
+
+        override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val density = resources.displayMetrics.density
+            val radius = 6.5f * density
+            val faceBottom = height - density
+            paint.style = Paint.Style.FILL
+            paint.color = shadowColor
+            canvas.drawRoundRect(0f, density, width.toFloat(), height.toFloat(), radius, radius, paint)
+            paint.color = keyColor
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), faceBottom, radius, radius, paint)
+            if (isPressed) {
+                paint.color = (waveColor and 0x00ffffff) or 0x26000000
+                canvas.drawRoundRect(0f, 0f, width.toFloat(), faceBottom, radius, radius, paint)
+            }
+            paint.color = waveColor
+            paint.strokeWidth = 2f * density
+            paint.strokeCap = Paint.Cap.ROUND
+            val centerY = faceBottom / 2f
+            for (bar in -2..2) {
+                val centerX = width / 2f + bar * 4f * density
+                val amplitude = (7 - 2 * kotlin.math.abs(bar)) * density
+                canvas.drawLine(centerX, centerY - amplitude, centerX, centerY + amplitude, paint)
+            }
+        }
     }
 
     private fun shouldTrackKeyboard(): Boolean {
@@ -1073,6 +1345,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
             }
         }
 
+        private const val CANDIDATE_PREFS_REFRESH_MS = 3_500L
         private val KEYBOARD_REFRESH_DELAYS_MS = longArrayOf(120L, 360L, 900L, 1600L)
         private const val PASTE_INITIAL_DELAY_MS = 50L
         private const val PASTE_VERIFY_DELAY_MS = 80L
