@@ -1276,12 +1276,45 @@ mod jni_exports {
     ) -> jstring {
         let pending = CORE_BACKEND
             .get()
+            .filter(|backend| backend.snapshot().dictation.phase == openless_core::DictationPhase::Idle)
             .map(|b| b.pending_corrections())
             .unwrap_or_default();
         let json = serde_json::to_string(&pending).unwrap_or_else(|_| "[]".to_string());
         env.new_string(json)
             .map(|s| s.into_raw())
             .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_openless_app_OpenLessNative_nativePendingAutoLearned(
+        env: JniEnv,
+        _: JClass,
+    ) -> jstring {
+        let pending = CORE_BACKEND
+            .get()
+            .filter(|backend| backend.snapshot().dictation.phase == openless_core::DictationPhase::Idle)
+            .map(|backend| backend.pending_auto_learned())
+            .unwrap_or_default();
+        let json = serde_json::to_string(&pending).unwrap_or_else(|_| "[]".to_owned());
+        env.new_string(json)
+            .map(|value| value.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_openless_app_OpenLessNative_nativeUndoAutoLearned(
+        mut env: JniEnv,
+        _: JClass,
+        id: JString,
+    ) -> jboolean {
+        let Some(backend) = CORE_BACKEND.get() else {
+            return 0;
+        };
+        let Ok(id) = env.get_string(&id) else {
+            return 0;
+        };
+        let id: String = id.into();
+        backend.undo_auto_learned(&id).unwrap_or(false) as jboolean
     }
 
     #[no_mangle]

@@ -501,22 +501,20 @@ pub extern "system" fn Java_com_openless_app_OpenLessNative_nativeObserveVocabul
 }
 
 #[cfg(target_os = "android")]
-pub fn show_suggestions(suggestions: &[crate::types::PendingCorrection]) {
-    let Ok(json) = serde_json::to_string(suggestions) else {
-        return;
-    };
+pub fn refresh_vocabulary_notices() {
+    // Notify the accessibility process without sending data. Its main-process
+    // query rechecks the dictation phase and the current undo deadlines.
     let _ = super::jni::android::with_android_env(|env, context| {
         let class = super::jni::android::load_context_class(
             env,
             context,
             "com.openless.app.OpenLessAccessibilityService",
         )?;
-        let json = env.new_string(json).map_err(|e| e.to_string())?;
         env.call_static_method(
             class,
-            "showVocabularySuggestions",
-            "(Ljava/lang/String;)V",
-            &[JValue::Object(json.as_ref())],
+            "refreshVocabularyNotices",
+            "()V",
+            &[],
         )
         .map_err(|e| e.to_string())?;
         Ok(())

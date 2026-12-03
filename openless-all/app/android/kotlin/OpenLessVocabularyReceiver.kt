@@ -80,6 +80,18 @@ class OpenLessVocabularyReceiver : BroadcastReceiver() {
                     response.putString("json", OpenLessNative.nativePendingVocabularySuggestions())
                     true
                 }
+                "pending_learned" -> {
+                    response.putString("json", OpenLessNative.nativePendingAutoLearned())
+                    true
+                }
+                "undo_learned" -> {
+                    val ids = intent.getStringArrayExtra("dictionaryIds")?.asList()
+                        ?: listOfNotNull(intent.getStringExtra("dictionaryId"))
+                    val undone = ids.asSequence().filter { it.isNotBlank() }.distinct().take(2)
+                        .filter(OpenLessNative::nativeUndoAutoLearned).toList()
+                    response.putStringArray("undoneIds", undone.toTypedArray())
+                    undone.isNotEmpty()
+                }
                 "resolve" -> OpenLessNative.nativeResolveVocabularySuggestion(intent.getStringExtra("id").orEmpty(), intent.getBooleanExtra("accept", false))
                 "tile_prefs" -> {
                     response.putBoolean("enabled", VocaLoomSwitchBridge.isCandidateTileEnabled(context))

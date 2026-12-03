@@ -36,6 +36,8 @@ object OpenLessNative {
     @JvmStatic external fun nativeCurrentVocabularyObservation(): Long
     @JvmStatic external fun nativeStopVocabularyObservation(generation: Long)
     @JvmStatic external fun nativePendingVocabularySuggestions(): String
+    @JvmStatic external fun nativePendingAutoLearned(): String
+    @JvmStatic external fun nativeUndoAutoLearned(dictionaryId: String): Boolean
     @JvmStatic external fun nativeResolveVocabularySuggestion(id: String, accept: Boolean): Boolean
     @JvmStatic external fun nativeAddLearnedVocabulary(phrase: String): Boolean
 

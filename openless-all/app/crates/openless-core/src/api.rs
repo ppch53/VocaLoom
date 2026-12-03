@@ -2734,6 +2734,9 @@ impl RecentLearningAudio {
     }
 }
 
+#[cfg(target_os = "android")]
+const LEARNED_NOTICE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+#[cfg(not(target_os = "android"))]
 const LEARNED_NOTICE_TTL: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl CoreEditObservationSink {
@@ -10598,8 +10601,13 @@ mod tests {
         let records = backend.pending_auto_learned();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].phrase, "SideStore");
-        assert!(records[0].expires_at_ms >= before + 3_000);
-        assert!(records[0].expires_at_ms <= chrono::Utc::now().timestamp_millis() + 3_000);
+        let ttl_ms = LEARNED_NOTICE_TTL.as_millis() as i64;
+        assert!(records[0].expires_at_ms >= before + ttl_ms);
+        assert!(records[0].expires_at_ms <= chrono::Utc::now().timestamp_millis() + ttl_ms);
+        let rendered = serde_json::to_value(&records[0]).unwrap();
+        assert_eq!(rendered["dictionaryId"], records[0].dictionary_id);
+        assert_eq!(rendered["phrase"], "SideStore");
+        assert_eq!(rendered["expiresAtMs"], records[0].expires_at_ms);
         assert_eq!(backend.decoder_hint_phrases(), ["Codex"]);
         assert!(backend.list_correction_rules().unwrap().is_empty());
         assert!(backend

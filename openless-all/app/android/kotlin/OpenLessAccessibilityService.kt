@@ -12,14 +12,17 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.ResultReceiver
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.Spanned
+import android.text.TextUtils
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -28,7 +31,10 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.Keep
+import androidx.annotation.RequiresApi
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -73,6 +79,27 @@ class OpenLessAccessibilityService : AccessibilityService() {
     private var learningWindowIdentity: ScreenContextTarget? = null
     private var vocabularyAnchorUntil = 0L
     private var vocabularyCard: android.view.View? = null
+    private val badgeWindowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+    private val badgePowerManager by lazy { getSystemService(PowerManager::class.java) }
+    private var learnedBadge: TextView? = null
+    private var badgeNotices: List<LearnedBadgePolicy.Notice> = emptyList()
+    private var badgeRequest = 0L
+    private var badgeInsetsProbe: View? = null
+    private var legacyBadgeInsets: WindowInsets? = null
+    private val badgeInsetsTimeout = Runnable { removeBadgeInsetsProbe() }
+    private val badgeFade = Runnable {
+        val view = learnedBadge ?: return@Runnable
+        view.animate().alpha(0f).setDuration(LearnedBadgePolicy.FADE_MS).withEndAction {
+            if (learnedBadge === view) hideLearnedBadge()
+        }.start()
+    }
+    private val badgeVisibilityCheck = object : Runnable {
+        override fun run() {
+            if (learnedBadge == null) return
+            if (learnedBadgePlacement() == null) hideLearnedBadge()
+            else mainHandler.postDelayed(this, BADGE_VISIBILITY_INTERVAL_MS)
+        }
+    }
     private val vocabularyRead = Runnable { readVocabularyText(anchoring = false) }
     private val vocabularyAnchorRead = Runnable { readVocabularyText(anchoring = true) }
     private val vocabularyTimeout = Runnable { detachVocabularyNode() }
@@ -95,9 +122,12 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
     private fun invalidateVocabularyLifecycle() {
         vocabularyEpoch++
+        badgeRequest++
         stopVocabularyObservation(closeWindow = true)
         updateLearningWindowIdentity(null)
         hideVocabularyCard()
+        hideLearnedBadge()
+        removeBadgeInsetsProbe()
     }
 
     private var vocabularyCardRequest = 0L
@@ -121,6 +151,239 @@ class OpenLessAccessibilityService : AccessibilityService() {
         requestVocabulary("pending") { ok, response ->
             if (request == vocabularyCardRequest) showVocabularyCard(if (ok) response?.getString("json") ?: "[]" else "[]")
         }
+        refreshLearnedBadge()
+    }
+
+    private fun refreshLearnedBadge() {
+        val request = ++badgeRequest
+        if (learnedBadgePlacement() == null) {
+            hideLearnedBadge()
+            return
+        }
+        requestVocabulary("pending_learned") { ok, response ->
+            if (request != badgeRequest) return@requestVocabulary
+            val json = if (ok) response?.getString("json").orEmpty() else ""
+            updateLearnedBadge(LearnedBadgePolicy.select(json, System.currentTimeMillis()))
+        }
+    }
+
+    private fun updateLearnedBadge(notices: List<LearnedBadgePolicy.Notice>) {
+        if (notices.isEmpty()) {
+            hideLearnedBadge()
+            return
+        }
+        val placement = learnedBadgePlacement()
+        if (placement == null) {
+            hideLearnedBadge()
+            return
+        }
+        val previous = learnedBadge
+        val view = previous ?: TextView(this).apply {
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 10.5f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(voiceDp(7), 0, voiceDp(7), 0)
+            setOnClickListener { undoLearnedBadge() }
+        }
+        val hasNewNotice = notices.any { it !in badgeNotices }
+        val terms = LearnedBadgePolicy.terms(notices)
+        val zh = resources.configuration.locales[0]?.language == "zh"
+        view.text = if (zh) "已学 $terms" else "Learned $terms"
+        view.contentDescription = if (zh) "撤销学词 $terms" else "Undo learned words $terms"
+        view.maxWidth = placement.maxWidth
+        styleLearnedBadge(view)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            voiceDp(20),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = placement.x
+            y = placement.y
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
+            setTitle("VocaLoom learned vocabulary")
+        }
+        try {
+            if (previous == null) {
+                badgeWindowManager.addView(view, params)
+                learnedBadge = view
+            } else {
+                val current = view.layoutParams as WindowManager.LayoutParams
+                if (current.x != params.x || current.y != params.y || current.height != params.height) {
+                    badgeWindowManager.updateViewLayout(view, params)
+                }
+            }
+        } catch (_: RuntimeException) {
+            hideLearnedBadge()
+            return
+        }
+        badgeNotices = notices
+        if (hasNewNotice) {
+            view.animate().withEndAction(null).cancel()
+            view.alpha = 1f
+            view.isEnabled = true
+            mainHandler.removeCallbacks(badgeFade)
+            val remaining = notices.maxOf { it.expiresAtMs } - System.currentTimeMillis()
+            val lifetime = minOf(LearnedBadgePolicy.DISPLAY_MS, remaining).coerceAtLeast(0L)
+            mainHandler.postDelayed(badgeFade, (lifetime - LearnedBadgePolicy.FADE_MS).coerceAtLeast(0L))
+        }
+        mainHandler.removeCallbacks(badgeVisibilityCheck)
+        mainHandler.postDelayed(badgeVisibilityCheck, BADGE_VISIBILITY_INTERVAL_MS)
+    }
+
+    private fun styleLearnedBadge(view: TextView) {
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        view.setTextColor(if (dark) 0xffe4f5eb.toInt() else 0xff214b36.toInt())
+        view.background = GradientDrawable().apply {
+            cornerRadius = voiceDp(10).toFloat()
+            setColor(if (dark) 0xeb263d32.toInt() else 0xf0e4f4e9.toInt())
+            setStroke(voiceDp(1), if (dark) 0xff547563.toInt() else 0xffb7d6c3.toInt())
+        }
+        val dot = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (dark) 0xff85e4ab.toInt() else 0xff288354.toInt())
+            setBounds(0, 0, voiceDp(4), voiceDp(4))
+        }
+        view.setCompoundDrawablesRelative(dot, null, null, null)
+        view.compoundDrawablePadding = voiceDp(4)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun learnedBadgePlacement(): LearnedBadgePolicy.Placement? {
+        if (!OpenLessAndroidPreferences.overlayDisplayAllowed(this) ||
+            screenContextKeyguard?.isKeyguardLocked != false || badgePowerManager?.isInteractive != true
+        ) return null
+        return runCatching {
+            val width: Int
+            val statusHeight: Int
+            val cutoutBounds: List<Rect>
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val metrics = badgeWindowManager.currentWindowMetrics
+                val insets = metrics.windowInsets
+                if (!insets.isVisible(WindowInsets.Type.statusBars())) return null
+                width = metrics.bounds.width()
+                statusHeight = insets.getInsets(WindowInsets.Type.statusBars()).top
+                cutoutBounds = insets.displayCutout?.boundingRects.orEmpty()
+            } else {
+                val display = badgeWindowManager.defaultDisplay
+                width = android.util.DisplayMetrics().also(display::getRealMetrics).widthPixels
+                val config = resources.getIdentifier("status_bar_height", "dimen", "android")
+                if (config == 0) return null
+                statusHeight = resources.getDimensionPixelSize(config)
+                val activeWindows = windows
+                val statusVisible = try {
+                    activeWindows.any { window ->
+                        if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM) return@any false
+                        val bounds = Rect().also(window::getBoundsInScreen)
+                        bounds.top == 0 && bounds.width() >= width / 2 && bounds.height() in 1..statusHeight * 2
+                    }
+                } finally {
+                    activeWindows.forEach { it.recycle() }
+                }
+                if (!statusVisible) return null
+                cutoutBounds = when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> display.cutout?.boundingRects.orEmpty()
+                    Build.VERSION.SDK_INT == Build.VERSION_CODES.P -> {
+                        val insets = legacyBadgeInsets ?: run {
+                            requestLegacyBadgeInsets()
+                            return null
+                        }
+                        insets.displayCutout?.boundingRects.orEmpty()
+                    }
+                    else -> emptyList()
+                }
+            }
+            LearnedBadgePolicy.place(
+                width, statusHeight, voiceDp(20), voiceDp(78), voiceDp(112), voiceDp(42), voiceDp(4),
+                cutoutBounds.filter { it.top < statusHeight && it.bottom > 0 }
+                    .map { LearnedBadgePolicy.Cutout(it.left, it.right) },
+            )
+        }.getOrNull()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun requestLegacyBadgeInsets() {
+        if (badgeInsetsProbe != null) return
+        // Android 9 exposes the cutout through attached window insets.
+        val probe = View(this).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnApplyWindowInsetsListener { view, insets ->
+                mainHandler.post {
+                    if (badgeInsetsProbe === view) {
+                        legacyBadgeInsets = insets
+                        removeBadgeInsetsProbe()
+                        refreshLearnedBadge()
+                    }
+                }
+                insets
+            }
+        }
+        badgeInsetsProbe = probe
+        val params = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            alpha = 0f
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (runCatching { badgeWindowManager.addView(probe, params) }.isSuccess) {
+            mainHandler.postDelayed(badgeInsetsTimeout, 800L)
+        } else {
+            removeBadgeInsetsProbe()
+        }
+    }
+
+    private fun removeBadgeInsetsProbe() {
+        mainHandler.removeCallbacks(badgeInsetsTimeout)
+        val probe = badgeInsetsProbe ?: return
+        badgeInsetsProbe = null
+        runCatching { badgeWindowManager.removeView(probe) }
+    }
+
+    private fun undoLearnedBadge() {
+        val view = learnedBadge ?: return
+        if (learnedBadgePlacement() == null) {
+            hideLearnedBadge()
+            return
+        }
+        val notices = badgeNotices
+        view.isEnabled = false
+        requestVocabulary("undo_learned", Bundle().apply {
+            putStringArray("dictionaryIds", notices.map { it.dictionaryId }.toTypedArray())
+        }) { ok, response ->
+            if (ok) {
+                val ids = response?.getStringArray("undoneIds").orEmpty()
+                val words = LearnedBadgePolicy.terms(notices.filter { it.dictionaryId in ids })
+                if (learnedBadge === view && badgeNotices == notices) hideLearnedBadge()
+                val zh = resources.configuration.locales[0]?.language == "zh"
+                Toast.makeText(this, if (zh) "已撤销学习 $words" else "Learning undone for $words", Toast.LENGTH_SHORT).show()
+            } else {
+                if (learnedBadge === view) view.isEnabled = true
+                refreshLearnedBadge()
+            }
+        }
+    }
+
+    private fun hideLearnedBadge() {
+        mainHandler.removeCallbacks(badgeFade)
+        mainHandler.removeCallbacks(badgeVisibilityCheck)
+        badgeNotices = emptyList()
+        val view = learnedBadge ?: return
+        learnedBadge = null
+        view.animate().withEndAction(null).cancel()
+        view.visibility = View.GONE
+        runCatching { badgeWindowManager.removeView(view) }
     }
 
     private fun startVocabularyObservation(generation: Long) {
@@ -314,6 +577,11 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     private fun hideVocabularyCard() {
+        if (!OpenLessAndroidPreferences.overlayDisplayAllowed(this)) {
+            badgeRequest++
+            hideLearnedBadge()
+            removeBadgeInsetsProbe()
+        }
         vocabularyCardTimeout?.let { mainHandler.removeCallbacks(it) }
         vocabularyCardTimeout = null
         vocabularyCard?.let { view ->
@@ -461,6 +729,12 @@ class OpenLessAccessibilityService : AccessibilityService() {
         super.onConfigurationChanged(newConfig)
         candidateTile?.refreshAppearance()
         updateCandidateBarSwitchTile(findInputMethodBounds())
+        legacyBadgeInsets = null
+        if (badgeInsetsProbe != null || learnedBadge != null) {
+            removeBadgeInsetsProbe()
+            hideLearnedBadge()
+            refreshLearnedBadge()
+        }
     }
 
     private fun scheduleKeyboardOverlayRefresh() {
@@ -1383,7 +1657,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
         @Keep @JvmStatic fun armVocabularyObservation(generation: Long) = sendVocabularyCommand("arm", generation)
         @Keep @JvmStatic fun disarmVocabularyObservation(generation: Long) = sendVocabularyCommand("disarm", generation)
-        @Keep @JvmStatic fun showVocabularySuggestions(json: String) = sendVocabularyCommand("refresh")
+        @Keep @JvmStatic fun refreshVocabularyNotices() = sendVocabularyCommand("refresh")
         /** Matches [isEnabled] / Settings.Secure component id format (full class name). */
         @JvmStatic
         fun serviceComponentId(): String =
@@ -1676,6 +1950,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
         }
 
         private const val CANDIDATE_PREFS_REFRESH_MS = 3_500L
+        private const val BADGE_VISIBILITY_INTERVAL_MS = 150L
         private const val VOCABULARY_ANCHOR_POLL_MS = 1_800L
         private const val VOCABULARY_ANCHOR_STEP_MS = 120L
         private const val VOCABULARY_SETTLE_DEBOUNCE_MS = 700L

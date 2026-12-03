@@ -31,5 +31,15 @@ assert.match(
   /"refresh" -> service\.refreshVocabularyCard\(\)/,
   'The accessibility process must refresh the card after a preference change',
 );
+assert.match(
+  accessibility,
+  /private fun hideVocabularyCard\(\)[\s\S]*?if \(!OpenLessAndroidPreferences\.overlayDisplayAllowed\(this\)\) \{\s*badgeRequest\+\+\s*hideLearnedBadge\(\)/,
+  'Never mode also clears the learned badge and invalidates replies',
+);
+assert.match(
+  accessibility,
+  /private fun learnedBadgePlacement\(\)[\s\S]*?overlayDisplayAllowed\(this\)[\s\S]*?isKeyguardLocked[\s\S]*?isVisible\(WindowInsets\.Type\.statusBars\(\)\)/,
+  'Badge placement checks the overlay setting, keyguard and status bar before adding a view',
+);
 
 console.log('android overlay never contract tests passed');

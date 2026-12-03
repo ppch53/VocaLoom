@@ -200,6 +200,8 @@ async fn forward_legacy_event(
             let _ = app.emit("vocab:updated", ());
         }
         BackendEventKind::DictationStateChanged(snapshot) => {
+            #[cfg(target_os = "android")]
+            crate::android::edit_observation::refresh_vocabulary_notices();
             if matches!(
                 snapshot.phase,
                 DictationPhase::Starting | DictationPhase::Recording
@@ -490,7 +492,7 @@ async fn forward_legacy_event(
             // undone/expired pair or cover a newer recording.
             let notices = vocabulary_notice_snapshot(backend);
             #[cfg(target_os = "android")]
-            crate::android::edit_observation::show_suggestions(&backend.pending_corrections());
+            crate::android::edit_observation::refresh_vocabulary_notices();
             if let Some(coordinator) = app.try_state::<Arc<crate::coordinator::Coordinator>>() {
                 coordinator.refresh_vocab_suggestion_presentation(!notices.is_empty());
             }
