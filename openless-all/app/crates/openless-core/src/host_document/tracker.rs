@@ -57,6 +57,8 @@ impl ModificationThresholds {
 pub struct TrackerConfig {
     pub window: Duration,
     pub anchor_timeout: Duration,
+    /// Require proof that the insertion landed before accepting a baseline.
+    pub require_exact_anchor: bool,
     pub snapshot_debounce: Duration,
     pub diff_chars: usize,
     pub max_field_utf16: usize,
@@ -68,6 +70,7 @@ impl Default for TrackerConfig {
         Self {
             window: DEFAULT_WINDOW,
             anchor_timeout: DEFAULT_ANCHOR_TIMEOUT,
+            require_exact_anchor: false,
             snapshot_debounce: DEFAULT_SNAPSHOT_DEBOUNCE,
             diff_chars: DEFAULT_DIFF_CHARS,
             max_field_utf16: DEFAULT_MAX_FIELD_UTF16,
@@ -304,7 +307,7 @@ impl EditTracker {
                 }
                 TrackerEvent::NextDictation { .. } => self.settle(Trigger::NextDictation, at),
                 TrackerEvent::Tick { .. } if !self.anchored && at >= self.anchor_deadline => {
-                    if self.saw_snapshot {
+                    if self.saw_snapshot && !self.config.require_exact_anchor {
                         self.anchor(self.current_full.clone());
                         Outcome::Tracking
                     } else {
@@ -325,6 +328,9 @@ impl EditTracker {
         }
         if text.encode_utf16().count() > self.config.max_field_utf16 {
             return Outcome::Discarded(DiscardReason::FieldTooLarge);
+        }
+        if !self.anchored && self.config.require_exact_anchor && at >= self.anchor_deadline {
+            return Outcome::Discarded(DiscardReason::NotAnchored);
         }
         self.saw_snapshot = true;
         if self.anchored && text.trim().is_empty() && !self.current_full.trim().is_empty() {

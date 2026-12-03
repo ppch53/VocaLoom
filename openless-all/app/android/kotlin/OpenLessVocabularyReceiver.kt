@@ -33,20 +33,48 @@ class OpenLessVocabularyReceiver : BroadcastReceiver() {
                     true
                 }
                 "stop" -> {
-                    OpenLessNative.nativeStopVocabularyObservation(intent.getLongExtra("generation", 0))
+                    val generation = intent.getLongExtra("generation", 0)
+                    if (intent.getBooleanExtra("closeWindow", false)) {
+                        OpenLessNative.nativeVocabularyObservationBoundary(generation, DISCARD_WINDOW)
+                    } else {
+                        OpenLessNative.nativeStopVocabularyObservation(generation)
+                    }
                     true
                 }
                 "active" -> {
                     // elapsedRealtime is shared across processes. Timestamp before the
                     // native query so IPC latency can only shorten the observation.
                     val now = android.os.SystemClock.elapsedRealtime()
-                    val remaining = OpenLessNative.nativeVocabularyObservationRemainingMs(intent.getLongExtra("generation", 0))
+                    val generation = intent.getLongExtra("generation", 0)
+                    val remaining = OpenLessNative.nativeVocabularyObservationRemainingMs(generation)
                     response.putLong("deadline", now + remaining)
-                    remaining > 0L
+                    val pkg = intent.getStringExtra("packageName")
+                    val window = intent.getStringExtra("windowIdentity")
+                    remaining > 0L && (pkg == null || window != null &&
+                        OpenLessNative.nativeBindVocabularyWindow(generation, pkg, window))
                 }
                 "observe" -> {
                     val text = intent.getStringExtra("text")
-                    text != null && text.length <= 20_000 && OpenLessNative.nativeObserveVocabularyText(intent.getLongExtra("generation", 0), text)
+                    val generation = intent.getLongExtra("generation", 0)
+                    if (text?.isEmpty() == true && OpenLessNative.nativeVocabularyObservationAnchored(generation)) {
+                        intent.getStringExtra("previousText")?.takeIf { it.length <= 20_000 }?.let {
+                            OpenLessNative.nativeObserveVocabularyText(generation, it)
+                        }
+                    }
+                    val alive = text != null && text.length <= 20_000 &&
+                        OpenLessNative.nativeObserveVocabularyText(generation, text)
+                    if (alive) response.putBoolean("anchored", OpenLessNative.nativeVocabularyObservationAnchored(generation))
+                    alive
+                }
+                "focus_lost", "window_closed" -> {
+                    val generation = intent.getLongExtra("generation", 0)
+                    intent.getStringExtra("text")?.takeIf { it.length <= 20_000 }?.let { text ->
+                        OpenLessNative.nativeObserveVocabularyText(generation, text)
+                    }
+                    OpenLessNative.nativeVocabularyObservationBoundary(
+                        generation, if (operation == "window_closed") WINDOW_CLOSED else FOCUS_LOST,
+                    )
+                    true
                 }
                 "pending" -> {
                     response.putString("json", OpenLessNative.nativePendingVocabularySuggestions())
@@ -102,6 +130,9 @@ class OpenLessVocabularyReceiver : BroadcastReceiver() {
 
     private companion object {
         const val TAG = "OpenLessVocabularyReceiver"
+        const val FOCUS_LOST = 1
+        const val WINDOW_CLOSED = 2
+        const val DISCARD_WINDOW = 3
         val switchExecutor = Executors.newSingleThreadExecutor { Thread(it, "vocaloom-ime-switch") }
     }
 }

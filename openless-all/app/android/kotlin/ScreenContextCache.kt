@@ -12,7 +12,7 @@ internal object ScreenContextCache {
     const val MAX_LINE_CHARS = 180
 
     private const val FILE_NAME = "vocaloom_screen_context.json"
-    private const val TEMP_NAME = "$FILE_NAME.tmp"
+    private const val IDENTITY_FILE = "vocaloom_foreground_window"
     private const val MAX_FILE_BYTES = 16_384L
     private val whitespace = Regex("[\\p{Z}\\s]+")
 
@@ -50,27 +50,46 @@ internal object ScreenContextCache {
             if (lastOrNull()?.isHighSurrogate() == true) dropLast(1) else this
     }
 
-    fun writeSnapshot(filesDir: File, snapshot: Snapshot): Boolean = runCatching {
-        val temporary = File(filesDir, TEMP_NAME)
+    private fun writeAtomically(filesDir: File, name: String, payload: String): Boolean = runCatching {
+        val temporary = File(filesDir, "$name.tmp")
         try {
-            temporary.writeText(
-                JSONObject()
-                    .put("packageName", snapshot.packageName)
-                    .put("windowIdentity", snapshot.windowIdentity)
-                    .put("capturedAtMs", snapshot.capturedAtMs)
-                    .put("text", snapshot.text)
-                    .toString(),
-            )
-            temporary.renameTo(File(filesDir, FILE_NAME))
+            temporary.writeText(payload)
+            temporary.renameTo(File(filesDir, name))
         } finally {
             temporary.delete()
         }
     }.getOrDefault(false)
 
-    fun clearSnapshot(filesDir: File) {
-        runCatching { File(filesDir, FILE_NAME).delete() }
-        runCatching { File(filesDir, TEMP_NAME).delete() }
+    fun writeSnapshot(filesDir: File, snapshot: Snapshot): Boolean = runCatching {
+        val payload = JSONObject()
+            .put("packageName", snapshot.packageName)
+            .put("windowIdentity", snapshot.windowIdentity)
+            .put("capturedAtMs", snapshot.capturedAtMs)
+            .put("text", snapshot.text)
+            .toString()
+        writeAtomically(filesDir, FILE_NAME, payload)
+    }.getOrDefault(false)
+
+    private fun clearFile(filesDir: File, name: String) {
+        runCatching { File(filesDir, name).delete() }
+        runCatching { File(filesDir, "$name.tmp").delete() }
     }
+
+    fun clearSnapshot(filesDir: File) = clearFile(filesDir, FILE_NAME)
+
+    // Voice learning needs only window identity, independently of document capture.
+    fun writeWindowIdentity(filesDir: File, packageName: String, identity: String): Boolean =
+        writeAtomically(filesDir, IDENTITY_FILE, "$packageName\n$identity")
+
+    fun clearWindowIdentity(filesDir: File) = clearFile(filesDir, IDENTITY_FILE)
+
+    fun readWindowIdentity(filesDir: File, expectedPackage: String): String? = runCatching {
+        val file = File(filesDir, IDENTITY_FILE)
+        if (file.length() !in 1..512) return null
+        val lines = file.readText().split('\n', limit = 2)
+        if (lines.firstOrNull() != expectedPackage) return null
+        lines.getOrNull(1)?.takeIf { it.toIntOrNull()?.let { id -> id >= 0 } == true }
+    }.getOrNull()
 
     fun readValidSnapshot(filesDir: File, expectedPackage: String, nowMs: Long): Snapshot? =
         runCatching {

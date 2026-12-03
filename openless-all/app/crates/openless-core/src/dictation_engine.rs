@@ -366,7 +366,7 @@ impl DictationEngine for PipelineDictationEngine {
                 Arc::clone(&recording_progress),
             ));
             let learning_audio = (context.insertion.observe_edits
-                && context.insertion.enabled
+                && (context.insertion.enabled || context.insertion.external_insertion)
                 && context.insertion.learning_window_key.is_some()
                 && context.output_target == DictationOutputTarget::ForegroundApp)
                 .then(|| {
@@ -1279,6 +1279,7 @@ impl DictationEngine for PipelineDictationEngine {
                 raw_text: transcript.text,
                 asr_transcript,
                 learning_pcm: learning_audio
+                    .filter(|_| context.output_target == DictationOutputTarget::ForegroundApp)
                     .map(|tap| {
                         let mut pcm = tap.pcm.lock().expect("learning PCM lock poisoned");
                         Vec::from(std::mem::take(&mut pcm.bytes))
@@ -3495,29 +3496,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn short_learning_pcm_comes_from_the_capture_without_an_archive() {
-        let fixture = fixture_engine(
-            false,
-            Ok(crate::ports::PolishOutput::text("polished text")),
-            None,
-            None,
-        );
-        let mut context = DictationContext::default();
-        context.recording.archive_enabled = false;
-        context.insertion.observe_edits = true;
-        context.insertion.learning_window_key = Some("a".into());
-        let session_id = SessionId::new();
-        fixture
-            .engine
-            .start(session_id, Arc::new(context), fixture.progress.clone())
-            .await
-            .unwrap();
-        let result = fixture
-            .engine
-            .finish(session_id, fixture.progress.clone())
-            .await
-            .unwrap();
-        assert_eq!(result.learning_pcm, Some(vec![1, 0, 2, 0]));
+    async fn short_learning_pcm_comes_from_native_and_external_insertions_without_an_archive() {
+        for external_insertion in [false, true] {
+            let fixture = fixture_engine(
+                false,
+                Ok(crate::ports::PolishOutput::text("polished text")),
+                None,
+                None,
+            );
+            let mut context = DictationContext::default();
+            context.recording.archive_enabled = false;
+            context.insertion.enabled = !external_insertion;
+            context.insertion.external_insertion = external_insertion;
+            context.insertion.observe_edits = true;
+            context.insertion.learning_window_key = Some("a".into());
+            let session_id = SessionId::new();
+            fixture
+                .engine
+                .start(session_id, Arc::new(context), fixture.progress.clone())
+                .await
+                .unwrap();
+            let result = fixture
+                .engine
+                .finish(session_id, fixture.progress.clone())
+                .await
+                .unwrap();
+            assert_eq!(result.learning_pcm, Some(vec![1, 0, 2, 0]));
+        }
     }
 
     #[tokio::test]

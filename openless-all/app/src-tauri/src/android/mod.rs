@@ -1,7 +1,7 @@
 //! Android platform integration (JNI, overlay, accessibility, insert).
 
 pub mod accessibility;
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 pub mod edit_observation;
 #[cfg(target_os = "android")]
 pub mod insert;

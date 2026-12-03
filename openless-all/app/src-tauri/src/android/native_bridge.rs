@@ -723,7 +723,8 @@ fn ime_command(json: &str) -> Result<(), String> {
                 if IME_REQUEST.load(Ordering::SeqCst) != request {
                     return;
                 }
-                let cursor_context_enabled = backend.get_preferences().cursor_context_enabled;
+                let preferences = backend.get_preferences();
+                let cursor_context_enabled = preferences.cursor_context_enabled;
                 // Core owns the window budget and the envelope format; Kotlin only hands
                 // over the two sides of the caret. Metadata only in the log, never the text.
                 let cursor_context = if cursor_context_enabled {
@@ -774,18 +775,39 @@ fn ime_command(json: &str) -> Result<(), String> {
                             command.window_identity.as_deref().unwrap_or_default(),
                         )
                     });
+                let external_insertion = !command.cloud && !command.quick_note;
+                let learning_window_key = command
+                    .front_app
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|app| {
+                        preferences.vocabulary_learning_enabled
+                            && external_insertion
+                            && !app.is_empty()
+                            && !matches!(*app, "com.vocaloom.app" | "com.openless.app")
+                    })
+                    .map(|app| {
+                        crate::core_adapters::android_window_key(
+                            app,
+                            command.window_identity.as_deref().unwrap_or_default(),
+                        )
+                    });
                 let host_context = crate::core_adapters::android_ime_host_context(&backend, enriched);
                 let mut starting = Box::pin(backend.start_dictation_with_host_context(
                     DictationStartOptions {
                         insert_text: false,
+                        external_insertion,
                         output_target: if command.cloud {
                             openless_core::DictationOutputTarget::CloudNote
+                        } else if command.quick_note {
+                            openless_core::DictationOutputTarget::QuickNote
                         } else {
                             openless_core::DictationOutputTarget::ForegroundApp
                         },
                         front_app: command.front_app.clone(),
                         cursor_context,
                         window_key,
+                        learning_window_key,
                         ..Default::default()
                     },
                     Arc::clone(&host_context),

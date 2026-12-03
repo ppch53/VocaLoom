@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.ResultReceiver
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.Spanned
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -66,11 +67,22 @@ class OpenLessAccessibilityService : AccessibilityService() {
     private var capturedSelectionNode: AccessibilityNodeInfo? = null
     private var vocabularyGeneration = 0L
     private var vocabularyNode: AccessibilityNodeInfo? = null
-    private var vocabularyDeadline = 0L
-    private var vocabularyStarted = 0L
+    private var vocabularyPendingWindow: ScreenContextTarget? = null
+    private var vocabularyWindow: ScreenContextTarget? = null
+    private var vocabularyWindowGeneration = 0L
+    private var learningWindowIdentity: ScreenContextTarget? = null
+    private var vocabularyAnchorUntil = 0L
     private var vocabularyCard: android.view.View? = null
-    private val vocabularyRead = Runnable { readVocabularyText() }
-    private val vocabularyTimeout = Runnable { stopVocabularyObservation() }
+    private val vocabularyRead = Runnable { readVocabularyText(anchoring = false) }
+    private val vocabularyAnchorRead = Runnable { readVocabularyText(anchoring = true) }
+    private val vocabularyTimeout = Runnable { detachVocabularyNode() }
+    private val vocabularyWindowRecheck = Runnable {
+        val target = withScreenContextWindow { _, window, pkg ->
+            ScreenContextTarget(pkg, window.id.toString())
+        }
+        updateLearningWindowIdentity(target)
+        vocabularyForegroundChanged(target, blocked = target == null)
+    }
     private var vocabularyCardTimeout: Runnable? = null
     @Volatile private var vocabularyEpoch = 0L
 
@@ -83,7 +95,8 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
     private fun invalidateVocabularyLifecycle() {
         vocabularyEpoch++
-        stopVocabularyObservation()
+        stopVocabularyObservation(closeWindow = true)
+        updateLearningWindowIdentity(null)
         hideVocabularyCard()
     }
 
@@ -114,92 +127,190 @@ class OpenLessAccessibilityService : AccessibilityService() {
         if (generation == 0L || vocabularyGeneration == generation) return
         stopVocabularyObservation()
         vocabularyGeneration = generation
-        requestVocabulary("active", Bundle().apply { putLong("generation", generation) }, true) { active, response ->
-            val deadline = response?.getLong("deadline") ?: 0L
-            if (active && deadline > android.os.SystemClock.elapsedRealtime()) {
-                captureVocabularyNode(generation, deadline)
-            } else stopVocabularyObservation()
+        val target = withScreenContextWindow { root, window, pkg ->
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (focused == null) null else {
+                val node = if (focused === root) AccessibilityNodeInfo.obtain(root) else focused
+                if (!node.isEditable || !node.isFocused || node.packageName?.toString() != pkg ||
+                    node.windowId != window.id || isScreenContextPassword(node)
+                ) {
+                    node.recycle()
+                    null
+                } else {
+                    vocabularyNode = node
+                    ScreenContextTarget(pkg, window.id.toString())
+                }
+            }
         }
-    }
-
-    private fun captureVocabularyNode(generation: Long, deadline: Long) {
-        val root = rootInActiveWindow ?: run { stopVocabularyObservation(); return }
-        val node = try { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } finally { root.recycle() }
-        if (node == null) { stopVocabularyObservation(); return }
-        val packageName = node.packageName?.toString()?.lowercase().orEmpty()
-        if (!node.isEditable || node.isPassword || packageName.isEmpty() || packageName == this.packageName ||
-            ImePrivacyPolicy.isSensitivePackage(packageName)) {
-            node.recycle()
+        if (target == null) {
             stopVocabularyObservation()
             return
         }
-        vocabularyGeneration = generation
-        vocabularyNode = node
-        vocabularyStarted = android.os.SystemClock.elapsedRealtime()
-        vocabularyDeadline = deadline
-        val remaining = deadline - vocabularyStarted
-        if (remaining <= 0L) { stopVocabularyObservation(); return }
-        mainHandler.post(vocabularyRead)
-        mainHandler.postDelayed(vocabularyTimeout, remaining)
+        vocabularyPendingWindow = target
+        requestVocabulary("active", Bundle().apply {
+            putLong("generation", generation)
+            putString("packageName", target.packageName)
+            putString("windowIdentity", target.windowIdentity)
+        }, true) { active, response ->
+            val now = SystemClock.elapsedRealtime()
+            val deadline = response?.getLong("deadline") ?: 0L
+            if (!active || deadline <= now) {
+                stopVocabularyObservation()
+                return@requestVocabulary
+            }
+            vocabularyPendingWindow = null
+            vocabularyWindow = target
+            vocabularyWindowGeneration = generation
+            vocabularyAnchorUntil = now + VOCABULARY_ANCHOR_POLL_MS
+            mainHandler.post(vocabularyAnchorRead)
+            mainHandler.postDelayed(vocabularyTimeout, deadline - now)
+        }
     }
 
-    private fun stopVocabularyObservation() {
-        val generation = vocabularyGeneration
+    private fun detachVocabularyNode() {
         mainHandler.removeCallbacks(vocabularyRead)
+        mainHandler.removeCallbacks(vocabularyAnchorRead)
         mainHandler.removeCallbacks(vocabularyTimeout)
         vocabularyNode?.recycle()
         vocabularyNode = null
         vocabularyGeneration = 0L
-        if (generation != 0L) {
-            OpenLessVocabularyIpc.request(this, "stop", Bundle().apply { putLong("generation", generation) }) { _, _ -> }
+        vocabularyPendingWindow = null
+    }
+
+    private fun stopVocabularyObservation(closeWindow: Boolean = false) {
+        val active = vocabularyGeneration
+        val bound = if (closeWindow) vocabularyWindowGeneration else 0L
+        detachVocabularyNode()
+        if (closeWindow) {
+            vocabularyWindow = null
+            vocabularyWindowGeneration = 0L
+            mainHandler.removeCallbacks(vocabularyWindowRecheck)
+        }
+        for (generation in setOf(active, bound)) {
+            if (generation == 0L) continue
+            requestVocabulary("stop", Bundle().apply {
+                putLong("generation", generation)
+                putBoolean("closeWindow", closeWindow)
+            }) { _, _ -> }
         }
     }
 
-    private fun readVocabularyText() {
-        if (vocabularyNode == null) return
-        requestVocabulary("active", Bundle().apply { putLong("generation", vocabularyGeneration) }, true) { active, _ ->
-            if (active) readConfirmedVocabularyText() else stopVocabularyObservation()
-        }
-    }
-
-    private fun readConfirmedVocabularyText() {
+    private fun readVocabularyText(anchoring: Boolean) {
+        if (vocabularyPendingWindow != null) return
         val node = vocabularyNode ?: return
-        if (android.os.SystemClock.elapsedRealtime() >= vocabularyDeadline || !node.refresh() || !node.isFocused || node.isPassword) {
+        if (!node.refresh() || !node.isFocused) {
+            // The foreground event owns this boundary and can tell an IME transition from focus loss.
+            if (anchoring && SystemClock.elapsedRealtime() < vocabularyAnchorUntil) {
+                mainHandler.postDelayed(vocabularyAnchorRead, VOCABULARY_ANCHOR_STEP_MS)
+            }
+            return
+        }
+        if (isScreenContextPassword(node) || isScreenContextBlockedPackage(node.packageName?.toString().orEmpty())) {
+            stopVocabularyObservation(closeWindow = true)
+            return
+        }
+        val text = if (node.isShowingHintText) "" else node.text
+        if ((text?.length ?: 0) > VOCABULARY_MAX_FIELD) {
             stopVocabularyObservation()
             return
         }
-        val root = rootInActiveWindow
-        val sameWindow = root != null && root.windowId == node.windowId
-        root?.recycle()
-        if (!sameWindow) { stopVocabularyObservation(); return }
-        val text = node.text?.toString()
-        if (text == null || text.length > 20_000) { stopVocabularyObservation(); return }
+        val snapshot = vocabularyText(text)
+        if (snapshot != null) {
+            reportVocabularySnapshot(snapshot, anchoring = anchoring)
+        } else if (anchoring && SystemClock.elapsedRealtime() < vocabularyAnchorUntil) {
+            mainHandler.postDelayed(vocabularyAnchorRead, VOCABULARY_ANCHOR_STEP_MS)
+        }
+    }
+
+    private fun vocabularyText(text: CharSequence?): String? {
+        if (text == null || text.length > VOCABULARY_MAX_FIELD) return null
+        if (text is Spanned && text.getSpans(0, text.length, Any::class.java).any {
+                text.getSpanFlags(it) and Spanned.SPAN_COMPOSING != 0
+            }) return null
+        return text.toString()
+    }
+
+    private fun reportVocabularySnapshot(text: String, previousText: String? = null, anchoring: Boolean = false) {
         requestVocabulary("observe", Bundle().apply {
             putLong("generation", vocabularyGeneration)
             putString("text", text)
-        }, true) { alive, _ ->
-            if (!alive) stopVocabularyObservation()
-            else if (android.os.SystemClock.elapsedRealtime() - vocabularyStarted < 1_000L) {
-                mainHandler.postDelayed(vocabularyRead, 100L)
+            previousText?.let { putString("previousText", it) }
+        }, true) { alive, response ->
+            if (!alive) {
+                detachVocabularyNode()
+            } else if (response?.getBoolean("anchored") == true) {
+                mainHandler.removeCallbacks(vocabularyAnchorRead)
+            } else if (anchoring && SystemClock.elapsedRealtime() < vocabularyAnchorUntil) {
+                mainHandler.postDelayed(vocabularyAnchorRead, VOCABULARY_ANCHOR_STEP_MS)
             }
         }
     }
 
     private fun vocabularyEvent(event: AccessibilityEvent) {
         val node = vocabularyNode ?: return
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            if (!node.refresh() || !node.isFocused || node.isPassword) stopVocabularyObservation()
-        }
-        if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
+        if (vocabularyPendingWindow != null || event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
         val source = event.source ?: return
         try {
             if (source != node) return
-            if (event.isPassword || source.isPassword) { stopVocabularyObservation(); return }
+            if (event.isPassword || isScreenContextPassword(source)) {
+                stopVocabularyObservation(closeWindow = true)
+                return
+            }
             mainHandler.removeCallbacks(vocabularyRead)
-            mainHandler.postDelayed(vocabularyRead, 700L)
-        } finally { source.recycle() }
+            if (source.isShowingHintText || source.text?.isEmpty() == true || event.text.firstOrNull()?.isEmpty() == true) {
+                reportVocabularySnapshot("", vocabularyText(event.beforeText))
+            } else {
+                mainHandler.postDelayed(vocabularyRead, VOCABULARY_SETTLE_DEBOUNCE_MS)
+            }
+        } finally {
+            if (source !== node) source.recycle()
+        }
+    }
+
+    private fun vocabularyForegroundChanged(target: ScreenContextTarget?, blocked: Boolean, event: AccessibilityEvent? = null) {
+        if (blocked) {
+            stopVocabularyObservation(closeWindow = true)
+            return
+        }
+        if (target == null) {
+            if (vocabularyWindow != null || vocabularyPendingWindow != null) {
+                mainHandler.removeCallbacks(vocabularyWindowRecheck)
+                mainHandler.postDelayed(vocabularyWindowRecheck, VOCABULARY_ANCHOR_STEP_MS)
+            }
+            return
+        }
+        mainHandler.removeCallbacks(vocabularyWindowRecheck)
+        val pending = vocabularyPendingWindow
+        if (pending != null && pending != target) stopVocabularyObservation(closeWindow = true)
+        val window = vocabularyWindow ?: return
+        if (window != target) {
+            finishVocabularyBoundary(windowClosed = true)
+        } else if (vocabularyPendingWindow == null && event?.windowId?.toString() == window.windowIdentity &&
+            vocabularyNode?.let { !it.refresh() || !it.isFocused } == true
+        ) {
+            finishVocabularyBoundary(windowClosed = false)
+        }
+    }
+
+    private fun finishVocabularyBoundary(windowClosed: Boolean) {
+        val active = vocabularyGeneration
+        val generation = if (windowClosed) vocabularyWindowGeneration else active
+        if (generation == 0L) return
+        val node = vocabularyNode
+        val endingText = if (active == generation && node != null && node.refresh() &&
+            !isScreenContextPassword(node) && !isScreenContextBlockedPackage(node.packageName?.toString().orEmpty())
+        ) {
+            vocabularyText(if (node.isShowingHintText) "" else node.text)
+        } else null
+        if (active == generation) detachVocabularyNode()
+        if (windowClosed) {
+            vocabularyWindow = null
+            vocabularyWindowGeneration = 0L
+        }
+        requestVocabulary(if (windowClosed) "window_closed" else "focus_lost", Bundle().apply {
+            putLong("generation", generation)
+            endingText?.let { putString("text", it) }
+        }) { _, _ -> }
     }
 
     private fun hideVocabularyCard() {
@@ -270,6 +381,10 @@ class OpenLessAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         clearScreenContext()
+        updateLearningWindowIdentity(null)
+        updateLearningWindowIdentity(withScreenContextWindow { _, window, pkg ->
+            ScreenContextTarget(pkg, window.id.toString())
+        })
         serviceInfo = serviceInfo.apply {
             eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
                 AccessibilityEvent.TYPE_VIEW_SCROLLED
@@ -396,6 +511,8 @@ class OpenLessAccessibilityService : AccessibilityService() {
     private fun screenContextEvent(event: AccessibilityEvent) {
         if (event.isPassword) {
             clearScreenContext()
+            updateLearningWindowIdentity(null)
+            stopVocabularyObservation(closeWindow = true)
             return
         }
         when (event.eventType) {
@@ -403,9 +520,12 @@ class OpenLessAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-                val target = withScreenContextWindow { _, window, pkg ->
+                var blocked = false
+                val target = withScreenContextWindow(onBlocked = { blocked = true }) { _, window, pkg ->
                     ScreenContextTarget(pkg, window.id.toString())
                 }
+                updateLearningWindowIdentity(target)
+                vocabularyForegroundChanged(target, blocked, event)
                 val foregroundChanged = target != screenContextTarget
                 if (target == null || foregroundChanged) {
                     clearScreenContext()
@@ -475,10 +595,25 @@ class OpenLessAccessibilityService : AccessibilityService() {
         ScreenContextCache.clearSnapshot(noBackupFilesDir)
     }
 
+    private fun updateLearningWindowIdentity(target: ScreenContextTarget?) {
+        if (target == null) {
+            ScreenContextCache.clearWindowIdentity(noBackupFilesDir)
+            learningWindowIdentity = null
+        } else if (target != learningWindowIdentity && OpenLessAndroidPreferences.vocabularyLearningEnabled(this) &&
+            ScreenContextCache.writeWindowIdentity(noBackupFilesDir, target.packageName, target.windowIdentity)
+        ) {
+            learningWindowIdentity = target
+        }
+    }
+
     private fun <T> withScreenContextWindow(
+        onBlocked: () -> Unit = {},
         read: (AccessibilityNodeInfo, AccessibilityWindowInfo, String) -> T,
     ): T? = runCatching {
-        if (screenContextKeyguard?.isKeyguardLocked != false) return null
+        if (screenContextKeyguard?.isKeyguardLocked != false) {
+            onBlocked()
+            return null
+        }
         val currentWindows = windows
         try {
             // Touches on the IME or its switch tile may temporarily change the active window.
@@ -489,20 +624,28 @@ class OpenLessAccessibilityService : AccessibilityService() {
             }
             val focusedWindow = foreground.firstOrNull { it.isFocused }
             if (focusedWindow != null && focusedWindow.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                onBlocked()
                 return null
             }
-            val window = (foreground.firstOrNull { it.isActive } ?: focusedWindow)
-                ?.takeIf { it.type == AccessibilityWindowInfo.TYPE_APPLICATION } ?: return null
+            val window = (foreground.firstOrNull { it.isActive } ?: focusedWindow) ?: return null
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                onBlocked()
+                return null
+            }
             val root = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) window.getRoot(0)
                 else window.root) ?: return null
             try {
                 val pkg = root.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return null
-                if (isScreenContextBlockedPackage(pkg) || isScreenContextPassword(root)) return null
+                if (isScreenContextBlockedPackage(pkg) || isScreenContextPassword(root)) {
+                    onBlocked()
+                    return null
+                }
                 val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 if (focused != null) {
                     try {
                         val focusedPkg = focused.packageName?.toString() ?: return null
                         if (focusedPkg != pkg || isScreenContextPassword(focused)) {
+                            onBlocked()
                             return null
                         }
                     } finally {
@@ -1232,7 +1375,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
             service.postVocabulary {
                 when (intent.getStringExtra("operation")) {
                     "arm" -> service.startVocabularyObservation(generation)
-                    "disarm" -> if (service.vocabularyGeneration == generation) service.stopVocabularyObservation()
+                    "disarm" -> if (service.vocabularyGeneration == generation) service.detachVocabularyNode()
                     "refresh" -> service.refreshVocabularyCard()
                 }
             }
@@ -1533,6 +1676,10 @@ class OpenLessAccessibilityService : AccessibilityService() {
         }
 
         private const val CANDIDATE_PREFS_REFRESH_MS = 3_500L
+        private const val VOCABULARY_ANCHOR_POLL_MS = 1_800L
+        private const val VOCABULARY_ANCHOR_STEP_MS = 120L
+        private const val VOCABULARY_SETTLE_DEBOUNCE_MS = 700L
+        private const val VOCABULARY_MAX_FIELD = 20_000
         private val KEYBOARD_REFRESH_DELAYS_MS = longArrayOf(120L, 360L, 900L, 1600L)
         private const val PASTE_INITIAL_DELAY_MS = 50L
         private const val PASTE_VERIFY_DELAY_MS = 80L

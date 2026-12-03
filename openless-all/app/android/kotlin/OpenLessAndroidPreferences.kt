@@ -109,6 +109,9 @@ object OpenLessAndroidPreferences {
     fun cursorContextEnabled(context: Context): Boolean =
         readPreferenceBoolean(context, "cursorContextEnabled") ?: true
 
+    fun vocabularyLearningEnabled(context: Context): Boolean =
+        readPreferenceBoolean(context, "vocabularyLearningEnabled") ?: false
+
     private fun readPreferenceString(context: Context, key: String): String? {
         for (file in preferenceFiles(context).distinctBy { it.absolutePath }) {
             if (!file.isFile) {

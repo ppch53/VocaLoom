@@ -70,6 +70,8 @@ pub struct DictationStartOptions {
     pub translation_requested: bool,
     pub audio_source: DictationAudioSource,
     pub insert_text: bool,
+    /// The host commits the returned text itself, outside Core's TextInserter.
+    pub external_insertion: bool,
     pub output_target: DictationOutputTarget,
     pub style_pack_id: Option<String>,
     pub front_app: Option<String>,
@@ -87,6 +89,7 @@ impl Default for DictationStartOptions {
             translation_requested: false,
             audio_source: DictationAudioSource::Microphone,
             insert_text: true,
+            external_insertion: false,
             output_target: DictationOutputTarget::ForegroundApp,
             style_pack_id: None,
             front_app: None,
@@ -246,6 +249,7 @@ pub struct PolishHistoryTurn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DictationInsertionContext {
     pub enabled: bool,
+    pub external_insertion: bool,
     pub observe_edits: bool,
     pub learning_window_key: Option<String>,
     pub streaming: bool,
@@ -295,6 +299,7 @@ pub struct DictationContext {
     pub audio_source: DictationAudioSource,
     pub output_target: DictationOutputTarget,
     pub(crate) normal_archive_successful_recording: bool,
+    pub(crate) external_insertion_requested: bool,
     pub recording: RecordingPlan,
     pub pipeline_mode: PipelineMode,
     pub correction_rules: Vec<crate::types::CorrectionRule>,
@@ -429,6 +434,7 @@ impl DictationContext {
             audio_source: options.audio_source,
             output_target: options.output_target,
             normal_archive_successful_recording: preferences.record_audio_for_debug,
+            external_insertion_requested: options.external_insertion,
             recording: RecordingPlan {
                 microphone_device_name: non_blank(&preferences.microphone_device_name),
                 aec_reference_device_name: preferences.aec_reference_device_name.clone(),
@@ -511,6 +517,8 @@ impl DictationContext {
                             | DictationOutputTarget::Qa
                             | DictationOutputTarget::VoiceEdit
                     ),
+                external_insertion: options.external_insertion
+                    && options.output_target == DictationOutputTarget::ForegroundApp,
                 observe_edits: preferences.vocabulary_learning_enabled,
                 learning_window_key: options
                     .learning_window_key
@@ -688,6 +696,8 @@ impl DictationContext {
     pub fn with_output_target(&self, target: DictationOutputTarget) -> Self {
         let mut next = self.clone();
         next.output_target = target;
+        next.insertion.external_insertion =
+            self.external_insertion_requested && target == DictationOutputTarget::ForegroundApp;
         let normal_archive_processed = self.normal_archive_successful_recording
             && (self.recording.archive_processed || !self.recording.archive_raw);
         let normal_archive_raw =

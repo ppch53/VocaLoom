@@ -207,6 +207,18 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
         }.getOrNull()
     }
 
+    private fun addLearningWindowMetadata(command: JSONObject) {
+        if (!OpenLessAndroidPreferences.vocabularyLearningEnabled(this)) return
+        val editor = currentInputEditorInfo ?: return
+        val pkg = editor.packageName?.takeIf { it.isNotBlank() && it != packageName } ?: return
+        if (!ImePrivacyPolicy.allowsCursorContext(editor.inputType, editor.imeOptions, pkg)) return
+        if (!command.has("frontApp")) command.put("frontApp", pkg)
+        if (!command.has("windowIdentity")) {
+            runCatching { ScreenContextCache.readWindowIdentity(noBackupFilesDir, pkg) }
+                .getOrNull()?.let { command.put("windowIdentity", it) }
+        }
+    }
+
     private fun sendImeCommand(action: String, cursorContext: AndroidCursorContext? = null): Boolean =
         runCatching {
             val command = JSONObject().apply {
@@ -227,6 +239,7 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
                             put("windowIdentity", windowContext.windowIdentity)
                         }
                     }
+                    addLearningWindowMetadata(this)
                 }
             }
             JSONObject(OpenLessNative.nativeImeCommand(command.toString())).optBoolean("ok")

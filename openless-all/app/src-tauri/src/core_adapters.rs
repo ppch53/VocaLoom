@@ -3882,7 +3882,7 @@ pub(crate) struct TauriTextInserter {
 
 #[derive(Default)]
 struct TauriEditObservationAdapter {
-    watcher: Mutex<Option<crate::host_document::EditWatcher>>,
+    watcher: Mutex<Option<Arc<crate::host_document::EditWatcher>>>,
 }
 
 impl EditObservationAdapter for TauriEditObservationAdapter {
@@ -3891,36 +3891,28 @@ impl EditObservationAdapter for TauriEditObservationAdapter {
         typed_text: String,
         sink: Arc<dyn EditObservationSink>,
     ) -> Result<(), BackendError> {
-        // macOS runs the Step 8 tracker: the window, the settlement triggers and
-        // the two local gates all live in `openless_core::host_document::tracker`,
-        // and the boundary hands Core the whole field instead of one diff.
-        #[cfg(target_os = "macos")]
-        {
-            *self.watcher.lock() = crate::host_document::watch_for_settlements(typed_text, sink);
-        }
-        // Windows / Android keep the incremental watcher: it reports each edit as
-        // it settles, and Core still turns it into a vocabulary candidate.
-        #[cfg(not(target_os = "macos"))]
-        {
-            *self.watcher.lock() = crate::host_document::watch_for_edits(
-                typed_text,
-                sink.observation_duration(),
-                move |edit| sink.publish(edit),
-            );
-        }
+        #[cfg(any(target_os = "macos", target_os = "android"))]
+        let watcher = crate::host_document::watch_for_settlements(typed_text, sink);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
+        let watcher = crate::host_document::watch_for_edits(
+            typed_text,
+            sink.observation_duration(),
+            move |edit| sink.publish(edit),
+        );
+        let previous = std::mem::replace(&mut *self.watcher.lock(), watcher.map(Arc::new));
+        drop(previous);
         Ok(())
     }
 
     fn disarm(&self) {
-        *self.watcher.lock() = None;
+        let previous = self.watcher.lock().take();
+        drop(previous);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "android"))]
     fn before_dictation(&self) -> bool {
-        self.watcher.lock().as_ref().is_some_and(|watcher| {
-            watcher.before_dictation();
-            true
-        })
+        let watcher = self.watcher.lock().clone();
+        watcher.is_some_and(|watcher| watcher.before_dictation())
     }
 }
 

@@ -731,9 +731,17 @@ impl EditWatcher {
         crate::android::edit_observation::disarm(self.generation);
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn before_dictation(&self) {
-        self.signal.before_dictation();
+    #[cfg(any(target_os = "macos", target_os = "android"))]
+    pub fn before_dictation(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.signal.before_dictation();
+            true
+        }
+        #[cfg(target_os = "android")]
+        {
+            crate::android::edit_observation::before_dictation(self.generation)
+        }
     }
 }
 
@@ -753,11 +761,8 @@ impl Drop for EditWatcher {
 /// `on_edit` is called on the observer thread, possibly multiple times. Returns `None` on any
 /// failure — failing to learn is acceptable; breaking typing is not.
 ///
-/// **macOS no longer arms this watcher.** Step 8 replaced it with
-/// [`watch_for_settlements`], whose boundary comes from the tracker rather than
-/// from a per-edit diff. This entry point stays for Windows and Android, which
-/// report one settled edit at a time.
-#[cfg(not(target_os = "macos"))]
+/// Windows reports the individual edit from its native incremental watcher.
+#[cfg(not(any(target_os = "macos", target_os = "android")))]
 pub fn watch_for_edits<F>(
     typed_text: String,
     lifetime: std::time::Duration,
@@ -771,30 +776,33 @@ where
         windows::spawn_edit_watcher(typed_text, lifetime, Box::new(on_edit))
             .map(|stop| EditWatcher { stop })
     }
-    #[cfg(target_os = "android")]
-    {
-        crate::android::edit_observation::arm(typed_text, lifetime, Box::new(on_edit))
-            .map(|generation| EditWatcher { generation })
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = (typed_text, lifetime, on_edit);
         None
     }
 }
 
-/// Arm the macOS observer until the field is cleared, loses focus or receives another dictation.
-#[cfg(target_os = "macos")]
+/// Arm the observer until the field is cleared, loses focus or receives another dictation.
+#[cfg(any(target_os = "macos", target_os = "android"))]
 pub fn watch_for_settlements(
     typed_text: String,
     sink: std::sync::Arc<dyn openless_core::EditObservationSink>,
 ) -> Option<EditWatcher> {
-    if typed_text.trim().is_empty() {
-        return None;
+    #[cfg(target_os = "macos")]
+    {
+        if typed_text.trim().is_empty() {
+            return None;
+        }
+        let signal = std::sync::Arc::new(macos::EditWatchSignal::default());
+        let stop = macos::spawn_edit_settlement_watcher(typed_text, sink, signal.clone())?;
+        Some(EditWatcher { stop, signal })
     }
-    let signal = std::sync::Arc::new(macos::EditWatchSignal::default());
-    let stop = macos::spawn_edit_settlement_watcher(typed_text, sink, signal.clone())?;
-    Some(EditWatcher { stop, signal })
+    #[cfg(target_os = "android")]
+    {
+        crate::android::edit_observation::arm_settlements(typed_text, sink)
+            .map(|generation| EditWatcher { generation })
+    }
 }
 
 #[cfg(test)]
