@@ -194,6 +194,19 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
         )
     }
 
+    private fun readCachedWindowContext(fallbackPackage: String?): ScreenContextCache.Snapshot? {
+        if (!OpenLessAndroidPreferences.cursorContextEnabled(this)) return null
+        val editor = currentInputEditorInfo ?: return null
+        val editorPackage = editor.packageName?.takeIf { it.isNotBlank() } ?: return null
+        val pkg = fallbackPackage?.takeIf { it.isNotBlank() } ?: editorPackage
+        if (pkg != editorPackage || !ImePrivacyPolicy.allowsCursorContext(editor.inputType, editor.imeOptions, pkg)) {
+            return null
+        }
+        return runCatching {
+            ScreenContextCache.readValidSnapshot(noBackupFilesDir, pkg, System.currentTimeMillis())
+        }.getOrNull()
+    }
+
     private fun sendImeCommand(action: String, cursorContext: AndroidCursorContext? = null): Boolean =
         runCatching {
             val command = JSONObject().apply {
@@ -204,6 +217,16 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
                     cursorContext.packageName?.let { put("frontApp", it) }
                     put("cursorBefore", cursorContext.before)
                     put("cursorAfter", cursorContext.after)
+                }
+                if (action == "start") {
+                    val windowContext = readCachedWindowContext(cursorContext?.packageName)
+                    if (windowContext != null) {
+                        if (!has("frontApp")) put("frontApp", windowContext.packageName)
+                        put("windowVisible", windowContext.text)
+                        if (windowContext.windowIdentity.isNotBlank()) {
+                            put("windowIdentity", windowContext.windowIdentity)
+                        }
+                    }
                 }
             }
             JSONObject(OpenLessNative.nativeImeCommand(command.toString())).optBoolean("ok")

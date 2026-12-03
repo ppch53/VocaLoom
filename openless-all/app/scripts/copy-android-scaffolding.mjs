@@ -82,6 +82,7 @@ const KOTLIN_FILES = [
   'ImeLearningPolicy.kt',
   'DictationSpan.kt',
   'ImePrivacyPolicy.kt',
+  'ScreenContextCache.kt',
   'OpenLessSettingsExport.kt',
   'OpenLessRuntimeService.kt',
   'OpenLessBackendWarmupActivity.kt',
@@ -95,6 +96,7 @@ const KOTLIN_TEST_FILES = [
   'ImeLearningPolicyTest.kt',
   'DictationSpanTest.kt',
   'ImePrivacyPolicyTest.kt',
+  'ScreenContextCacheTest.kt',
   'OpenLessContentReaderTest.kt',
   'OpenLessMigrationBundleContractTest.kt',
   'OpenLessCredentialCipherTest.kt',
@@ -387,6 +389,19 @@ function ensureVocaLoomApplicationId(dryRun) {
   console.log(`Set the VocaLoom applicationId in ${androidAppGradle}`);
 }
 
+function ensureJvmJsonTestDependency(dryRun) {
+  // Local unit tests do not include Android's implementation of JSONObject.
+  const dependency = 'testImplementation("org.json:json:20240303")';
+  const existing = readFileSync(androidAppGradle, 'utf8');
+  if (existing.includes(dependency)) return;
+  if (dryRun) {
+    console.log(`[dry-run] Would add the JVM test JSON dependency to ${androidAppGradle}`);
+    return;
+  }
+  const updated = `${existing.trimEnd()}\n\ndependencies {\n    ${dependency}\n}\n`;
+  writeFileSync(androidAppGradle, updated, 'utf8');
+}
+
 /** CI copies Kotlin without enabling the backend application/services manifest. */
 export function mergeKeyboardSettingsDebugActivity(manifestXml) {
   if (
@@ -489,6 +504,7 @@ function main() {
   copyNamedFiles(KOTLIN_TEST_FILES, kotlinTestRoot, kotlinTestDest, dryRun);
   copyNamedFiles(KOTLIN_ANDROID_TEST_FILES, kotlinAndroidTestRoot, kotlinAndroidTestDest, dryRun);
   ensureInstrumentationRunner(dryRun);
+  ensureJvmJsonTestDependency(dryRun);
   ensureVocaLoomApplicationId(dryRun);
   ensureKeyboardSettingsDebugActivity(dryRun);
 

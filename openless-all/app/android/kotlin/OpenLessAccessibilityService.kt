@@ -1,6 +1,7 @@
 package com.openless.app
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -49,6 +50,16 @@ class OpenLessAccessibilityService : AccessibilityService() {
     private var candidateTileEnabled = false
     private var candidateTileOffsetDp = 0
     private var lastCandidatePrefsRequest = -CANDIDATE_PREFS_REFRESH_MS
+    private data class ScreenContextTarget(val packageName: String, val windowIdentity: String)
+    private val screenContextKeyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private var screenContextTarget: ScreenContextTarget? = null
+    private var lastScreenContextCapture = -ScreenContextCache.COLLECT_MIN_INTERVAL_MS
+    private var screenContextCaptureScheduled = false
+    private val screenContextCapture = Runnable {
+        screenContextCaptureScheduled = false
+        captureScreenContext()
+    }
+    private val screenContextExpiry = Runnable { discardScreenContextSnapshot() }
     private var lastEditableFocus: AccessibilityNodeInfo? = null
     private var selectionGeneration = 0L
     private var capturedSelection: OpenLessAccessibilitySelection? = null
@@ -258,6 +269,12 @@ class OpenLessAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        clearScreenContext()
+        serviceInfo = serviceInfo.apply {
+            eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
+                AccessibilityEvent.TYPE_VIEW_SCROLLED
+        }
+        scheduleScreenContextCapture()
         candidateTileActive = true
         if (!observingDefaultIme) {
             contentResolver.registerContentObserver(
@@ -278,6 +295,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        screenContextEvent(event)
         candidateTileActive = instance === this
         vocabularyEvent(event)
         when (event.eventType) {
@@ -301,12 +319,14 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        clearScreenContext()
         stopCandidateTile()
         invalidateVocabularyLifecycle()
         invalidateSelectionTarget()
     }
 
     override fun onDestroy() {
+        clearScreenContext()
         stopCandidateTile()
         if (observingDefaultIme) {
             contentResolver.unregisterContentObserver(defaultImeObserver)
@@ -370,6 +390,173 @@ class OpenLessAccessibilityService : AccessibilityService() {
             }
         } finally {
             currentWindows.forEach { it.recycle() }
+        }
+    }
+
+    private fun screenContextEvent(event: AccessibilityEvent) {
+        if (event.isPassword) {
+            clearScreenContext()
+            return
+        }
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                val target = withScreenContextWindow { _, window, pkg ->
+                    ScreenContextTarget(pkg, window.id.toString())
+                }
+                val foregroundChanged = target != screenContextTarget
+                if (target == null || foregroundChanged) {
+                    clearScreenContext()
+                    screenContextTarget = target
+                }
+                if (target != null && (foregroundChanged || event.isFromScreenContextTarget(target))) {
+                    scheduleScreenContextCapture()
+                }
+            }
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                if (screenContextTarget?.let { event.isFromScreenContextTarget(it) } == true) {
+                    scheduleScreenContextCapture()
+                }
+            }
+        }
+    }
+
+    private fun AccessibilityEvent.isFromScreenContextTarget(target: ScreenContextTarget): Boolean =
+        windowId.toString() == target.windowIdentity && packageName?.toString() == target.packageName
+
+    private fun scheduleScreenContextCapture() {
+        if (instance !== this || screenContextCaptureScheduled) return
+        screenContextCaptureScheduled = true
+        val remaining = lastScreenContextCapture + ScreenContextCache.COLLECT_MIN_INTERVAL_MS -
+            SystemClock.uptimeMillis()
+        mainHandler.postDelayed(screenContextCapture, maxOf(250L, remaining))
+    }
+
+    private fun captureScreenContext() {
+        if (instance !== this || !OpenLessAndroidPreferences.cursorContextEnabled(this)) {
+            clearScreenContext()
+            return
+        }
+        val captured = withScreenContextWindow { root, window, pkg ->
+            lastScreenContextCapture = SystemClock.uptimeMillis()
+            val viewport = Rect().also(window::getBoundsInScreen)
+            ScreenContextTarget(pkg, window.id.toString()) to collectVisibleScreenText(root, viewport, pkg)
+        }
+        if (captured == null) {
+            clearScreenContext()
+            return
+        }
+        val (target, text) = captured
+        mainHandler.removeCallbacks(screenContextExpiry)
+        screenContextTarget = target
+        val snapshot = text?.let {
+            ScreenContextCache.Snapshot(target.packageName, target.windowIdentity, System.currentTimeMillis(), it)
+        }
+        if (snapshot == null || !ScreenContextCache.writeSnapshot(noBackupFilesDir, snapshot)) {
+            discardScreenContextSnapshot()
+            return
+        }
+        mainHandler.postDelayed(screenContextExpiry, ScreenContextCache.TTL_MS)
+    }
+
+    private fun clearScreenContext() {
+        mainHandler.removeCallbacks(screenContextCapture)
+        mainHandler.removeCallbacks(screenContextExpiry)
+        screenContextCaptureScheduled = false
+        screenContextTarget = null
+        discardScreenContextSnapshot()
+    }
+
+    private fun discardScreenContextSnapshot() {
+        ScreenContextCache.clearSnapshot(noBackupFilesDir)
+    }
+
+    private fun <T> withScreenContextWindow(
+        read: (AccessibilityNodeInfo, AccessibilityWindowInfo, String) -> T,
+    ): T? = runCatching {
+        if (screenContextKeyguard?.isKeyguardLocked != false) return null
+        val currentWindows = windows
+        try {
+            // Touches on the IME or its switch tile may temporarily change the active window.
+            // A focused system window, unlike the keyboard, blocks capture of the app behind it.
+            val foreground = currentWindows.asSequence().filterNot {
+                it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                    it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+            }
+            val focusedWindow = foreground.firstOrNull { it.isFocused }
+            if (focusedWindow != null && focusedWindow.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                return null
+            }
+            val window = (foreground.firstOrNull { it.isActive } ?: focusedWindow)
+                ?.takeIf { it.type == AccessibilityWindowInfo.TYPE_APPLICATION } ?: return null
+            val root = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) window.getRoot(0)
+                else window.root) ?: return null
+            try {
+                val pkg = root.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return null
+                if (isScreenContextBlockedPackage(pkg) || isScreenContextPassword(root)) return null
+                val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (focused != null) {
+                    try {
+                        val focusedPkg = focused.packageName?.toString() ?: return null
+                        if (focusedPkg != pkg || isScreenContextPassword(focused)) {
+                            return null
+                        }
+                    } finally {
+                        if (focused !== root) focused.recycle()
+                    }
+                }
+                read(root, window, pkg)
+            } finally {
+                root.recycle()
+            }
+        } finally {
+            currentWindows.forEach { it.recycle() }
+        }
+    }.getOrNull()
+
+    private fun isScreenContextBlockedPackage(pkg: String): Boolean =
+        pkg.isBlank() || pkg == packageName || pkg == "com.vocaloom.app" || pkg == "com.openless.app" ||
+            pkg == "android" || pkg == "com.android.systemui" || pkg == "com.android.settings" ||
+            pkg == "com.miui.securitycenter" || pkg.endsWith(".permissioncontroller") ||
+            pkg.endsWith(".packageinstaller") || ImePrivacyPolicy.isSensitivePackage(pkg)
+
+    private fun isScreenContextPassword(node: AccessibilityNodeInfo): Boolean =
+        node.isPassword || ImeLearningPolicy.isPassword(node.inputType)
+
+    private fun collectVisibleScreenText(root: AccessibilityNodeInfo, viewport: Rect, pkg: String): String? {
+        val text = ScreenContextCache.VisibleText()
+        val bounds = Rect()
+        val pending = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>().apply { addLast(root to 0) }
+        var remainingNodes = ScreenContextCache.MAX_NODES - 1
+        try {
+            while (pending.isNotEmpty() && !text.isFull) {
+                val (node, depth) = pending.removeFirst()
+                try {
+                    if (!node.isVisibleToUser || node.packageName?.toString() != pkg) continue
+                    node.getBoundsInScreen(bounds)
+                    if (!Rect.intersects(bounds, viewport)) continue
+                    if (isScreenContextPassword(node)) return null
+                    if (node.isEditable) continue
+                    node.text?.let(text::add)
+                    if (depth == 10 || text.isFull) continue
+                    for (index in 0 until minOf(node.childCount, remainingNodes)) {
+                        remainingNodes--
+                        // Disable platform subtree prefetch so the node budget also bounds retrieval.
+                        val child = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                            node.getChild(index, 0) else node.getChild(index)
+                        if (child != null) pending.addLast(child to depth + 1)
+                    }
+                } finally {
+                    if (node !== root) node.recycle()
+                }
+            }
+            return text.result().takeIf { it.isNotBlank() }
+        } finally {
+            pending.forEach { (node, _) -> if (node !== root) node.recycle() }
         }
     }
 

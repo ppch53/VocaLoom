@@ -8150,6 +8150,16 @@ impl OpenLessBackend {
         output_target: DictationOutputTarget,
         capture_key: Option<PendingAudioCaptureKey>,
     ) -> Result<DictationReservation, BackendError> {
+        self.reserve_dictation_session_with_host(insert_text, output_target, capture_key, None)
+    }
+
+    fn reserve_dictation_session_with_host(
+        &self,
+        insert_text: bool,
+        output_target: DictationOutputTarget,
+        capture_key: Option<PendingAudioCaptureKey>,
+        host_override: Option<Arc<dyn HostContextAdapter>>,
+    ) -> Result<DictationReservation, BackendError> {
         {
             let state = self.state.read().expect("backend state lock poisoned");
             ensure_running(&state)?;
@@ -8182,6 +8192,7 @@ impl OpenLessBackend {
                 Arc::clone(&self.deps.services.host_context),
             )
         };
+        let host_context = host_override.unwrap_or(host_context);
         if !insert_text || !self.deps.services.edit_observation.before_dictation() {
             self.disarm_edit_observation();
         }
@@ -8240,6 +8251,23 @@ impl OpenLessBackend {
     ) -> Result<SessionId, BackendError> {
         let reservation =
             self.reserve_dictation_session(options.insert_text, options.output_target, None)?;
+        self.start_reserved_dictation(reservation, options).await
+    }
+
+    /// Android IME commands already carry context from their own editor at key-down.
+    /// Keep the supplied reader with this reservation through stop or cancel.
+    #[cfg(target_os = "android")]
+    pub async fn start_dictation_with_host_context(
+        &self,
+        options: DictationStartOptions,
+        host_context: Arc<dyn HostContextAdapter>,
+    ) -> Result<SessionId, BackendError> {
+        let reservation = self.reserve_dictation_session_with_host(
+            options.insert_text,
+            options.output_target,
+            None,
+            Some(host_context),
+        )?;
         self.start_reserved_dictation(reservation, options).await
     }
 
