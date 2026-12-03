@@ -136,12 +136,14 @@ assert.doesNotMatch(
 const completed = bridge.slice(bridge.indexOf('"kind":"completed"'));
 assert.match(completed.slice(0, completed.indexOf('),')), /"text":result\.polished_text/);
 assert.doesNotMatch(completed.slice(0, completed.indexOf('),')), /cursor/i);
-const webhook = braceBody(ime, 'private fun submitCloudNoteText(');
-assert.match(webhook, /put\("content", text\)/);
+const completion = braceBody(ime, 'private fun onImeSessionEvent(');
+assert.match(completion, /commitImeText\(event\.optString\("text"\)\)/);
+const insertion = braceBody(ime, 'private fun commitImeText(');
+assert.match(insertion, /currentInputConnection\?\.commitText\(text, 1\)/);
 assert.doesNotMatch(
-  webhook,
-  /cursor|getTextBeforeCursor|getTextAfterCursor/i,
-  'the cloud note webhook must only send the note text',
+  completion + insertion,
+  /cursor|getTextBeforeCursor|getTextAfterCursor|clipboard|openConnection/i,
+  'the IME must insert only the transcript into the current editor',
 );
 const session = braceBody(types, 'pub struct DictationSession');
 assert.doesNotMatch(session, /cursor/i, 'history entries must not gain a cursor context field');

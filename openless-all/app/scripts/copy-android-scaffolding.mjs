@@ -81,26 +81,9 @@ const KOTLIN_FILES = [
   'ImeLearningPolicy.kt',
   'DictationSpan.kt',
   'ImePrivacyPolicy.kt',
-  'ImeDraftReplacement.kt',
-  'StrokeInputController.kt',
-  'StrokeInput.kt',
-  'OpenLessRime.kt',
-  'RimeTaskQueue.kt',
-  'RimePinyinController.kt',
-  'RimeFuzzyPinyin.kt',
-  'RimeUserDictionaryFile.kt',
-  'KeyboardDataFile.kt',
   'OpenLessSettingsExport.kt',
-  'StrokePhraseRepository.kt',
-  'StrokeUserFrequency.kt',
-  'FrequencyStampCache.kt',
-  'EnglishCandidateProvider.kt',
-  'EnglishUserFrequency.kt',
-  'EnglishAutoText.kt',
   'OpenLessRuntimeService.kt',
   'OpenLessBackendWarmupActivity.kt',
-  'OpenLessClipboardHistory.kt',
-  'CloudNoteDelivery.kt',
   'OpenLessKeyboardSettingsActivity.kt',
   'OpenLessLocalMigrationActivity.kt',
   'OpenLessProcessRestartStats.kt',
@@ -109,16 +92,8 @@ const KOTLIN_FILES = [
 
 const KOTLIN_TEST_FILES = [
   'ImeLearningPolicyTest.kt',
-  'CloudNoteDeliveryTest.kt',
   'DictationSpanTest.kt',
   'ImePrivacyPolicyTest.kt',
-  'ImeDraftReplacementTest.kt',
-  'StrokePhraseSuffixTest.kt',
-  'EnglishAutoTextTest.kt',
-  'InputLearningRulesTest.kt',
-  'FrequencyStampCacheTest.kt',
-  'RimePinyinDataTest.kt',
-  'LatinInputModeTest.kt',
   'OpenLessContentReaderTest.kt',
   'OpenLessMigrationBundleContractTest.kt',
   'OpenLessCredentialCipherTest.kt',
@@ -132,9 +107,47 @@ const KOTLIN_TEST_FILES = [
   'OpenLessAccessibilityComponentIdsTest.kt',
 ];
 const KOTLIN_ANDROID_TEST_FILES = [
-  'OpenLessClipboardHistoryInstrumentedTest.kt',
   'OpenLessCredentialVaultInstrumentedTest.kt',
   'ImeLearningMigrationTest.kt',
+];
+
+const RETIRED_KOTLIN_FILES = [
+  'LitePinyinController.kt',
+  'LitePinyinRepository.kt',
+  'LitePinyinUserFrequency.kt',
+  'LitePinyinLearnedPhrases.kt',
+  'LegacyPinyinBackup.kt',
+  'ImeDraftReplacement.kt',
+  'StrokeInputController.kt',
+  'StrokeInput.kt',
+  'OpenLessRime.kt',
+  'RimeTaskQueue.kt',
+  'RimePinyinController.kt',
+  'RimeFuzzyPinyin.kt',
+  'RimeUserDictionaryFile.kt',
+  'KeyboardDataFile.kt',
+  'StrokePhraseRepository.kt',
+  'StrokeUserFrequency.kt',
+  'FrequencyStampCache.kt',
+  'EnglishCandidateProvider.kt',
+  'EnglishUserFrequency.kt',
+  'EnglishAutoText.kt',
+  'OpenLessClipboardHistory.kt',
+  'CloudNoteDelivery.kt',
+];
+const RETIRED_KOTLIN_TEST_FILES = [
+  'CloudNoteDeliveryTest.kt',
+  'ImeDraftReplacementTest.kt',
+  'StrokePhraseSuffixTest.kt',
+  'EnglishAutoTextTest.kt',
+  'InputLearningRulesTest.kt',
+  'FrequencyStampCacheTest.kt',
+  'RimePinyinDataTest.kt',
+  'LatinInputModeTest.kt',
+];
+const RETIRED_KOTLIN_ANDROID_TEST_FILES = [
+  'OpenLessClipboardHistoryInstrumentedTest.kt',
+  // This device fixture depends on the retired stroke-frequency store.
   'OpenLessMigrationBundleInstrumentedTest.kt',
   'RimeEngineIntegrationTest.kt',
   'ImeAutoTextIntegrationTest.kt',
@@ -457,21 +470,17 @@ function main() {
     copyDirectoryContents(androidAssetsRoot, assetsDest, dryRun, RETIRED_ANDROID_ASSETS);
   }
   // Generated projects survive upgrades, so retire known obsolete files.
-  for (const name of [
-    'LitePinyinController.kt',
-    'LitePinyinRepository.kt',
-    'LitePinyinUserFrequency.kt',
-    'LitePinyinLearnedPhrases.kt',
-    'LegacyPinyinBackup.kt',
+  for (const [directory, names] of [
+    [kotlinDest, RETIRED_KOTLIN_FILES],
+    [kotlinTestDest, RETIRED_KOTLIN_TEST_FILES],
+    [kotlinAndroidTestDest, RETIRED_KOTLIN_ANDROID_TEST_FILES],
+    [assetsDest, RETIRED_ANDROID_ASSETS],
   ]) {
-    const path = join(kotlinDest, name);
-    if (dryRun) console.log(`[dry-run] Would remove retired source ${path}`);
-    else rmSync(path, { force: true });
-  }
-  for (const name of RETIRED_ANDROID_ASSETS) {
-    const path = join(assetsDest, name);
-    if (dryRun) console.log(`[dry-run] Would remove retired asset ${path}`);
-    else rmSync(path, { force: true });
+    for (const name of names) {
+      const path = join(directory, name);
+      if (dryRun) console.log(`[dry-run] Would remove retired file ${path}`);
+      else rmSync(path, { force: true });
+    }
   }
   copyNamedFiles(KOTLIN_FILES, kotlinRoot, kotlinDest, dryRun);
   ensureMainActivityOpen(dryRun);
