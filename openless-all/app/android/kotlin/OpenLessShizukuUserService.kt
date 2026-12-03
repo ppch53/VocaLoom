@@ -29,6 +29,13 @@ class OpenLessShizukuUserService @JvmOverloads constructor(private val appPackag
         return runPasteKeyInjection() is ShellResult.Success
     }
 
+    override fun switchInputMethod(imeId: String): Boolean {
+        if (!OpenLessShizukuBridge.isValidServiceComponent(imeId)) {
+            return false
+        }
+        return runProcess(listOf("ime", "set", imeId)) is ShellResult.Success
+    }
+
     override fun recoverAccessibilityService(serviceComponent: String): String {
         if (!OpenLessShizukuBridge.isValidServiceComponent(serviceComponent)) {
             return recoveryJson(

@@ -18,7 +18,7 @@ import rikka.shizuku.Shizuku
 internal object OpenLessShizukuUserServiceClient {
     private const val TAG = "OpenLessShizukuClient"
     private const val BIND_TIMEOUT_MS = 8_000L
-    private const val SERVICE_VERSION = 3
+    private const val SERVICE_VERSION = 4
     private const val USER_SERVICE_PROCESS_SUFFIX = "shizuku"
     private const val PASTE_SERVICE_PROCESS_SUFFIX = "paste"
 
@@ -37,8 +37,8 @@ internal object OpenLessShizukuUserServiceClient {
     }
 
     /**
-     * Paste injection uses a daemon UserService so MTK/Xiaomi ROMs do not spawn
-     * `com.openless.app:shizuku`, where LoadedApk.makeApplicationInner NPEs.
+     * Paste injection and input method switching use a daemon UserService to avoid
+     * LoadedApk.makeApplicationInner NPEs in the non-daemon process on MTK/Xiaomi ROMs.
      */
     fun <T> withPasteService(context: Context, block: (IOpenLessShizukuUserService) -> T): T? {
         return bindUserService(
