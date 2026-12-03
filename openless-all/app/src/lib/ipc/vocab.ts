@@ -11,6 +11,32 @@ export function listVocab(): Promise<DictionaryEntry[]> {
   return invokeOrMock('list_vocab', undefined, () => mockVocab.map((entry) => ({ ...entry })));
 }
 
+export interface VocabularyCleanupSummary {
+  changed: boolean;
+  dropped: number;
+  merged: number;
+  archived: number;
+  hasSnapshot: boolean;
+}
+
+export function cleanUpVocab(): Promise<VocabularyCleanupSummary> {
+  return invokeOrMock('clean_up_vocab', undefined, () => ({
+    changed: false,
+    dropped: 0,
+    merged: 0,
+    archived: 0,
+    hasSnapshot: false,
+  }));
+}
+
+export function hasVocabCleanupSnapshot(): Promise<boolean> {
+  return invokeOrMock('has_vocab_cleanup_snapshot', undefined, () => false);
+}
+
+export function restoreVocabCleanup(): Promise<boolean> {
+  return invokeOrMock('restore_vocab_cleanup', undefined, () => false);
+}
+
 export function addLearnedVocab(phrase: string): Promise<void> {
   return invokeOrMock('add_learned_vocab', { phrase }, () => {
     if (!mockVocab.some((entry) => entry.phrase === phrase.trim())) {
@@ -98,8 +124,8 @@ export function listAutoLearned(): Promise<AutoLearnedRecord[]> {
   return invokeOrMock('list_auto_learned', undefined, () => []);
 }
 
-export function reportAutoLearnedNoticeRendered(ruleIds: string[]): Promise<void> {
-  return invokeOrMock('report_auto_learned_notice_rendered', { ruleIds }, () => undefined);
+export function reportAutoLearnedNoticeRendered(dictionaryIds: string[]): Promise<void> {
+  return invokeOrMock('report_auto_learned_notice_rendered', { dictionaryIds }, () => undefined);
 }
 
 export function undoAutoLearned(id: string): Promise<boolean> {

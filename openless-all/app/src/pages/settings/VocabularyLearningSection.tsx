@@ -5,6 +5,7 @@ import { SelectLite } from '../../components/ui/SelectLite';
 import type { UserPreferences } from '../../lib/types';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
 import { Card } from '../_atoms';
+import { CredentialField } from './ProvidersSection';
 import { btnGhostStyle, ExperimentalSectionTitle, SettingRow, Toggle } from './shared';
 
 const defaults = {
@@ -44,14 +45,13 @@ export function VocabularyLearningSection() {
   };
   if (!prefs) return <Card>{t('common.loading')}</Card>;
   const settings = prefs.vocabularyLearningSettings ?? defaults;
+  const isMac = detectOS() === 'mac';
+  const visibleParameters = parameters.filter(({ key }) => !isMac || key !== 'observationSeconds');
   return (
     <Card>
       <ExperimentalSectionTitle badge={t('common.experimental')}>
         {t('settings.vocabularyLearning.title')}
       </ExperimentalSectionTitle>
-      <p style={{ fontSize: 12, color: 'var(--ol-ink-3)', lineHeight: 1.6 }}>
-        {t('settings.vocabularyLearning.semanticDescription')}
-      </p>
       <SettingRow label={t('settings.vocabularyLearning.enabled')}>
         <Toggle
           label={t('settings.vocabularyLearning.enabled')}
@@ -62,11 +62,8 @@ export function VocabularyLearningSection() {
           }
         />
       </SettingRow>
-      {detectOS() === 'mac' && (
-        <SettingRow
-          label={t('settings.vocabularyLearning.autoLearn')}
-          desc={t('settings.vocabularyLearning.autoLearnHint')}
-        >
+      {isMac && (
+        <SettingRow label={t('settings.vocabularyLearning.autoLearn')}>
           <Toggle
             label={t('settings.vocabularyLearning.autoLearn')}
             on={settings.autoLearn ?? true}
@@ -83,7 +80,20 @@ export function VocabularyLearningSection() {
           />
         </SettingRow>
       )}
-      {parameters.map(({ key, min, max, unit }) => (
+      {isMac && (
+        <>
+          <CredentialField
+            label={t('settings.vocabularyLearning.decisionKeyLabel')}
+            account="decision.api_key"
+            mono
+            mask
+          />
+          <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--ol-ink-3)' }}>
+            {t('settings.vocabularyLearning.decisionKeyHint')}
+          </p>
+        </>
+      )}
+      {visibleParameters.map(({ key, min, max, unit }) => (
         <SettingRow
           key={key}
           label={t(`settings.vocabularyLearning.${key}`)}

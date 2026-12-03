@@ -26,10 +26,12 @@ mod cloud_sync_validation;
 pub mod coding_agent;
 pub mod coding_agent_guard;
 pub mod config;
+mod context_distill;
 pub mod context_fit;
 pub mod correction;
 pub mod credentials;
 pub mod credentials_legacy;
+mod decision;
 pub mod dictation_context;
 pub mod dictation_engine;
 pub mod domains;
@@ -389,7 +391,7 @@ pub use types::{
 };
 pub use vocabulary::{
     builtin_vocab_presets, list_vocab_presets, resolve_vocab_presets, save_vocab_presets,
-    DictionaryStore,
+    DictionaryStore, VocabularyCleanupSummary,
 };
 pub use voice_activation::{
     normalize_phrase, validate_phrase, PhraseValidationError, VoiceActivationCommand,

@@ -904,6 +904,13 @@ async fn completed_selection_applies_corrections_before_insert_history_and_activ
     backend
         .add_correction_rule("preview".to_string(), "result".to_string())
         .expect("correction rule should be stored");
+    openless_core::CorrectionRuleStore::at_data_dir(&data_dir)
+        .add_with_source(
+            "polished".into(),
+            "wrong".into(),
+            openless_core::RuleSource::Learned,
+        )
+        .unwrap();
 
     backend
         .services()

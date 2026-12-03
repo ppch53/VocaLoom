@@ -792,12 +792,12 @@ export function Capsule({ os: forcedOs }: CapsuleProps = {}) {
   // conflict — it pops after the text is corrected, when the session has long ended;
   // the backend dismisses it when a new dictation starts (see begin_session_as).
   if (suggestions.length > 0) {
-    const learned = suggestions.filter((notice) => 'ruleId' in notice);
+    const learned = suggestions.filter((notice) => 'dictionaryId' in notice);
     if (learned.length > 0) return <AutoLearnedNotice records={learned} />;
     return (
       <VocabSuggestionCard
         suggestions={suggestions.filter(
-          (notice): notice is PendingCorrection => !('ruleId' in notice),
+          (notice): notice is PendingCorrection => !('dictionaryId' in notice),
         )}
       />
     );

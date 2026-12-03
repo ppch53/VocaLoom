@@ -97,6 +97,7 @@ impl HostContextAdapter for FocusContextAdapter {
                 front_app: Some(front_app),
                 cursor_context: None,
                 window_key: None,
+                learning_window_key: None,
             })
         })
     }

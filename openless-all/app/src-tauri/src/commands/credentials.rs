@@ -7,6 +7,7 @@ const OMNI_TEMPERATURE_ACCOUNT: &str = openless_core::credentials::OMNI_TEMPERAT
 const MARKETPLACE_GITHUB_TOKEN_ACCOUNT: &str = "github.oauth_token";
 const CLOUD_SYNC_CUSTOM_TOKEN_ACCOUNT: &str =
     openless_core::credentials::CLOUD_SYNC_CUSTOM_TOKEN_ACCOUNT;
+const DECISION_API_KEY_ACCOUNT: &str = openless_core::credentials::DECISION_API_KEY_ACCOUNT;
 
 /// Tauri host adapter for the framework-independent core credential port.
 ///
@@ -429,6 +430,11 @@ fn read_vault_credential(
         (openless_core::CredentialNamespace::Application, CLOUD_SYNC_CUSTOM_TOKEN_ACCOUNT) => {
             CredentialsVault::get_cloud_sync_custom_token()
         }
+        (openless_core::CredentialNamespace::Application, DECISION_API_KEY_ACCOUNT)
+            if key.provider_id.is_none() =>
+        {
+            CredentialsVault::get_decision_api_key()
+        }
         (openless_core::CredentialNamespace::Application, _) => {
             return Err(invalid_credential_key(key));
         }
@@ -510,6 +516,11 @@ fn write_vault_credential(
                 CredentialsVault::set_cloud_sync_custom_token(value)
             }
         }
+        (openless_core::CredentialNamespace::Application, DECISION_API_KEY_ACCOUNT)
+            if key.provider_id.is_none() =>
+        {
+            CredentialsVault::set_decision_api_key(value)
+        }
         (openless_core::CredentialNamespace::Application, _) => {
             return Err(invalid_credential_key(key));
         }
@@ -544,6 +555,7 @@ fn parse_vault_account(
     let expected_namespace = match account {
         CredentialAccount::ArkApiKey
         | CredentialAccount::ArkModelId
+        | CredentialAccount::ArkFastModelId
         | CredentialAccount::ArkEndpoint => openless_core::CredentialNamespace::Llm,
         CredentialAccount::OmniApiKey
         | CredentialAccount::OmniEndpoint
@@ -928,12 +940,15 @@ fn credential_key(
             openless_core::CredentialNamespace::Omni
         }
         MARKETPLACE_GITHUB_TOKEN_ACCOUNT => openless_core::CredentialNamespace::Marketplace,
-        CLOUD_SYNC_CUSTOM_TOKEN_ACCOUNT => openless_core::CredentialNamespace::Application,
+        CLOUD_SYNC_CUSTOM_TOKEN_ACCOUNT | DECISION_API_KEY_ACCOUNT => {
+            openless_core::CredentialNamespace::Application
+        }
         _ => {
             let parsed = parse_account(account)?;
             match parsed {
                 CredentialAccount::ArkApiKey
                 | CredentialAccount::ArkModelId
+                | CredentialAccount::ArkFastModelId
                 | CredentialAccount::ArkEndpoint => openless_core::CredentialNamespace::Llm,
                 CredentialAccount::OmniApiKey
                 | CredentialAccount::OmniEndpoint
@@ -959,6 +974,7 @@ fn account_provider_kind(account: CredentialAccount) -> CredentialProviderKind {
     match account {
         CredentialAccount::ArkApiKey
         | CredentialAccount::ArkModelId
+        | CredentialAccount::ArkFastModelId
         | CredentialAccount::ArkEndpoint => CredentialProviderKind::Llm,
         CredentialAccount::VolcengineAppKey
         | CredentialAccount::VolcengineAccessKey
@@ -1000,6 +1016,7 @@ fn parse_account(s: &str) -> Result<CredentialAccount, String> {
         "volcengine.api_key" => Ok(CredentialAccount::VolcengineApiKey),
         "ark.api_key" => Ok(CredentialAccount::ArkApiKey),
         "ark.model_id" => Ok(CredentialAccount::ArkModelId),
+        openless_core::credentials::LLM_FAST_MODEL_ACCOUNT => Ok(CredentialAccount::ArkFastModelId),
         "ark.endpoint" => Ok(CredentialAccount::ArkEndpoint),
         "asr.api_key" => Ok(CredentialAccount::AsrApiKey),
         "asr.endpoint" => Ok(CredentialAccount::AsrEndpoint),
@@ -1128,6 +1145,7 @@ mod tests {
         for account in [
             openless_core::credentials::LLM_API_KEY_ACCOUNT,
             openless_core::credentials::LLM_MODEL_ACCOUNT,
+            openless_core::credentials::LLM_FAST_MODEL_ACCOUNT,
             openless_core::credentials::LLM_ENDPOINT_ACCOUNT,
         ] {
             let key = openless_core::CredentialKey::new(

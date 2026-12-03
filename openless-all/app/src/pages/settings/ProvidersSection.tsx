@@ -16,6 +16,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { Hint } from '../../components/Tooltip';
+import { detectOS } from '../../components/WindowChrome';
 import {
   listProviderModels,
   openExternal,
@@ -236,6 +237,7 @@ export function ChannelCredentialFields({
   const { prefs, updatePrefs } = useHotkeySettings();
   const [llmEndpoint, setLlmEndpoint] = useState('');
   const [llmModelRevision, setLlmModelRevision] = useState(0);
+  const [llmModels, setLlmModels] = useState<string[]>([]);
   const [configRevision, setConfigRevision] = useState(0);
   const [orcarouterCatalogRevision, setOrcarouterCatalogRevision] = useState(0);
   const [blockedFields, setBlockedFields] = useState<Record<string, boolean>>({});
@@ -246,6 +248,7 @@ export function ChannelCredentialFields({
   }, []);
   const onLlmMutation = () => {
     onUserMutation?.();
+    setLlmModels([]);
     setConfigRevision((value) => value + 1);
   };
 
@@ -318,11 +321,34 @@ export function ChannelCredentialFields({
     return <div style={{ fontSize: 11.5, color: 'var(--ol-ink-4)' }}>{t('common.loading')}</div>;
   }
 
+  const showFastModel = kind === 'llm' && detectOS() === 'mac';
+  const fastModelField = (models: string[]) => (
+    <CredentialField
+      key={channelId + ':fast_model'}
+      label={t('settings.providers.fastPolishModelLabel')}
+      account="ark.fast_model_id"
+      provider={channelId}
+      placeholder={t('settings.providers.fastPolishModelPlaceholder')}
+      options={
+        models.length
+          ? [
+              { value: '', label: t('settings.providers.fastPolishModelPlaceholder') },
+              ...models.map((id) => ({ value: id, label: id })),
+            ]
+          : undefined
+      }
+      mono
+      onUserMutation={onUserMutation}
+      onBlockedChange={trackField}
+    />
+  );
+
   if (kind === 'llm' && providerType === 'chatgpt_siwc') {
     return (
       <SiwcChannelFields
         key={channelId}
         channelId={channelId}
+        renderFastModelField={showFastModel ? fastModelField : undefined}
         onUserMutation={onUserMutation}
         onTested={onTested}
       />
@@ -469,6 +495,7 @@ export function ChannelCredentialFields({
             }
           />
         )}
+        {showFastModel && fastModelField(llmModels)}
         {['custom', 'custom_responses', 'custom_messages'].includes(providerType) && (
           <CredentialField
             key={`${channelId}:temperature`}
@@ -489,12 +516,15 @@ export function ChannelCredentialFields({
           }
           kind="llm"
           modelAccount="ark.model_id"
-          modelsUrl={modelsUrl}
+          modelsUrl={showFastModel ? undefined : modelsUrl}
           provider={channelId}
+          providerType={providerType}
           onModelSelected={() => setLlmModelRevision((v) => v + 1)}
+          onModelsLoaded={showFastModel ? setLlmModels : undefined}
           onTested={onTested}
           onUserMutation={onUserMutation}
-          showFetchModels={providerType !== 'orcarouter'}
+          showFetchModels={providerType !== 'orcarouter' || showFastModel}
+          showModelPicker={providerType !== 'orcarouter'}
         />
       </>
     );
@@ -1373,11 +1403,14 @@ function ProviderTools({
   kind,
   modelAccount,
   provider,
+  providerType,
   onModelSelected,
+  onModelsLoaded,
   onTested,
   onUserMutation,
   modelsUrl,
   showFetchModels = true,
+  showModelPicker = true,
   disabled = false,
   compact = false,
   audioValidation = false,
@@ -1385,11 +1418,14 @@ function ProviderTools({
   kind: 'llm' | 'asr' | 'omni';
   modelAccount: string;
   provider?: string;
+  providerType?: string;
   onModelSelected: () => void;
+  onModelsLoaded?: (models: string[]) => void;
   onTested?: () => void;
   onUserMutation?: () => void;
   modelsUrl?: string;
   showFetchModels?: boolean;
+  showModelPicker?: boolean;
   disabled?: boolean;
   compact?: boolean;
   audioValidation?: boolean;
@@ -1476,8 +1512,10 @@ function ProviderTools({
     setOperation('models');
     setResult('loading', t('settings.providers.loadingModels'));
     try {
-      const result = await listProviderModels(kind, provider);
+      const result = await listProviderModels(kind, provider, providerType);
+      if (!mounted.current) return;
       setModels(result.models);
+      onModelsLoaded?.(result.models);
       if (result.models.length === 0) {
         setResult('empty', t('settings.providers.modelsEmpty'));
       } else {
@@ -1485,7 +1523,9 @@ function ProviderTools({
         setResult('success', t('settings.providers.modelsLoaded', { count: result.models.length }));
       }
     } catch (error) {
+      if (!mounted.current) return;
       setModels([]);
+      onModelsLoaded?.([]);
       setResult('error', providerErrorMessage(error, t));
     }
   };
@@ -1541,7 +1581,7 @@ function ProviderTools({
         </button>
         <div className="ol-provider-status-slot">{operation === 'models' && resultMessage}</div>
       </div>
-      {!modelsUrl && (
+      {!modelsUrl && showModelPicker && (
         <SelectLite
           value={selectedModel}
           onChange={applyModel}
@@ -1698,7 +1738,7 @@ interface CredentialFieldProps {
   endpointPresets?: { label: string; options: SelectOption[] };
 }
 
-function CredentialField({
+export function CredentialField({
   label,
   account,
   provider,

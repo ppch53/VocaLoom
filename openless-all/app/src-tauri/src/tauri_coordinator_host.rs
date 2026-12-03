@@ -1466,7 +1466,8 @@ impl TauriCapsuleWindow {
         &self,
         width: f64,
         height: f64,
-        _edge_margin: f64,
+        edge_margin: f64,
+        corner: bool,
     ) -> tauri::Result<()> {
         let Some(window) = self.window() else {
             return Ok(());
@@ -1479,9 +1480,14 @@ impl TauriCapsuleWindow {
                 let area_y = mon.work_y as f64 / scale;
                 let area_w = mon.work_width as f64 / scale;
                 let area_h = mon.work_height as f64 / scale;
+                let offset = if corner {
+                    area_w - width - edge_margin
+                } else {
+                    (area_w - width) / 2.0
+                };
                 return window.set_position(tauri::LogicalPosition::new(
-                    area_x + ((area_w - width) / 2.0).max(0.0),
-                    area_y + (area_h - height - 24.0).max(0.0),
+                    area_x + offset.max(0.0),
+                    area_y + (area_h - height - edge_margin).max(0.0),
                 ));
             }
         }
@@ -1495,8 +1501,13 @@ impl TauriCapsuleWindow {
         let monitor_height = size.height as f64 / scale;
         let monitor_x = position.x as f64 / scale;
         let monitor_y = position.y as f64 / scale;
+        let offset = if corner {
+            monitor_width - width - edge_margin
+        } else {
+            (monitor_width - width) / 2.0
+        };
         window.set_position(tauri::LogicalPosition::new(
-            monitor_x + (monitor_width - width) / 2.0,
+            monitor_x + offset.max(0.0),
             monitor_y + monitor_height - height - 80.0,
         ))
     }

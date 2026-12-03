@@ -887,8 +887,6 @@ export const ko: typeof zhCN = {
   },
   autoLearned: {
     title: '학습 완료',
-    analyzing: '수정 내용 분석 중…',
-    undo: '{{pattern}} → {{replacement}} 학습 취소',
     undoLabel: '취소',
     retry: '취소하지 못했습니다. 다시 시도하세요.',
     retryShort: '재시도',
@@ -905,6 +903,15 @@ export const ko: typeof zhCN = {
     dismiss: '닫기',
   },
   vocab: {
+    cleanUp: '사전 정리',
+    restoreCleanup: '정리 취소',
+    noCleanupSnapshot: '아직 정리 스냅샷이 없습니다.',
+    cleanupSummary: '삭제 {{dropped}} · 병합 {{merged}} · 보관 {{archived}}',
+    cleanupNoChanges: '정리할 항목이 없습니다',
+    cleanupBusy: '정리 중이거나 사전이 변경되었습니다. 다시 시도해 주세요.',
+    cleanupPlanInvalid: '모델이 잘못된 정리 계획을 반환했습니다.',
+    cleanupProviderError:
+      '사전을 정리하지 못했습니다. 현재 다듬기 채널을 확인하고 다시 시도해 주세요.',
     selectAllVisible: '현재 결과 선택',
     selecting: '선택',
     doneSelecting: '완료',
@@ -1326,12 +1333,10 @@ export const ko: typeof zhCN = {
         '켜면 요청이 시스템 프록시를 따릅니다. 끄면 모든 요청이 직결됩니다(국내 서비스는 보통 더 빠름). GitHub 로그인·업데이트 등 해외 서비스는 연결되지 않을 수 있습니다. 실시간 음성 스트림과 Less Computer는 영향을 받지 않습니다.',
     },
     vocabularyLearning: {
-      autoLearn: '자동 판단 후 저장',
-      autoLearnHint:
-        'macOS에서 현재 다듬기 모델로 수정 내용을 판단해 저장합니다. 끄면 항목별로 확인합니다.',
-      semanticDescription:
-        '받아쓰기 후 입력란의 일부 수정을 관찰합니다. macOS 자동 모드는 받아쓴 내용과 수정 전후 텍스트를 현재 다듬기 모델에 보내 판단하고 저장 후 일정 시간 취소할 수 있습니다. 확인 모드와 Windows, Android는 로컬 관찰과 항목별 확인을 사용합니다. 암호 입력란, 터미널과 민감한 앱은 제외합니다.',
-
+      autoLearn: '자동 학습',
+      decisionKeyLabel: 'Decision API 키(Gemini 유료 요금제)',
+      decisionKeyHint:
+        '키를 설정하면 수정 내용과 사용 가능한 녹음이 Gemini에 전송됩니다. 비워 두면 현재 창에서만 단어를 임시로 기억합니다.',
       title: '수정으로 단어 학습',
       enabled: '수정 학습 사용',
       observationSeconds: '관찰 시간',
@@ -1940,6 +1945,8 @@ export const ko: typeof zhCN = {
       apiKeyOptionalLabel: 'API 키 (선택 사항)',
       baseUrlLabel: '엔드포인트',
       modelLabel: '모델',
+      fastPolishModelLabel: '짧은 받아쓰기용 빠른 모델',
+      fastPolishModelPlaceholder: '비워 두면 기본 모델 사용',
       customModelLabel: '사용자 정의 모델…',
       presetListLabel: '프리셋으로 돌아가기',
       searchModels: '모델 검색…',

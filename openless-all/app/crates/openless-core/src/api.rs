@@ -41,7 +41,7 @@ use crate::types::{
     DictionaryEntry, HistoryChange, HistoryInsertStatus, HistorySource, PreferencesChange,
     SessionId, StylePackChange, TranscriptAccumulator, VocabPresetStore, VocabularyChange,
 };
-use crate::vocabulary::DictionaryStore;
+use crate::vocabulary::{DictionaryStore, VocabularyCleanupSummary, WindowTempVocab};
 use crate::{ActivityStore, CorrectionRuleStore, HistoryStore, PreferencesStore, StylePackStore};
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2635,13 +2635,12 @@ pub struct OpenLessBackend {
     encrypted_sync_store: Option<Arc<crate::cloud_sync_e2ee_store::CoreSyncStore>>,
     local_migration_store: Arc<crate::cloud_sync_e2ee_store::CoreSyncStore>,
     pending_corrections: Arc<Mutex<Vec<PendingCorrection>>>,
-    /// Pairs written silently by the self-learning path, still inside their undo
-    /// window (Step 9). Not a suggestion list: these are already in the stores.
+    /// Permanent words whose short undo window is still open.
     pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
-    /// Deadline (epoch ms) while an async self-learning trait extraction call is
-    /// in flight, so the host can display a real-time analyzing indicator before
-    /// the learned undo pill arrives.
-    auto_learn_extracting_until_ms: Arc<std::sync::atomic::AtomicI64>,
+    vocabulary_learning_epoch: Arc<AtomicU64>,
+    vocabulary_maintenance_gate: tokio::sync::Mutex<()>,
+    window_temp_vocab: Arc<Mutex<WindowTempVocab>>,
+    recent_learning_audio: Arc<Mutex<RecentLearningAudio>>,
     edit_observation_generation: Arc<AtomicU64>,
     text_insertions: Arc<Mutex<HashMap<SessionId, TextInsertionPreparation>>>,
     voice_sessions: Arc<crate::voice_session::VoiceSessionGate>,
@@ -2687,6 +2686,7 @@ struct HistoryProviderAttribution {
     polish_ms: Option<u64>,
 }
 
+#[derive(Clone)]
 struct CoreEditObservationSink {
     settings: crate::shared_types::VocabularyLearningSettings,
     expected_generation: u64,
@@ -2694,63 +2694,171 @@ struct CoreEditObservationSink {
     typed_text: String,
     pending: Arc<Mutex<Vec<PendingCorrection>>>,
     events: Arc<EventBus>,
-    /// Everything the Step 9 extraction call needs, cloned from the backend: the
-    /// settlement arrives on the native watch thread, long after the dictation
-    /// returned, so nothing here may borrow from the caller.
-    auto_learn: Option<AutoLearnContext>,
+    learning_window_key: Option<String>,
+    window_closed: Arc<AtomicBool>,
+    session_id: SessionId,
+    window_temp_vocab: Arc<Mutex<WindowTempVocab>>,
+    recent_learning_audio: Arc<Mutex<RecentLearningAudio>>,
     vocabulary: Arc<DictionaryStore>,
-    correction_rules: Arc<CorrectionRuleStore>,
-    vocabulary_revision: Arc<AtomicU64>,
-    task_spawner: Arc<dyn TaskSpawner>,
     credentials: Arc<dyn CredentialStore>,
+    vocabulary_learning_epoch: Arc<AtomicU64>,
+    expected_learning_epoch: u64,
+    settings_write_gate: Arc<Mutex<()>>,
+    vocabulary_revision: Arc<AtomicU64>,
     pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
+    task_spawner: Arc<dyn TaskSpawner>,
 }
 
-/// What the extraction call needs from the finished dictation.
-#[derive(Clone)]
-struct AutoLearnContext {
-    /// Provider, model and the language preferences the call is made with.
-    context: crate::dictation_context::DictationContext,
-    /// Undo window in seconds (Step 9's `suggestionSeconds`).
-    undo_seconds: u32,
-    /// The transcript as the user saw it inserted — the extractor's
-    /// `<refined_inserted_text>`.
-    refined_text: String,
-    extracting_until_ms: Arc<std::sync::atomic::AtomicI64>,
+const LEARNING_AUDIO_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+#[derive(Default)]
+struct RecentLearningAudio {
+    clip: Option<(SessionId, std::time::Instant, Vec<u8>)>,
 }
 
-struct ExtractingResetGuard {
-    extracting_until_ms: Arc<std::sync::atomic::AtomicI64>,
-    expected_until_ms: i64,
-    pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
-    events: Arc<EventBus>,
-    published_terminal: bool,
+impl RecentLearningAudio {
+    fn remember(&mut self, session: SessionId, pcm: Vec<u8>, now: std::time::Instant) {
+        self.clip = Some((session, now + LEARNING_AUDIO_TTL, pcm));
+    }
+
+    fn take(&mut self, session: SessionId, now: std::time::Instant) -> Option<Vec<u8>> {
+        if let Some((id, deadline, _)) = self.clip.as_ref() {
+            if *deadline <= now {
+                self.clip = None;
+            } else if *id == session {
+                return self.clip.take().map(|(_, _, pcm)| pcm);
+            }
+        }
+        None
+    }
 }
 
-impl Drop for ExtractingResetGuard {
-    fn drop(&mut self) {
-        let cleared = self
-            .extracting_until_ms
-            .compare_exchange(
-                self.expected_until_ms,
-                0,
-                Ordering::AcqRel,
-                Ordering::Acquire,
+const LEARNED_NOTICE_TTL: std::time::Duration = std::time::Duration::from_secs(3);
+
+impl CoreEditObservationSink {
+    fn take_audio(&self) -> Option<Vec<u8>> {
+        self.recent_learning_audio
+            .lock()
+            .expect("learning audio lock poisoned")
+            .take(self.session_id, std::time::Instant::now())
+    }
+
+    fn learning_is_current(&self) -> bool {
+        self.vocabulary_learning_epoch.load(Ordering::Acquire) == self.expected_learning_epoch
+    }
+
+    async fn decide_terms(
+        &self,
+        endpoint: &str,
+        edit: crate::host_document::EditPair,
+        candidates: Vec<crate::host_document::LearnedRule>,
+        audio: Option<Vec<u8>>,
+    ) {
+        use crate::decision::{self, LearningRoute};
+        let key = CredentialKey {
+            namespace: crate::CredentialNamespace::Application,
+            provider_id: None,
+            account: crate::credentials::DECISION_API_KEY_ACCOUNT.into(),
+        };
+        let key = match self.credentials.read(key).await {
+            Ok(key) => key,
+            Err(error) => {
+                log::warn!("[learn-decision] credential unavailable: {:?}", error.code);
+                None
+            }
+        };
+        let original = format!("{}{}{}", edit.before, edit.source, edit.after);
+        let edited = format!("{}{}{}", edit.before, edit.target, edit.after);
+        for candidate in candidates {
+            if !self.learning_is_current() {
+                break;
+            }
+            let route = decision::judge(
+                endpoint,
+                key.as_ref(),
+                &original,
+                &edited,
+                &candidate,
+                true,
+                audio.as_deref(),
             )
-            .is_ok();
-        if cleared && !self.published_terminal {
+            .await
+            .unwrap_or_else(|error| {
+                log::info!("[learn-decision] fallback=temporary error={error}");
+                LearningRoute::Temporary
+            });
+            let _settings = self
+                .settings_write_gate
+                .lock()
+                .expect("settings write gate poisoned");
+            if !self.learning_is_current() {
+                break;
+            }
+            match route {
+                LearningRoute::Permanent => {
+                    if let Err(error) = self.add_permanent_word(candidate.replacement) {
+                        log::warn!("[learn-decision] dictionary write failed: {error}");
+                    }
+                }
+                LearningRoute::Temporary => {
+                    if let Some(window) = self.learning_window_key.as_deref() {
+                        let mut vocabulary = self
+                            .window_temp_vocab
+                            .lock()
+                            .expect("window vocabulary lock poisoned");
+                        if !self.window_closed.load(Ordering::Acquire) {
+                            vocabulary.add(
+                                window,
+                                candidate.replacement,
+                                std::time::Instant::now(),
+                            );
+                        }
+                    }
+                }
+                LearningRoute::Ignore => {}
+            }
+        }
+    }
+
+    fn add_permanent_word(&self, term: String) -> Result<(), BackendError> {
+        let snapshot = {
+            let mut pending = self
+                .pending_auto_learned
+                .lock()
+                .expect("pending auto-learned lock poisoned");
+            let Some(entry) = self.vocabulary.add_automatically_learned(term)? else {
+                return Ok(());
+            };
             let now = chrono::Utc::now().timestamp_millis();
+            pending.retain(|record| record.expires_at_ms > now);
+            pending.push(crate::types::AutoLearnedRecord {
+                dictionary_id: entry.id,
+                phrase: entry.phrase,
+                expires_at_ms: now + LEARNED_NOTICE_TTL.as_millis() as i64,
+            });
+            pending.clone()
+        };
+        let revision = self.vocabulary_revision.fetch_add(1, Ordering::AcqRel) + 1;
+        self.events.publish(
+            None,
+            BackendEventKind::VocabularyChanged(VocabularyChange { revision }),
+        );
+        self.events
+            .publish(None, BackendEventKind::AutoLearned(snapshot));
+
+        let pending = Arc::clone(&self.pending_auto_learned);
+        let events = Arc::clone(&self.events);
+        self.task_spawner.spawn(Box::pin(async move {
+            tokio::time::sleep(LEARNED_NOTICE_TTL).await;
             let snapshot = {
-                let mut pending = self
-                    .pending_auto_learned
-                    .lock()
-                    .expect("pending auto-learned lock poisoned");
+                let now = chrono::Utc::now().timestamp_millis();
+                let mut pending = pending.lock().expect("pending auto-learned lock poisoned");
                 pending.retain(|record| record.expires_at_ms > now);
                 pending.clone()
             };
-            self.events
-                .publish(None, BackendEventKind::AutoLearned(snapshot));
-        }
+            events.publish(None, BackendEventKind::AutoLearned(snapshot));
+        }));
+        Ok(())
     }
 }
 
@@ -2761,7 +2869,6 @@ impl EditObservationSink for CoreEditObservationSink {
 
     fn tracker_config(&self) -> crate::host_document::TrackerConfig {
         crate::host_document::TrackerConfig {
-            window: std::time::Duration::from_secs(self.settings.observation_seconds as u64),
             thresholds: crate::host_document::ModificationThresholds {
                 large_delete_ratio: self.settings.large_delete_ratio,
                 removed_ratio: self.settings.removed_ratio,
@@ -2771,206 +2878,72 @@ impl EditObservationSink for CoreEditObservationSink {
         }
     }
 
-    /// The native tracker settled a boundary. Step 9 sends the pair to the
-    /// extraction prompt instead of queueing a confirmation card: the blueprint's
-    /// third gate is a silent write plus a five-second undo.
-    ///
-    /// Everything here has to be a clone. The settlement arrives on the native
-    /// watch thread, seconds after the dictation returned, so nothing may borrow
-    /// from the session that produced it.
     fn settled(&self, settlement: &crate::host_document::Settlement) -> bool {
-        log::info!(
-            "[learn-tracker] settled trigger={} added={} removed={} changed={} original_chars={} edited_chars={} elapsed_ms={}",
-            settlement.trigger.as_str(),
-            settlement.modification.added,
-            settlement.modification.removed,
-            settlement.modification.changed,
-            settlement.original_full.chars().count(),
-            settlement.edited_full.chars().count(),
-            settlement.elapsed_ms,
-        );
-        if !self.settings.auto_learn {
-            return crate::host_document::minimal_edit(
-                &settlement.original_full,
-                &settlement.edited_full,
-            )
-            .is_some_and(|edit| self.publish(edit));
+        let audio = self.take_audio();
+        if self.generation.load(Ordering::Acquire) != self.expected_generation
+            || !self.learning_is_current()
+        {
+            return false;
         }
-        let Some(auto_learn) = self.auto_learn.clone() else {
+        let Some(edit) =
+            crate::host_document::minimal_edit(&settlement.original_full, &settlement.edited_full)
+        else {
             return false;
         };
-        // Same barrier as `publish`: a queued AX callback can arrive after the
-        // next session started, and that session's own observation owns learning.
-        if self.generation.load(Ordering::Acquire) != self.expected_generation {
-            log::debug!("[learn-trait] skipped reason=stale_generation");
+        if !self.settings.auto_learn {
+            return self.publish(edit);
+        }
+        let changed = crate::host_document::analysis_modification(&edit.source, &edit.target, 64);
+        if changed.removed > self.typed_text.chars().count() / 2 {
             return false;
         }
-        let messages = crate::trait_extract::extraction_messages(
-            &auto_learn.refined_text,
-            &settlement.original_full,
-            &settlement.edited_full,
-        );
-        let original_full = settlement.original_full.clone();
-        let edited_full = settlement.edited_full.clone();
-        let vocabulary = Arc::clone(&self.vocabulary);
-        let correction_rules = Arc::clone(&self.correction_rules);
-        let pending_auto_learned = Arc::clone(&self.pending_auto_learned);
-        let events = Arc::clone(&self.events);
-        let credentials = Arc::clone(&self.credentials);
-        let generation = Arc::clone(&self.generation);
-        let expected_generation = self.expected_generation;
-        let vocabulary_revision = Arc::clone(&self.vocabulary_revision);
-        let expiry_spawner = Arc::clone(&self.task_spawner);
-        let max_phrase_chars = self.settings.max_phrase_chars as usize;
-        let extracting_until_ms = chrono::Utc::now().timestamp_millis() + 15_000;
-        auto_learn
-            .extracting_until_ms
-            .store(extracting_until_ms, Ordering::Release);
-        {
-            let now = chrono::Utc::now().timestamp_millis();
-            let initial_snapshot = {
-                let mut pending = pending_auto_learned
-                    .lock()
-                    .expect("pending auto-learned lock poisoned");
-                pending.retain(|record| record.expires_at_ms > now);
-                pending.clone()
-            };
-            events.publish(None, BackendEventKind::AutoLearned(initial_snapshot));
+
+        let mut candidates = Vec::new();
+        for rule in crate::host_document::learned_rules_with_max_chars(
+            &edit,
+            self.settings.max_phrase_chars as usize,
+        ) {
+            let length = rule.replacement.chars().count();
+            if !self.typed_text.contains(&rule.pattern)
+                || length < 2
+                || (length * 2 <= rule.pattern.chars().count()
+                    && rule.pattern.contains(&rule.replacement))
+            {
+                continue;
+            }
+            match self.vocabulary.record_known_term(&rule.replacement) {
+                Ok(false) => candidates.push(rule),
+                Ok(true) => {}
+                Err(error) => log::warn!("[learn-tracker] dictionary lookup failed: {error}"),
+            }
         }
-        // Fire and forget: the extraction must never delay or fail the dictation
-        // that already finished.
+        if candidates.is_empty() {
+            return false;
+        }
+        let sink = self.clone();
         self.task_spawner.spawn(Box::pin(async move {
-            let mut extracting_guard = ExtractingResetGuard {
-                extracting_until_ms: Arc::clone(&auto_learn.extracting_until_ms),
-                expected_until_ms: extracting_until_ms,
-                pending_auto_learned: Arc::clone(&pending_auto_learned),
-                events: Arc::clone(&events),
-                published_terminal: false,
-            };
-            let started = std::time::Instant::now();
-            log::info!(
-                "[learn-trait] request generation={expected_generation} inserted_chars={} original_chars={} edited_chars={}",
-                auto_learn.refined_text.chars().count(),
-                original_full.chars().count(),
-                edited_full.chars().count(),
-            );
-            let raw = match crate::cloud_providers::run_trait_extraction(
-                credentials.as_ref(),
-                &auto_learn.context,
-                &messages,
-            )
-            .await
-            {
-                Ok(raw) => raw,
-                Err(error) => {
-                    log::warn!("[learn-trait] extraction call failed: {error}");
-                    return;
-                }
-            };
-            let parsed = crate::trait_extract::parse_extraction(&raw);
-            let candidate_chars = parsed.as_ref().ok().map(|pair| (
-                pair.wrong_phrase.chars().count(),
-                pair.correct_term.chars().count(),
-            ));
-            let extraction = match parsed
-                .and_then(|parsed| crate::trait_extract::accept(parsed, &original_full, &edited_full))
-            {
-                Ok(extraction) => extraction,
-                Err(reason) => {
-                    log::info!(
-                        "[learn-trait] discarded generation={expected_generation} reason={} answer_chars={} wrong_chars={:?} correct_chars={:?} elapsed_ms={}",
-                        reason.as_str(),
-                        raw.chars().count(),
-                        candidate_chars.map(|pair| pair.0),
-                        candidate_chars.map(|pair| pair.1),
-                        started.elapsed().as_millis(),
-                    );
-                    return;
-                }
-            };
-            if generation.load(Ordering::Acquire) != expected_generation {
-                log::info!("[learn-trait] discarded reason=stale_generation");
-                return;
-            }
-            if extraction.wrong_phrase.chars().count() > max_phrase_chars
-                || extraction.correct_term.chars().count() > max_phrase_chars
-            {
-                log::info!("[learn-trait] discarded reason=phrase_too_long");
-                return;
-            }
-            // Serialize the store writes with undo and prompt reads: no newly
-            // written rule may escape into a prompt before its undo record exists.
-            let (record, snapshot) = {
-                let mut pending = pending_auto_learned
-                    .lock()
-                    .expect("pending auto-learned lock poisoned");
-                pending.retain(|record| record.expires_at_ms > chrono::Utc::now().timestamp_millis());
-                if pending.len() >= MAX_PENDING_AUTO_LEARNED {
-                    log::info!("[learn-trait] discarded reason=undo_capacity");
-                    return;
-                }
-                let record = match write_auto_learned(
-                    &vocabulary,
-                    &correction_rules,
-                    &extraction,
-                    auto_learn.undo_seconds,
-                ) {
-                    Ok(Some(record)) => record,
-                    Ok(None) => return,
-                    Err(error) => {
-                        log::warn!("[learn-trait] write failed: {error}");
-                        return;
-                    }
-                };
-                pending.push(record.clone());
-                (record, pending.clone())
-            };
-            // Both ids in the log: the undo path is the only way back, and the
-            // user may ask what exactly was written.
-            log::info!(
-                "[learn-trait] learned pattern={} replacement={} dictionary_id={:?} rule_id={} undo_seconds={}",
-                record.pattern,
-                record.replacement,
-                record.dictionary_id,
-                record.rule_id,
-                auto_learn.undo_seconds,
-            );
-            let _ = extracting_guard.extracting_until_ms.compare_exchange(
-                extracting_guard.expected_until_ms,
-                0,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
-            extracting_guard.published_terminal = true;
-            // Same invalidation signal as a manual edit, so the dictionary page
-            // shows the new entry without a refresh.
-            let revision = vocabulary_revision.fetch_add(1, Ordering::AcqRel) + 1;
-            events.publish(
-                None,
-                BackendEventKind::VocabularyChanged(VocabularyChange { revision }),
-            );
-            events.publish(None, BackendEventKind::AutoLearned(snapshot));
-            expiry_spawner.spawn(Box::pin(async move {
-                let remaining = record.expires_at_ms - chrono::Utc::now().timestamp_millis();
-                tokio::time::sleep(std::time::Duration::from_millis(
-                    remaining.max(0) as u64 + 1,
-                ))
+            sink.decide_terms(crate::decision::ENDPOINT, edit, candidates, audio)
                 .await;
-                let snapshot = {
-                    let mut pending = pending_auto_learned
-                        .lock()
-                        .expect("pending auto-learned lock poisoned");
-                    pending.retain(|record| {
-                        record.expires_at_ms > chrono::Utc::now().timestamp_millis()
-                    });
-                    pending.clone()
-                };
-                // Publish even if a prompt read already pruned the expired entry:
-                // the native shared window still needs its dismissal notification.
-                events.publish(None, BackendEventKind::AutoLearned(snapshot));
-            }));
         }));
         true
+    }
+
+    fn discarded(&self) {
+        self.take_audio();
+    }
+
+    fn window_closed(&self) {
+        self.window_closed.store(true, Ordering::Release);
+        if let Some(window) = self.learning_window_key.as_deref() {
+            self.window_temp_vocab
+                .lock()
+                .expect("window vocabulary lock poisoned")
+                .close(window);
+        }
+    }
+
+    fn learning_window_key(&self) -> Option<&str> {
+        self.learning_window_key.as_deref()
     }
 
     fn publish(&self, edit: crate::host_document::EditPair) -> bool {
@@ -3009,62 +2982,6 @@ impl EditObservationSink for CoreEditObservationSink {
         }
         published
     }
-}
-
-/// How many undoable pairs one session may show. Beyond this the window has
-/// almost certainly scrolled past what the user is looking at.
-const MAX_PENDING_AUTO_LEARNED: usize = 4;
-
-/// Write one learned pair into both stores.
-///
-/// `Ok(None)` means the correction pair already exists. A dictionary entry that
-/// predates this write is reused and must never be removed by this pair's undo.
-fn write_auto_learned(
-    vocabulary: &DictionaryStore,
-    correction_rules: &CorrectionRuleStore,
-    extraction: &crate::trait_extract::TraitExtraction,
-    undo_seconds: u32,
-) -> Result<Option<crate::types::AutoLearnedRecord>, BackendError> {
-    let pattern = extraction.wrong_phrase.trim();
-    let replacement = extraction.correct_term.trim();
-    let known = correction_rules
-        .list()?
-        .into_iter()
-        .any(|rule| rule.pattern.eq_ignore_ascii_case(pattern) && rule.replacement == replacement);
-    if known {
-        return Ok(None);
-    }
-    // The entry feeds the hotword block and the dictionary page; the rule is what
-    // makes the pair take effect on the next dictation. `add_if_absent` returns
-    // `None` when the phrase was already there — then the undo must not remove it,
-    // which is why the id is optional in the record.
-    let entry = vocabulary.add_if_absent(
-        replacement.to_string(),
-        Some(LEARNED_VOCAB_NOTE.to_string()),
-    )?;
-    let rule = match correction_rules.add_with_source(
-        pattern.to_string(),
-        replacement.to_string(),
-        crate::types::RuleSource::Learned,
-    ) {
-        Ok(rule) => rule,
-        Err(error) => {
-            if let Some(entry) = entry.as_ref() {
-                if let Err(rollback) = vocabulary.remove(&entry.id) {
-                    log::error!("[learn-trait] dictionary rollback failed: {rollback}");
-                }
-            }
-            return Err(error);
-        }
-    };
-    Ok(Some(crate::types::AutoLearnedRecord {
-        dictionary_id: entry.map(|entry| entry.id),
-        rule_id: rule.id,
-        pattern: pattern.to_string(),
-        replacement: replacement.to_string(),
-        expires_at_ms: chrono::Utc::now().timestamp_millis()
-            + i64::from(undo_seconds.clamp(5, 60)) * 1000,
-    }))
 }
 
 fn queue_pending_correction_state(
@@ -3726,7 +3643,10 @@ impl OpenLessBackend {
             local_migration_store,
             pending_corrections: Arc::new(Mutex::new(Vec::new())),
             pending_auto_learned: Arc::new(Mutex::new(Vec::new())),
-            auto_learn_extracting_until_ms: Arc::new(std::sync::atomic::AtomicI64::new(0)),
+            vocabulary_learning_epoch: Arc::new(AtomicU64::new(0)),
+            vocabulary_maintenance_gate: tokio::sync::Mutex::new(()),
+            window_temp_vocab: Arc::new(Mutex::new(WindowTempVocab::default())),
+            recent_learning_audio: Arc::new(Mutex::new(RecentLearningAudio::default())),
             edit_observation_generation: Arc::new(AtomicU64::new(0)),
             text_insertions: Arc::new(Mutex::new(HashMap::new())),
             voice_sessions,
@@ -5476,7 +5396,15 @@ impl OpenLessBackend {
                 self.remove_recording_draft(session_id);
             }
         }
+        self.vocabulary_learning_epoch
+            .fetch_add(1, Ordering::AcqRel);
         self.disarm_edit_observation();
+        if let Err(error) = self.vocabulary.flush_dictionary_hits() {
+            log::debug!(
+                "[vocab-maintenance] could not save hit times: {:?}",
+                error.code
+            );
+        }
         // Start native teardown before awaiting unrelated domain shutdown.
         // This also retains a cleanup hold if the shutdown caller disappears.
         let dictation_cleanup =
@@ -7170,8 +7098,16 @@ impl OpenLessBackend {
         if (previous.vocabulary_learning_enabled && !preferences.vocabulary_learning_enabled)
             || previous.vocabulary_learning_settings != preferences.vocabulary_learning_settings
         {
+            self.vocabulary_learning_epoch
+                .fetch_add(1, Ordering::AcqRel);
             self.disarm_edit_observation();
             self.dismiss_pending_corrections();
+            if !preferences.vocabulary_learning_enabled {
+                *self
+                    .window_temp_vocab
+                    .lock()
+                    .expect("window vocabulary lock poisoned") = WindowTempVocab::default();
+            }
         }
         if previous.testing_features_enabled && !preferences.testing_features_enabled {
             // Capture the old owners while settings admission is still locked.
@@ -7602,6 +7538,94 @@ impl OpenLessBackend {
         self.vocabulary.list()
     }
 
+    /// Scheduled maintenance runs while idle and uses the main polish channel.
+    /// The dictionary is checked again after the request, before applying a plan.
+    pub async fn maintain_vocabulary(
+        &self,
+        manual: bool,
+    ) -> Result<VocabularyCleanupSummary, BackendError> {
+        if !manual && !self.vocabulary_maintenance_idle() {
+            return self.unchanged_vocabulary_cleanup();
+        }
+        let now = self.clock.now_utc();
+        let scheduled_input = if manual {
+            None
+        } else {
+            // Reserve the scheduled attempt before a concurrent manual cleanup
+            // can return Busy. This also covers failures before a provider responds.
+            let Some(input) = self.vocabulary.maintenance_input(now, false)? else {
+                return self.unchanged_vocabulary_cleanup();
+            };
+            Some(input)
+        };
+        let _job = self.vocabulary_maintenance_gate.try_lock().map_err(|_| {
+            BackendError::new(BackendErrorCode::Busy, "dictionary cleanup is running")
+        })?;
+        let input = match scheduled_input {
+            Some(input) => input,
+            None => {
+                let Some(input) = self.vocabulary.maintenance_input(now, true)? else {
+                    return self.unchanged_vocabulary_cleanup();
+                };
+                input
+            }
+        };
+        let preferences = self.get_preferences();
+        let context = DictationContext {
+            llm: self
+                .resolve_session_provider(ProviderSlot::Llm, &preferences.active_llm_provider)
+                .await?,
+            ..DictationContext::default()
+        };
+        let response = crate::cloud_providers::complete_background_prompt(
+            self.deps.credential_store.as_ref(),
+            &context,
+            crate::vocabulary::CLEANUP_PROMPT,
+            &input.prompt,
+        )
+        .await?;
+        if !manual && !self.vocabulary_maintenance_idle() {
+            return self.unchanged_vocabulary_cleanup();
+        }
+        let summary = self
+            .vocabulary
+            .apply_maintenance(input, &response, self.clock.now_utc())?;
+        if summary.changed {
+            self.publish_vocabulary_changed();
+        }
+        Ok(summary)
+    }
+
+    pub fn has_vocab_cleanup_snapshot(&self) -> Result<bool, BackendError> {
+        self.vocabulary.has_cleanup_snapshot()
+    }
+
+    fn unchanged_vocabulary_cleanup(&self) -> Result<VocabularyCleanupSummary, BackendError> {
+        Ok(VocabularyCleanupSummary {
+            has_snapshot: self.has_vocab_cleanup_snapshot()?,
+            ..Default::default()
+        })
+    }
+
+    pub fn restore_vocabulary_cleanup(&self) -> Result<bool, BackendError> {
+        let _job = self.vocabulary_maintenance_gate.try_lock().map_err(|_| {
+            BackendError::new(BackendErrorCode::Busy, "dictionary cleanup is running")
+        })?;
+        let restored = self.vocabulary.roll_back_maintenance()?;
+        if restored {
+            self.publish_vocabulary_changed();
+        }
+        Ok(restored)
+    }
+
+    fn vocabulary_maintenance_idle(&self) -> bool {
+        let idle = {
+            let state = self.state.read().expect("backend state lock poisoned");
+            state.running && state.dictation.phase == DictationPhase::Idle
+        };
+        idle && self.voice_sessions.runtime_restore_idle()
+    }
+
     /// Return enabled vocabulary phrases in persisted order. Hosts reuse this
     /// owned projection instead of duplicating the filtering rule.
     /// 词典词条 + 纠错规则的正确写法，按"词典优先、规则其次"排序并去重。
@@ -7675,8 +7699,10 @@ impl OpenLessBackend {
     fn disarm_edit_observation(&self) {
         self.edit_observation_generation
             .fetch_add(1, Ordering::AcqRel);
-        self.auto_learn_extracting_until_ms
-            .store(0, Ordering::Release);
+        self.recent_learning_audio
+            .lock()
+            .expect("learning audio lock poisoned")
+            .clip = None;
         self.deps.services.edit_observation.disarm();
     }
 
@@ -7687,6 +7713,7 @@ impl OpenLessBackend {
         insert_outcome: Option<InsertOutcome>,
         typed_text: &str,
         context: &DictationContext,
+        pcm: Option<Vec<u8>>,
     ) {
         // Privacy changes are not a frozen dictation option. Serialize this
         // native registration with settings updates so a mid-session opt-out
@@ -7726,22 +7753,36 @@ impl OpenLessBackend {
             typed_text: typed_text.to_string(),
             pending: Arc::clone(&self.pending_corrections),
             events: Arc::clone(&self.events),
-            // Step 9 needs the channel the dictation used, the undo window and the
-            // text the user saw inserted — all of it copied out of the session,
-            // because the settlement arrives after the session is gone.
-            auto_learn: Some(AutoLearnContext {
-                context: context.clone(),
-                undo_seconds: settings.suggestion_seconds,
-                refined_text: typed_text.to_string(),
-                extracting_until_ms: Arc::clone(&self.auto_learn_extracting_until_ms),
-            }),
+            learning_window_key: context.insertion.learning_window_key.clone(),
+            window_closed: Arc::new(AtomicBool::new(false)),
+            session_id,
+            window_temp_vocab: Arc::clone(&self.window_temp_vocab),
+            recent_learning_audio: Arc::clone(&self.recent_learning_audio),
             vocabulary: Arc::clone(&self.vocabulary),
-            correction_rules: Arc::clone(&self.correction_rules),
-            vocabulary_revision: Arc::clone(&self.vocabulary_revision),
-            task_spawner: Arc::clone(&self.deps.task_spawner),
             credentials: Arc::clone(&self.deps.credential_store),
+            vocabulary_learning_epoch: Arc::clone(&self.vocabulary_learning_epoch),
+            expected_learning_epoch: self.vocabulary_learning_epoch.load(Ordering::Acquire),
+            settings_write_gate: Arc::clone(&self.settings_write_gate),
+            vocabulary_revision: Arc::clone(&self.vocabulary_revision),
             pending_auto_learned: Arc::clone(&self.pending_auto_learned),
+            task_spawner: Arc::clone(&self.deps.task_spawner),
         });
+        if let Some(pcm) = pcm {
+            self.recent_learning_audio
+                .lock()
+                .expect("learning audio lock poisoned")
+                .remember(session_id, pcm, std::time::Instant::now());
+            let audio = Arc::downgrade(&self.recent_learning_audio);
+            self.deps.task_spawner.spawn(Box::pin(async move {
+                tokio::time::sleep(LEARNING_AUDIO_TTL).await;
+                if let Some(audio) = audio.upgrade() {
+                    audio
+                        .lock()
+                        .expect("learning audio lock poisoned")
+                        .take(session_id, std::time::Instant::now());
+                }
+            }));
+        }
         if let Err(error) = self
             .deps
             .services
@@ -7749,6 +7790,10 @@ impl OpenLessBackend {
             .arm(typed_text.to_string(), sink)
         {
             log::warn!("failed to arm edit observation: {error}");
+            self.recent_learning_audio
+                .lock()
+                .expect("learning audio lock poisoned")
+                .take(session_id, std::time::Instant::now());
         }
         if self.edit_observation_generation.load(Ordering::Acquire) != expected_generation {
             // A new start may disarm during the synchronous Host call. Another
@@ -7841,22 +7886,12 @@ impl OpenLessBackend {
         }
     }
 
-    /// Correction rules a prompt may carry right now.
-    ///
-    /// A pair learned moments ago is still undoable, so it must not steer a prompt
-    /// yet: the whole point of the undo window is that the user decides whether the
-    /// pair is real. Once the window closes it behaves like any other rule.
     fn prompt_ready_correction_rules(&self) -> Result<Vec<CorrectionRule>, BackendError> {
-        let mut pending = self
-            .pending_auto_learned
-            .lock()
-            .expect("pending auto-learned lock poisoned");
-        pending.retain(|record| record.expires_at_ms > chrono::Utc::now().timestamp_millis());
         Ok(self
             .correction_rules
             .list()?
             .into_iter()
-            .filter(|rule| rule.enabled && !pending.iter().any(|record| record.rule_id == rule.id))
+            .filter(|rule| rule.enabled)
             .collect())
     }
 
@@ -7874,15 +7909,12 @@ impl OpenLessBackend {
                 entry.enabled
                     && !pending
                         .iter()
-                        .any(|record| record.dictionary_id.as_deref() == Some(entry.id.as_str()))
+                        .any(|record| record.dictionary_id == entry.id)
             })
             .collect()
     }
 
-    /// Pairs written by the self-learning path that are still inside their undo
-    /// window. Expired records are dropped on read: after that the pair is
-    /// indistinguishable from one the user typed, and offering an undo would be
-    /// a lie.
+    /// Recently learned words still available for undo.
     pub fn pending_auto_learned(&self) -> Vec<crate::types::AutoLearnedRecord> {
         let now = chrono::Utc::now().timestamp_millis();
         let mut pending = self
@@ -7893,14 +7925,7 @@ impl OpenLessBackend {
         pending.clone()
     }
 
-    pub fn auto_learn_extracting_until_ms(&self) -> Option<i64> {
-        let now = chrono::Utc::now().timestamp_millis();
-        let until = self.auto_learn_extracting_until_ms.load(Ordering::Acquire);
-        (until > now).then_some(until)
-    }
-
-    /// Undo an unexpired learned pair by either id. Unknown, expired and repeated
-    /// requests are no-ops. Keep the record on a persistence error so retry works.
+    /// Undo removes only the dictionary entry created by this observation.
     pub fn undo_auto_learned(&self, id: &str) -> Result<bool, BackendError> {
         let snapshot = {
             let mut pending = self
@@ -7909,20 +7934,11 @@ impl OpenLessBackend {
                 .expect("pending auto-learned lock poisoned");
             let Some(index) = pending.iter().position(|record| {
                 record.expires_at_ms > chrono::Utc::now().timestamp_millis()
-                    && (record.rule_id == id || record.dictionary_id.as_deref() == Some(id))
+                    && record.dictionary_id == id
             }) else {
                 return Ok(false);
             };
-            let record = &pending[index];
-            self.correction_rules.remove(&record.rule_id)?;
-            if let Some(dictionary_id) = record.dictionary_id.as_deref() {
-                self.vocabulary.remove(dictionary_id)?;
-            }
-            log::info!(
-                "[learn-trait] undo dictionary_id={:?} rule_id={}",
-                record.dictionary_id,
-                record.rule_id
-            );
+            self.vocabulary.remove(&pending[index].dictionary_id)?;
             pending.remove(index);
             pending.clone()
         };
@@ -8130,7 +8146,9 @@ impl OpenLessBackend {
                 Arc::clone(&self.deps.services.host_context),
             )
         };
-        self.disarm_edit_observation();
+        if !insert_text || !self.deps.services.edit_observation.before_dictation() {
+            self.disarm_edit_observation();
+        }
         // Context capture can await AX, a keyring, or another host service.
         // Publish ownership before that first await so Esc/stop see Starting
         // instead of an invisible lease which would begin recording later.
@@ -8696,6 +8714,29 @@ impl OpenLessBackend {
             None => (context, context_changed),
         };
 
+        let temp_terms = if context.insertion.enabled && context.insertion.observe_edits {
+            context
+                .insertion
+                .learning_window_key
+                .as_deref()
+                .map(|key| {
+                    self.window_temp_vocab
+                        .lock()
+                        .expect("window vocabulary lock poisoned")
+                        .terms(key, std::time::Instant::now())
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let (context, context_changed) = if temp_terms.is_empty() {
+            (context, context_changed)
+        } else {
+            let mut context = context;
+            Arc::make_mut(&mut context).polish.recent_session_terms = temp_terms;
+            (context, true)
+        };
+
         // Android's undecided capture prepared a non-streaming insertion
         // resource so an ordinary tap can still finish normally. A quick-note
         // gesture changes the target at the stop boundary, so cancel that
@@ -8893,7 +8934,11 @@ impl OpenLessBackend {
             context.polish.chinese_script_preference,
         );
         let correction_rules = match self.correction_rules.list() {
-            Ok(rules) => rules,
+            Ok(mut rules) => {
+                rules
+                    .retain(|rule| rule.enabled && rule.source == crate::types::RuleSource::Manual);
+                rules
+            }
             Err(error) => {
                 log::warn!(
                     "failed to load correction rules for completed dictation: {error}; continuing without correction"
@@ -9062,6 +9107,7 @@ impl OpenLessBackend {
             insert_outcome,
             &result.polished_text,
             context.as_ref(),
+            engine_result.learning_pcm.take(),
         );
         let host_result = self.hide_dictation_feedback(session_id);
         // Reuse the same identity-checked reset as failure/cancellation. A
@@ -9212,6 +9258,14 @@ impl OpenLessBackend {
             return;
         }
         let preferences = self.get_preferences();
+        if preferences.vocabulary_learning_enabled && context.insertion.enabled {
+            if let Some(key) = context.insertion.learning_window_key.as_deref() {
+                self.window_temp_vocab
+                    .lock()
+                    .expect("window vocabulary lock poisoned")
+                    .record_hits(key, &result.raw_text, std::time::Instant::now());
+            }
+        }
         let dictionary_entry_count = match self.record_vocabulary_hits(&result.polished_text) {
             Ok(hits) => Some(hits.min(u32::MAX as u64) as u32),
             Err(error) => {
@@ -9782,12 +9836,20 @@ impl OpenLessBackend {
         host_context: &dyn HostContextAdapter,
     ) -> Result<DictationContext, BackendError> {
         let preferences = self.get_preferences();
+        let capture_learning_key = preferences.vocabulary_learning_enabled
+            && purpose == DictationContextPurpose::Dictation
+            && options.insert_text
+            && options.output_target == DictationOutputTarget::ForegroundApp;
         let mut captured_options = options.clone();
+        if !capture_learning_key {
+            captured_options.learning_window_key = None;
+        }
         if !preferences.cursor_context_enabled {
             // This switch controls document text, including text supplied by
             // callers. Front-application metadata is still needed for history,
             // application-aware polish, and macOS Auto newline selection.
             captured_options.cursor_context = None;
+            captured_options.window_key = None;
         }
         if captured_options.front_app.is_none()
             || (preferences.cursor_context_enabled && captured_options.cursor_context.is_none())
@@ -9808,9 +9870,17 @@ impl OpenLessBackend {
                         captured_options.window_key =
                             captured_options.window_key.or(capture.window_key);
                     }
+                    if capture_learning_key {
+                        captured_options.learning_window_key = captured_options
+                            .learning_window_key
+                            .or(capture.learning_window_key);
+                    }
                 }
                 Err(error) => log::warn!("host context capture failed: {error}"),
             }
+        }
+        if capture_learning_key && captured_options.learning_window_key.is_none() {
+            captured_options.learning_window_key = host_context.learning_window_key().await;
         }
         let options = &captured_options;
         let style_pack_id = options
@@ -9895,6 +9965,29 @@ impl OpenLessBackend {
             options,
         );
         context.pipeline_mode = pipeline_mode;
+        #[cfg(target_os = "macos")]
+        if purpose == DictationContextPurpose::Dictation
+            && traditional
+            && deferred_llm_error.is_none()
+            && context.is_plain_dictation_output()
+        {
+            let key = CredentialKey::new(
+                crate::CredentialNamespace::Llm,
+                Some(context.llm.provider_id.clone()),
+                crate::credentials::LLM_FAST_MODEL_ACCOUNT,
+            )?;
+            match self.read_credential(key).await {
+                Ok(model) => {
+                    context.polish.fast_polish_model = model
+                        .map(|model| model.expose_secret().trim().to_owned())
+                        .filter(|model| !model.is_empty());
+                }
+                Err(error) => log::info!(
+                    "[polish-route] fast_model_unavailable code={:?}",
+                    error.code
+                ),
+            }
+        }
         // Issue #1032: when the LLM channel is not configured, mark the
         // session as eligible for the Raw fallback instead of dispatching a
         // polish request that cannot succeed. The context keeps its original
@@ -10075,281 +10168,363 @@ mod tests {
     }
 
     /// Step 9's write path: silent, idempotent, and undoable by either id.
-    #[test]
-    fn an_auto_learned_pair_is_undoable_by_either_id_and_never_repeats() {
+    #[tokio::test]
+    async fn dictionary_cleanup_uses_the_primary_model_and_can_roll_back() {
+        use std::io::{BufRead, BufReader, Read, Write};
         let (backend, _) = backend();
-        let extraction = crate::trait_extract::TraitExtraction {
-            wrong_phrase: "扣得克斯".into(),
-            correct_term: "Codex".into(),
-            reason: "产品名".into(),
-        };
-        let record = write_auto_learned(
-            &backend.vocabulary,
-            &backend.correction_rules,
-            &extraction,
-            5,
-        )
-        .unwrap()
-        .expect("first write");
-        assert!(record.dictionary_id.is_some());
-        assert_eq!(record.pattern, "扣得克斯");
+        backend.add_vocabulary("KeepMe".into(), None).unwrap();
+        backend.add_learned_vocabulary("Remembered".into()).unwrap();
+        backend
+            .vocabulary
+            .add_automatically_learned("Confirmed".into())
+            .unwrap();
+        let suggestion = backend
+            .queue_pending_correction("Confrmd".into(), "Confirmed".into())
+            .unwrap()
+            .unwrap();
+        assert!(backend
+            .accept_pending_correction(&suggestion.id)
+            .unwrap()
+            .is_some());
+        let automatic = backend
+            .vocabulary
+            .add_automatically_learned("连续".into())
+            .unwrap()
+            .unwrap();
+        let before = backend.list_vocabulary().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for plan in [
+                "unparseable".to_string(),
+                serde_json::json!({
+                    "merges": [], "archived": [],
+                    "dropped": [
+                        {"phrase": "KeepMe", "reason": "test manual protection"},
+                        {"phrase": "Remembered"},
+                        {"phrase": "Confirmed"},
+                        {"phrase": "连续", "reason": "ordinary term"},
+                    ],
+                })
+                .to_string(),
+            ] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut reader = BufReader::new(&mut socket);
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).unwrap();
+                assert!(request_line.starts_with("POST /v1/chat/completions "));
+                let mut length = None;
+                loop {
+                    let mut line = String::new();
+                    assert!(reader.read_line(&mut line).unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = Some(value.trim().parse::<usize>().unwrap());
+                    }
+                }
+                let mut request = vec![0; length.unwrap()];
+                reader.read_exact(&mut request).unwrap();
+                let request: serde_json::Value = serde_json::from_slice(&request).unwrap();
+                assert_eq!(request["model"], "fixture-primary");
+                assert!(request["messages"][0]["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("archived"));
+                let user: serde_json::Value =
+                    serde_json::from_str(request["messages"][1]["content"].as_str().unwrap())
+                        .unwrap();
+                assert_eq!(user["dictionary"][0]["source"], "manual");
+                assert_eq!(user["dictionary"][1]["source"], "manual");
+                assert_eq!(user["dictionary"][2]["source"], "manual");
+                assert_eq!(user["dictionary"][3]["source"], "auto");
+                let response = serde_json::json!({
+                    "choices":[{"message":{"content":plan}}]
+                })
+                .to_string();
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).unwrap();
+            }
+        });
+        for (account, value) in [
+            (
+                crate::credentials::LLM_API_KEY_ACCOUNT,
+                "fixture-key".to_string(),
+            ),
+            (
+                crate::credentials::LLM_ENDPOINT_ACCOUNT,
+                format!("http://{address}/v1"),
+            ),
+            (
+                crate::credentials::LLM_MODEL_ACCOUNT,
+                "fixture-primary".to_string(),
+            ),
+            (
+                crate::credentials::LLM_FAST_MODEL_ACCOUNT,
+                "fixture-fast".to_string(),
+            ),
+        ] {
+            backend
+                .deps
+                .credential_store
+                .write(
+                    CredentialKey::new(
+                        crate::CredentialNamespace::Llm,
+                        Some("ark".into()),
+                        account,
+                    )
+                    .unwrap(),
+                    crate::SecretValue::new(value),
+                )
+                .await
+                .unwrap();
+        }
+
+        assert!(backend.maintain_vocabulary(true).await.is_err());
+        assert_eq!(backend.list_vocabulary().unwrap(), before);
+        assert!(!backend.has_vocab_cleanup_snapshot().unwrap());
+        assert!(!backend.restore_vocabulary_cleanup().unwrap());
         assert_eq!(
-            backend.list_vocabulary().unwrap().len(),
-            1,
-            "the phrase feeds the hotword block"
+            backend.maintain_vocabulary(true).await.unwrap(),
+            VocabularyCleanupSummary {
+                changed: true,
+                dropped: 1,
+                has_snapshot: true,
+                ..Default::default()
+            }
         );
-        let rules = backend.list_correction_rules().unwrap();
-        assert_eq!(rules.len(), 1);
-        assert_eq!(rules[0].source, crate::types::RuleSource::Learned);
-
-        // The same pair again: nothing written, so nothing to undo or show.
-        assert!(write_auto_learned(
-            &backend.vocabulary,
-            &backend.correction_rules,
-            &extraction,
-            5
-        )
-        .unwrap()
-        .is_none());
-        assert_eq!(backend.list_correction_rules().unwrap().len(), 1);
-
-        backend
-            .pending_auto_learned
-            .lock()
-            .unwrap()
-            .push(record.clone());
-        assert_eq!(backend.pending_auto_learned().len(), 1);
-        assert!(backend.undo_auto_learned(&record.rule_id).unwrap());
-        assert!(backend.list_correction_rules().unwrap().is_empty());
-        assert!(backend.list_vocabulary().unwrap().is_empty());
-        assert!(backend.pending_auto_learned().is_empty());
-        // Idempotent: a second undo (or a double click) learns nothing new.
-        assert!(!backend.undo_auto_learned(&record.rule_id).unwrap());
-
-        // The dictionary id works the same way.
-        let second = write_auto_learned(
-            &backend.vocabulary,
-            &backend.correction_rules,
-            &crate::trait_extract::TraitExtraction {
-                wrong_phrase: "识别车".into(),
-                correct_term: "识别出来".into(),
-                reason: String::new(),
-            },
-            5,
-        )
-        .unwrap()
-        .unwrap();
-        backend
-            .pending_auto_learned
-            .lock()
-            .unwrap()
-            .push(second.clone());
-        let dictionary_id = second.dictionary_id.clone().unwrap();
-        assert!(backend.undo_auto_learned(&dictionary_id).unwrap());
-        assert!(backend.list_vocabulary().unwrap().is_empty());
-        assert!(backend.list_correction_rules().unwrap().is_empty());
+        assert!(backend.has_vocab_cleanup_snapshot().unwrap());
+        assert_eq!(
+            backend.list_vocabulary().unwrap(),
+            before
+                .iter()
+                .filter(|term| term.id != automatic.id)
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+        assert!(backend.restore_vocabulary_cleanup().unwrap());
+        assert!(!backend.has_vocab_cleanup_snapshot().unwrap());
+        assert_eq!(backend.list_vocabulary().unwrap(), before);
+        server.join().unwrap();
     }
 
-    /// Until the undo window closes, a learned pair must not steer a prompt.
-    #[test]
-    fn an_undoable_pair_is_kept_out_of_the_prompt_rules() {
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn dictation_resolves_the_fast_model_for_the_selected_channel_only() {
         let (backend, _) = backend();
-        let extraction = crate::trait_extract::TraitExtraction {
-            wrong_phrase: "扣得克斯".into(),
-            correct_term: "Codex".into(),
-            reason: String::new(),
+        let mut prefs = backend.get_preferences();
+        prefs.fast_polish_model = Some("unscoped-legacy".into());
+        backend.set_preferences(prefs).unwrap();
+        let first = backend
+            .create_channel(ChannelKind::Llm, "custom".into(), "first".into())
+            .await
+            .unwrap();
+        let second = backend
+            .create_channel(ChannelKind::Llm, "custom".into(), "second".into())
+            .await
+            .unwrap();
+        let fast_key = |channel| {
+            CredentialKey::new(
+                crate::CredentialNamespace::Llm,
+                Some(channel),
+                crate::credentials::LLM_FAST_MODEL_ACCOUNT,
+            )
+            .unwrap()
         };
-        let record = write_auto_learned(
-            &backend.vocabulary,
-            &backend.correction_rules,
-            &extraction,
-            5,
-        )
-        .unwrap()
-        .unwrap();
-        backend
-            .pending_auto_learned
-            .lock()
-            .unwrap()
-            .push(record.clone());
-        assert!(backend.prompt_ready_correction_rules().unwrap().is_empty());
-        assert!(backend.decoder_hint_phrases().is_empty());
-        assert!(backend.enabled_vocabulary_phrases().is_empty());
-        assert!(backend.asr_vocabulary_phrases().is_empty());
-
-        // Expiry makes both stores usable; it must not delete the learned pair.
-        backend.pending_auto_learned.lock().unwrap()[0].expires_at_ms =
-            chrono::Utc::now().timestamp_millis() - 1;
-        assert_eq!(backend.prompt_ready_correction_rules().unwrap().len(), 1);
-        assert_eq!(backend.decoder_hint_phrases(), vec!["Codex"]);
-        assert_eq!(backend.enabled_vocabulary_phrases(), vec!["Codex"]);
-        assert_eq!(backend.asr_vocabulary_phrases(), vec!["Codex"]);
-        assert!(!backend.undo_auto_learned(&record.rule_id).unwrap());
-        assert_eq!(backend.list_vocabulary().unwrap().len(), 1);
+        for (id, model) in [(&first, " first-fast "), (&second, "second-fast")] {
+            backend
+                .set_credential(fast_key(id.clone()), SecretValue::new(model))
+                .await
+                .unwrap();
+        }
+        for (id, model) in [(&first, "first-fast"), (&second, "second-fast")] {
+            backend
+                .set_active_provider(ProviderSlot::Llm, id.clone())
+                .await
+                .unwrap();
+            let context = backend
+                .capture_dictation_context(
+                    &DictationStartOptions::default(),
+                    DictationContextPurpose::Dictation,
+                )
+                .await
+                .unwrap();
+            assert_eq!(context.llm.provider_id, *id);
+            assert_eq!(context.polish.fast_polish_model.as_deref(), Some(model));
+        }
+        backend.remove_credential(fast_key(second)).await.unwrap();
+        let context = backend
+            .capture_dictation_context(
+                &DictationStartOptions::default(),
+                DictationContextPurpose::Dictation,
+            )
+            .await
+            .unwrap();
+        assert!(context.polish.fast_polish_model.is_none());
     }
 
     #[test]
-    fn auto_learned_undo_preserves_existing_entries_and_unknown_ids() {
-        let (backend, _) = backend();
-        let existing = backend.add_vocabulary("Codex".into(), None).unwrap();
-        let record = write_auto_learned(
-            &backend.vocabulary,
-            &backend.correction_rules,
-            &crate::trait_extract::TraitExtraction {
-                wrong_phrase: "扣得克斯".into(),
-                correct_term: "Codex".into(),
-                reason: String::new(),
-            },
-            5,
-        )
-        .unwrap()
-        .unwrap();
-        assert!(record.dictionary_id.is_none());
-        backend
-            .pending_auto_learned
-            .lock()
-            .unwrap()
-            .push(record.clone());
-        assert!(!backend.undo_auto_learned(&existing.id).unwrap());
-        assert!(backend.undo_auto_learned(&record.rule_id).unwrap());
-        assert_eq!(backend.list_vocabulary().unwrap(), vec![existing]);
-        assert!(backend.list_correction_rules().unwrap().is_empty());
-    }
-
-    #[test]
-    fn auto_learned_rule_failure_rolls_back_the_new_dictionary_entry() {
-        let (backend, _) = backend();
-        assert!(write_auto_learned(
-            &backend.vocabulary,
-            &backend.correction_rules,
-            &crate::trait_extract::TraitExtraction {
-                wrong_phrase: String::new(),
-                correct_term: "Codex".into(),
-                reason: String::new()
-            },
-            5
-        )
-        .is_err());
-        assert!(backend.list_vocabulary().unwrap().is_empty());
-        assert!(backend.list_correction_rules().unwrap().is_empty());
+    fn recent_learning_audio_is_one_clip_per_backend_and_expires() {
+        let mut audio = RecentLearningAudio::default();
+        let first = SessionId::new();
+        let latest = SessionId::new();
+        let now = std::time::Instant::now();
+        audio.remember(first, vec![1, 0], now);
+        audio.remember(latest, vec![2, 0], now);
+        assert_eq!(audio.take(first, now), None);
+        assert_eq!(audio.take(latest, now), Some(vec![2, 0]));
+        assert_eq!(audio.take(latest, now), None);
+        audio.remember(latest, vec![3, 0], now);
+        assert_eq!(audio.take(latest, now + LEARNING_AUDIO_TTL), None);
+        assert!(audio.clip.is_none());
     }
 
     #[tokio::test]
-    async fn auto_learned_settlement_calls_the_extractor_and_expires_the_notice() {
-        use std::io::{Read, Write};
+    async fn mac_settlement_adds_a_local_term_without_creating_a_replacement() {
         let (backend, _) = backend();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-                .unwrap();
-            let mut request = Vec::new();
-            let mut bytes = [0; 4096];
+        let session_id = SessionId::new();
+        let now = std::time::Instant::now();
+        let sink = CoreEditObservationSink {
+            settings: crate::shared_types::VocabularyLearningSettings::default(),
+            expected_generation: backend.edit_observation_generation.load(Ordering::Acquire),
+            generation: Arc::clone(&backend.edit_observation_generation),
+            typed_text: "请用 codx 重构这个函数".into(),
+            pending: Arc::clone(&backend.pending_corrections),
+            events: Arc::clone(&backend.events),
+            learning_window_key: Some("a".into()),
+            window_closed: Arc::new(AtomicBool::new(false)),
+            session_id,
+            window_temp_vocab: Arc::clone(&backend.window_temp_vocab),
+            recent_learning_audio: Arc::clone(&backend.recent_learning_audio),
+            vocabulary: Arc::clone(&backend.vocabulary),
+            credentials: Arc::clone(&backend.deps.credential_store),
+            vocabulary_learning_epoch: Arc::clone(&backend.vocabulary_learning_epoch),
+            expected_learning_epoch: backend.vocabulary_learning_epoch.load(Ordering::Acquire),
+            settings_write_gate: Arc::clone(&backend.settings_write_gate),
+            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
+            pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
+            task_spawner: Arc::clone(&backend.deps.task_spawner),
+        };
+        sink.recent_learning_audio
+            .lock()
+            .unwrap()
+            .remember(session_id, vec![1, 0], now);
+        let original = "请用 codx 重构这个函数";
+        let edited = "请用 Codex 重构这个函数。";
+        let settlement = crate::host_document::Settlement {
+            trigger: crate::host_document::Trigger::NextDictation,
+            original_full: original.into(),
+            edited_full: edited.into(),
+            modification: crate::host_document::analysis_modification(original, edited, 1000),
+            elapsed_ms: 22_000,
+        };
+        assert!(sink.settled(&settlement));
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
             loop {
-                let count = stream.read(&mut bytes).unwrap();
-                assert!(count > 0);
-                request.extend_from_slice(&bytes[..count]);
-                let Some(end) = request.windows(4).position(|part| part == b"\r\n\r\n") else {
-                    continue;
-                };
-                let headers = String::from_utf8_lossy(&request[..end]);
-                let len: usize = headers
-                    .lines()
-                    .find_map(|line| {
-                        line.to_ascii_lowercase()
-                            .strip_prefix("content-length:")
-                            .map(|v| v.trim().parse().unwrap())
-                    })
-                    .unwrap();
-                if request.len() >= end + 4 + len {
+                if !backend
+                    .window_temp_vocab
+                    .lock()
+                    .unwrap()
+                    .terms("a", now)
+                    .is_empty()
+                {
                     break;
                 }
+                tokio::task::yield_now().await;
             }
-            assert!(String::from_utf8_lossy(&request).contains("should_learn"));
-            let result = serde_json::json!({"should_learn": true, "wrong_phrase": "扣得克斯", "correct_term": "Codex", "reason":"产品名"});
-            let body = serde_json::json!({"choices":[{"message":{"content":result.to_string()}}]})
-                .to_string();
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
-        });
-        let mut context = DictationContext::default();
-        context.llm = crate::ProviderInvocation::for_provider("openai-compatible");
-        context.llm.provider_id = "extract-fixture".into();
-        context.llm.model = Some("fixture-model".into());
+        })
+        .await
+        .unwrap();
+        assert!(sink.recent_learning_audio.lock().unwrap().clip.is_none());
+        assert!(backend.list_vocabulary().unwrap().is_empty());
+        assert!(backend.list_correction_rules().unwrap().is_empty());
+        assert!(backend.pending_auto_learned().is_empty());
+        {
+            let mut vocabulary = backend.window_temp_vocab.lock().unwrap();
+            assert_eq!(vocabulary.terms("a", now), ["Codex"]);
+            assert!(vocabulary.terms("b", now).is_empty());
+        }
+
+        // A configured Decision endpoint that rejects the request still feeds the same window pool.
         backend
             .deps
             .credential_store
             .write(
                 CredentialKey::new(
-                    crate::CredentialNamespace::Llm,
-                    Some("extract-fixture".into()),
-                    crate::credentials::LLM_ENDPOINT_ACCOUNT,
+                    crate::CredentialNamespace::Application,
+                    None,
+                    crate::credentials::DECISION_API_KEY_ACCOUNT,
                 )
                 .unwrap(),
-                crate::SecretValue::new(format!("http://{addr}")),
+                SecretValue::new("fixture-key"),
             )
             .await
             .unwrap();
-        let sink = CoreEditObservationSink {
-            settings: crate::shared_types::VocabularyLearningSettings::default(),
-            expected_generation: 0,
-            generation: Arc::clone(&backend.edit_observation_generation),
-            typed_text: "我们用扣得克斯重构".into(),
-            pending: Arc::clone(&backend.pending_corrections),
-            events: Arc::clone(&backend.events),
-            auto_learn: Some(AutoLearnContext {
-                context,
-                undo_seconds: 5,
-                refined_text: "我们用扣得克斯重构".into(),
-                extracting_until_ms: Arc::clone(&backend.auto_learn_extracting_until_ms),
-            }),
-            vocabulary: Arc::clone(&backend.vocabulary),
-            correction_rules: Arc::clone(&backend.correction_rules),
-            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
-            task_spawner: Arc::clone(&backend.deps.task_spawner),
-            credentials: Arc::clone(&backend.deps.credential_store),
-            pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
-        };
-        let original = "我们用扣得克斯重构";
-        let edited = "我们用Codex重构";
-        let settlement = crate::host_document::Settlement {
-            trigger: crate::host_document::Trigger::TrackTimeout,
-            original_full: original.into(),
-            edited_full: edited.into(),
-            modification: crate::host_document::analysis_modification(original, edited, 1000),
-            elapsed_ms: 15_000,
-        };
-        let mut events = backend.subscribe();
-        assert!(sink.settled(&settlement));
-        let learned = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                if let BackendEventKind::AutoLearned(records) = events.recv().await.unwrap().kind {
-                    if !records.is_empty() {
-                        break records;
-                    }
-                }
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(learned.len(), 1);
-        assert!(backend.decoder_hint_phrases().is_empty());
-        assert!(backend.pending_corrections().is_empty());
-        tokio::time::timeout(std::time::Duration::from_secs(7), async {
-            loop {
-                if let BackendEventKind::AutoLearned(records) = events.recv().await.unwrap().kind {
-                    if records.is_empty() {
-                        break;
-                    }
-                }
-            }
-        })
-        .await
-        .unwrap();
-        assert_eq!(backend.decoder_hint_phrases(), vec!["Codex"]);
-        assert_eq!(backend.list_correction_rules().unwrap().len(), 1);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/decisions", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            assert!(socket.read(&mut [0; 4096]).unwrap() > 0);
+            socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let edit = crate::host_document::minimal_edit("use Vocalum", "use VocaLoom").unwrap();
+        sink.decide_terms(
+            &endpoint,
+            edit,
+            vec![crate::host_document::LearnedRule {
+                pattern: "Vocalum".into(),
+                replacement: "VocaLoom".into(),
+            }],
+            None,
+        )
+        .await;
         server.join().unwrap();
+        assert_eq!(
+            backend.window_temp_vocab.lock().unwrap().terms("a", now),
+            ["Codex", "VocaLoom"]
+        );
+        assert!(backend.list_vocabulary().unwrap().is_empty());
+
+        sink.window_closed();
+        assert!(backend
+            .window_temp_vocab
+            .lock()
+            .unwrap()
+            .terms("a", now)
+            .is_empty());
+        backend.add_vocabulary("Codex".into(), None).unwrap();
+        assert!(!sink.settled(&settlement));
+        assert_eq!(backend.list_vocabulary().unwrap()[0].hits, 1);
+        assert!(backend
+            .window_temp_vocab
+            .lock()
+            .unwrap()
+            .terms("a", now)
+            .is_empty());
+
+        let before = chrono::Utc::now().timestamp_millis();
+        sink.add_permanent_word("SideStore".into()).unwrap();
+        let records = backend.pending_auto_learned();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].phrase, "SideStore");
+        assert!(records[0].expires_at_ms >= before + 3_000);
+        assert!(records[0].expires_at_ms <= chrono::Utc::now().timestamp_millis() + 3_000);
+        assert_eq!(backend.decoder_hint_phrases(), ["Codex"]);
+        assert!(backend.list_correction_rules().unwrap().is_empty());
+        assert!(backend
+            .undo_auto_learned(&records[0].dictionary_id)
+            .unwrap());
+        assert!(!backend
+            .undo_auto_learned(&records[0].dictionary_id)
+            .unwrap());
+        assert_eq!(backend.list_vocabulary().unwrap()[0].phrase, "Codex");
     }
 
     #[test]
@@ -10398,13 +10573,19 @@ mod tests {
             events: Arc::clone(&backend.events),
             // These tests exercise the incremental (`publish`) path, which is the
             // Windows/Android one now: no extraction context is involved.
-            auto_learn: None,
+            learning_window_key: None,
+            window_closed: Arc::new(AtomicBool::new(false)),
+            session_id: SessionId::new(),
+            window_temp_vocab: Arc::clone(&backend.window_temp_vocab),
+            recent_learning_audio: Arc::clone(&backend.recent_learning_audio),
             vocabulary: Arc::clone(&backend.vocabulary),
-            correction_rules: Arc::clone(&backend.correction_rules),
-            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
-            task_spawner: Arc::clone(&backend.deps.task_spawner),
             credentials: Arc::clone(&backend.deps.credential_store),
+            vocabulary_learning_epoch: Arc::clone(&backend.vocabulary_learning_epoch),
+            expected_learning_epoch: backend.vocabulary_learning_epoch.load(Ordering::Acquire),
+            settings_write_gate: Arc::clone(&backend.settings_write_gate),
+            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
             pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
+            task_spawner: Arc::clone(&backend.deps.task_spawner),
         };
         assert_eq!(
             sink.observation_duration(),
@@ -10456,16 +10637,22 @@ mod tests {
             typed_text: "你好，ZIP和codx".into(),
             pending: Arc::clone(&backend.pending_corrections),
             events: Arc::clone(&backend.events),
-            auto_learn: None,
+            learning_window_key: None,
+            window_closed: Arc::new(AtomicBool::new(false)),
+            session_id: SessionId::new(),
+            window_temp_vocab: Arc::clone(&backend.window_temp_vocab),
+            recent_learning_audio: Arc::clone(&backend.recent_learning_audio),
             vocabulary: Arc::clone(&backend.vocabulary),
-            correction_rules: Arc::clone(&backend.correction_rules),
-            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
-            task_spawner: Arc::clone(&backend.deps.task_spawner),
             credentials: Arc::clone(&backend.deps.credential_store),
+            vocabulary_learning_epoch: Arc::clone(&backend.vocabulary_learning_epoch),
+            expected_learning_epoch: backend.vocabulary_learning_epoch.load(Ordering::Acquire),
+            settings_write_gate: Arc::clone(&backend.settings_write_gate),
+            vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
             pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
+            task_spawner: Arc::clone(&backend.deps.task_spawner),
         };
         assert!(sink.settled(&crate::host_document::Settlement {
-            trigger: crate::host_document::Trigger::TrackTimeout,
+            trigger: crate::host_document::Trigger::NextDictation,
             original_full: "你好，ZIP和codx".into(),
             edited_full: "你好，VIP和codex。".into(),
             modification: crate::host_document::analysis_modification(
@@ -10625,8 +10812,13 @@ mod tests {
                     front_app: Some("Terminal (com.apple.Terminal)".into()),
                     cursor_context: include_cursor.then(|| "before <OPENLESS_CURSOR> after".into()),
                     window_key: include_cursor.then(|| "test-window".into()),
+                    learning_window_key: include_cursor.then(|| "live-window".into()),
                 })
             })
+        }
+
+        fn learning_window_key(&self) -> BoxFuture<'static, Option<String>> {
+            boxed(async { Some("live-window".into()) })
         }
     }
 
@@ -10676,6 +10868,7 @@ mod tests {
             boxed(async {
                 Ok(EngineResult {
                     raw_text: "raw".to_string(),
+                    learning_pcm: None,
                     asr_transcript: None,
                     polished_text: "polished".to_string(),
                     polish_source: None,
@@ -10869,6 +11062,7 @@ mod tests {
             boxed(async {
                 Ok(EngineResult {
                     raw_text: "raw".to_string(),
+                    learning_pcm: None,
                     asr_transcript: None,
                     polished_text: "polished".to_string(),
                     polish_source: None,
@@ -14328,6 +14522,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dictation_keeps_history_separate_and_renews_window_terms_from_asr() {
+        let data_dir = TestDataDir::new("learning-window");
+        let backend = backend_with_dictation_engine(
+            data_dir.path().to_path_buf(),
+            Arc::new(crate::testing::FixtureDictationEngine::successful("raw", "polished")),
+        );
+        let mut preferences = backend.get_preferences();
+        preferences.vocabulary_learning_enabled = true;
+        preferences.cursor_context_enabled = true;
+        backend.set_preferences(preferences.clone()).unwrap();
+        let host = FakeHostContext::default();
+        let options = DictationStartOptions::default();
+        let context = backend
+            .capture_dictation_context_with_host(
+                &options,
+                DictationContextPurpose::Dictation,
+                &host,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.polish.window_key.as_deref(), Some("test-window"));
+        assert_eq!(
+            context.insertion.learning_window_key.as_deref(),
+            Some("live-window")
+        );
+
+        let now = std::time::Instant::now();
+        let nearly_expired =
+            now - crate::vocabulary::WINDOW_TEMP_VOCAB_TTL + std::time::Duration::from_secs(30);
+        {
+            let mut words = backend.window_temp_vocab.lock().unwrap();
+            words.add("live-window", "raw".into(), nearly_expired);
+            words.add("live-window", "polished".into(), nearly_expired);
+        }
+        backend.start().await.unwrap();
+        let session = backend
+            .start_dictation_with_options(DictationStartOptions {
+                window_key: context.polish.window_key,
+                learning_window_key: context.insertion.learning_window_key,
+                ..options.clone()
+            })
+            .await
+            .unwrap();
+        let result = backend.stop_dictation().await.unwrap();
+        assert_eq!(result.session_id, session);
+        assert_eq!(
+            backend.list_history().unwrap()[0].window_key.as_deref(),
+            Some("test-window")
+        );
+        assert_eq!(
+            backend
+                .window_temp_vocab
+                .lock()
+                .unwrap()
+                .terms("live-window", now + std::time::Duration::from_secs(60)),
+            ["raw"]
+        );
+
+        preferences.cursor_context_enabled = false;
+        backend.set_preferences(preferences).unwrap();
+        let context = backend
+            .capture_dictation_context_with_host(
+                &options,
+                DictationContextPurpose::Dictation,
+                &host,
+            )
+            .await
+            .unwrap();
+        assert!(context.polish.window_key.is_none());
+        assert_eq!(
+            context.insertion.learning_window_key.as_deref(),
+            Some("live-window")
+        );
+    }
+
+    #[tokio::test]
     async fn realtime_recording_fault_finishes_once_and_rejects_stale_reports() {
         let (backend, _) = backend();
         backend.start().await.unwrap();
@@ -16227,7 +16497,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn completed_dictation_applies_enabled_correction_rules_before_insert_and_history() {
+    async fn completed_dictation_applies_only_enabled_manual_rules_before_insert_and_history() {
         let data_dir = std::env::temp_dir().join(format!(
             "openless-core-completed-correction-{}",
             uuid::Uuid::new_v4().simple()
@@ -16242,8 +16512,8 @@ mod tests {
                 host_actions: Arc::new(FakeHost::default()),
                 text_inserter: Arc::new(inserter.clone()),
                 dictation_engine: Arc::new(crate::testing::FixtureDictationEngine::successful(
-                    "10粒样品和禁用词",
-                    "10粒样品和禁用词",
+                    "Typeless 和 10粒样品及禁用词",
+                    "Typeless 和 10粒样品及禁用词",
                 )),
                 task_spawner: Arc::new(TokioTaskSpawner),
                 credential_store: Arc::new(crate::credentials::InMemoryCredentialStore::default()),
@@ -16266,16 +16536,24 @@ mod tests {
         backend
             .set_correction_rule_enabled(&disabled.id, false)
             .unwrap();
+        backend
+            .correction_rules
+            .add_with_source(
+                "Typeless".into(),
+                "stitch".into(),
+                crate::types::RuleSource::Learned,
+            )
+            .unwrap();
         backend.start().await.unwrap();
 
         backend.start_dictation().await.unwrap();
         let result = backend.stop_dictation().await.unwrap();
 
-        assert_eq!(result.polished_text, "10例样品和禁用词");
+        assert_eq!(result.polished_text, "Typeless 和 10例样品及禁用词");
         assert!(inserter.actions().iter().any(|action| matches!(
             action,
             crate::testing::FixtureInsertionAction::Insert { text, .. }
-                if text == "10例样品和禁用词"
+                if text == "Typeless 和 10例样品及禁用词"
         )));
         assert_eq!(
             backend.list_history().unwrap()[0].final_text,
@@ -18792,6 +19070,7 @@ mod tests {
                 boxed(async {
                     Ok(EngineResult {
                         raw_text: String::new(),
+                        learning_pcm: None,
                         asr_transcript: None,
                         polished_text: String::new(),
                         polish_source: None,
@@ -18967,6 +19246,7 @@ mod tests {
                 boxed(async {
                     Ok(EngineResult {
                         raw_text: String::new(),
+                        learning_pcm: None,
                         asr_transcript: None,
                         polished_text: String::new(),
                         polish_source: None,

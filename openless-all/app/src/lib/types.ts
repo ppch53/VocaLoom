@@ -124,14 +124,10 @@ export interface HostDocumentReadResult {
   elapsedMs: number;
 }
 
-/** A correction suggestion awaiting user confirmation (Tier2). The backend keeps it only in memory
- *  and it is lost on restart — suggestions are ephemeral; repeating the same mistake regenerates one. */
+/** A learned dictionary word with a live undo deadline. */
 export interface AutoLearnedRecord {
-  dictionaryId?: string;
-  ruleId: string;
-  pattern: string;
-  replacement: string;
-  analyzing?: boolean;
+  dictionaryId: string;
+  phrase: string;
   expiresAtMs: number;
 }
 
@@ -432,6 +428,7 @@ export interface UserPreferences {
   microphoneDeviceName: string;
   activeAsrProvider: string;
   activeLlmProvider: string;
+  fastPolishModel?: string | null;
   /** Recognition pipeline mode (experimental, issue #902). In multimodal mode, voice pipelines use the omni config. */
   pipelineMode: PipelineMode;
   /** Legacy capability gate; the Services pipeline selector enables it when selecting multimodal. */

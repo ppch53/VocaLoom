@@ -264,6 +264,13 @@ pub const PREFERENCE_FIELDS: &[PreferenceField] = &[
         reason: "selection_in_channel_unit",
     },
     PreferenceField {
+        rust_name: "fast_polish_model",
+        key: "fastPolishModel",
+        class: PreferenceClass::Excluded,
+        shape: PreferenceShape::OptionalText,
+        reason: "local_only_macos_polish_routing",
+    },
+    PreferenceField {
         rust_name: "pipeline_mode",
         key: "pipelineMode",
         class: PreferenceClass::Portable,

@@ -63,21 +63,7 @@ impl LlmRequestFormat {
             Self::Responses => "/responses",
             Self::Messages => "/messages",
         };
-        let endpoint = endpoint_url(endpoint, suffix)?;
-        let mut url = url::Url::parse(&endpoint)
-            .map_err(|_| LLMError::ParseError("invalid LLM endpoint".into()))?;
-        // Volcengine plan Messages uses /api/{plan}; OpenAI-compatible formats use /v3.
-        // Only official plan paths are adapted; custom gateways and plain ark stay as-is.
-        if url.scheme() == "https" && url.host_str() == Some("ark.cn-beijing.volces.com") {
-            let prefix = url.path().strip_suffix(suffix).unwrap_or_default();
-            let plan = prefix.strip_suffix("/v3").unwrap_or(prefix);
-            if matches!(plan, "/api/plan" | "/api/coding") {
-                let version = if self == Self::Messages { "" } else { "/v3" };
-                let path = format!("{plan}{version}{suffix}");
-                url.set_path(&path);
-            }
-        }
-        Ok(url.to_string())
+        provider_endpoint_url(endpoint, suffix, Some(self))
     }
 
     pub fn headers(self, api_key: &str) -> Vec<(String, String)> {
@@ -96,17 +82,78 @@ impl LlmRequestFormat {
     }
 }
 
-/// Switching format only replaces the known trailing path; gateway prefixes and query parameters survive.
+/// Preserve the gateway prefix and version while switching between known API paths.
+/// A final `#` uses the configured URL verbatim.
 pub fn endpoint_url(endpoint: &str, suffix: &str) -> Result<String, LLMError> {
-    let mut url = url::Url::parse(endpoint.trim())
-        .map_err(|_| LLMError::ParseError("invalid LLM endpoint".into()))?;
+    provider_endpoint_url(endpoint, suffix, None)
+}
+
+fn provider_endpoint_url(
+    endpoint: &str,
+    suffix: &str,
+    format: Option<LlmRequestFormat>,
+) -> Result<String, LLMError> {
+    let mut url = parse_http_endpoint(endpoint)?;
+    if url.fragment() == Some("") {
+        url.set_fragment(None);
+        return Ok(url.into());
+    }
     let path = url.path().trim_end_matches('/');
     let prefix = ["/chat/completions", "/responses", "/messages", "/models"]
         .iter()
         .find_map(|suffix| path.strip_suffix(suffix))
-        .unwrap_or(path);
-    url.set_path(&format!("{prefix}{suffix}"));
-    Ok(url.to_string())
+        .unwrap_or(path)
+        .trim_end_matches('/');
+    // Official Volcengine plans use /v3 for OpenAI-compatible methods and
+    // the unversioned plan path for Messages.
+    let plan = prefix.strip_suffix("/v3").unwrap_or(prefix);
+    let official_plan = format.is_some()
+        && url.scheme() == "https"
+        && url.host_str() == Some("ark.cn-beijing.volces.com")
+        && matches!(plan, "/api/plan" | "/api/coding");
+    let prefix = if official_plan { plan } else { prefix }.to_owned();
+    url.set_path(&prefix);
+    {
+        let mut segments = url
+            .path_segments_mut()
+            .map_err(|_| LLMError::ParseError("invalid LLM endpoint".into()))?;
+        segments.pop_if_empty();
+        if official_plan && format != Some(LlmRequestFormat::Messages) {
+            segments.push("v3");
+        }
+        segments.extend(suffix.split('/').filter(|segment| !segment.is_empty()));
+    }
+    Ok(url.into())
+}
+
+pub(crate) fn parse_http_endpoint(endpoint: &str) -> Result<url::Url, LLMError> {
+    url::Url::parse(endpoint.trim())
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .ok_or_else(|| LLMError::ParseError("invalid LLM endpoint".into()))
+}
+
+#[cfg(test)]
+#[test]
+fn endpoint_completion_preserves_versions_and_respects_terminal_hash() {
+    assert_eq!(
+        endpoint_url(
+            "https://example.com/proxy/v1beta//responses/?tenant=1",
+            "/models"
+        )
+        .unwrap(),
+        "https://example.com/proxy/v1beta/models?tenant=1"
+    );
+    assert_eq!(
+        LlmRequestFormat::Messages
+            .url("https://ark.cn-beijing.volces.com/api/plan/v3?tenant=1#")
+            .unwrap(),
+        "https://ark.cn-beijing.volces.com/api/plan/v3?tenant=1"
+    );
+    assert_eq!(
+        endpoint_url("https://example.com/complete/custom#", "/models").unwrap(),
+        "https://example.com/complete/custom"
+    );
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

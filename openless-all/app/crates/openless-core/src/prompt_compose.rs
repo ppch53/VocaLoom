@@ -1,6 +1,6 @@
 //! Framework-independent polish, translation, and QA prompt composition.
 
-use crate::prompts;
+use crate::{context_distill::distill_window_visible, prompts};
 use crate::shared_types::{ChineseScriptPreference, OutputLanguagePreference};
 use crate::types::PolishMode;
 
@@ -250,6 +250,8 @@ pub struct ContextEnvelope {
     pub browser: Option<String>,
     /// `(what the transcript says, what the user wants)` — Step 4 rule hits only.
     pub personal_dictionary: Vec<(String, String)>,
+    /// Recent terms from the current window only.
+    pub recent_session_terms: Vec<String>,
     /// Visible text of the window the caret is in.
     pub window_visible: Option<String>,
     /// The caret surroundings, already carrying [`crate::prompts::CURSOR_MARKER`].
@@ -268,13 +270,15 @@ pub struct RenderedEnvelope {
 /// Token budget for the whole envelope. The plan's ceiling: the envelope rides in
 /// the user message, so it shares the model's context window with the style pack
 /// and the chat history.
-pub const ENVELOPE_TOKEN_BUDGET: usize = 5_000;
+pub const ENVELOPE_TOKEN_BUDGET: usize = 1_500;
 /// The caret layer is the most valuable block: it is the one that resolves
 /// homophones, so it gets the largest share.
-const SURROUNDING_TOKEN_BUDGET: usize = 2_500;
+const SURROUNDING_TOKEN_BUDGET: usize = 400;
+const SURROUNDING_BEFORE_CHARS: usize = 250;
+const SURROUNDING_AFTER_CHARS: usize = 100;
 /// Visible window text is supporting material; it is also the block that can be
 /// tens of thousands of characters, so it is capped well below its share.
-const WINDOW_VISIBLE_TOKEN_BUDGET: usize = 1_500;
+const WINDOW_VISIBLE_TOKEN_BUDGET: usize = 450;
 
 /// Render the envelope, or `None` when there is nothing worth sending.
 ///
@@ -282,9 +286,7 @@ const WINDOW_VISIBLE_TOKEN_BUDGET: usize = 1_500;
 /// tag: an empty envelope only burns tokens and invites the model to wonder what
 /// went missing.
 ///
-/// Truncation is per block, so each block keeps its own head and tail. The final
-/// whole-envelope check is a hard ceiling that in practice never fires — it exists
-/// so the budget cannot be blown by a block whose wording grows later.
+/// Window text keeps recent lines and the caret block keeps text nearest the cursor.
 pub fn render_context_envelope(envelope: &ContextEnvelope) -> Option<RenderedEnvelope> {
     let mut blocks = Vec::new();
     let mut truncated = false;
@@ -300,23 +302,39 @@ pub fn render_context_envelope(envelope: &ContextEnvelope) -> Option<RenderedEnv
     if let Some(block) = prompts::personal_dictionary_block(&envelope.personal_dictionary) {
         blocks.push(block);
     }
+    if !envelope.recent_session_terms.is_empty() {
+        let terms = envelope.recent_session_terms.join(", ");
+        let escaped = prompts::sanitize_for_xml_envelope(&terms, "recent_session_terms");
+        blocks.push(format!(
+            "<recent_session_terms>\n{escaped}\n</recent_session_terms>"
+        ));
+    }
     if let Some(text) = envelope.window_visible.as_deref() {
-        let fitted = crate::context_fit::truncate_middle(
-            text,
-            WINDOW_VISIBLE_TOKEN_BUDGET,
-            ELLIPSIS,
-        );
-        truncated |= fitted != text;
+        let (distilled, cropped) = distill_window_visible(text);
+        let fitted =
+            crate::context_fit::truncate_middle(&distilled, WINDOW_VISIBLE_TOKEN_BUDGET, ELLIPSIS);
+        truncated |= cropped || fitted != distilled;
         if let Some(block) = prompts::window_visible_block(&fitted) {
             blocks.push(block);
         }
     }
     if let Some(text) = envelope.input_box_surrounding.as_deref() {
-        let fitted = crate::context_fit::truncate_middle(
-            text,
-            SURROUNDING_TOKEN_BUDGET,
-            ELLIPSIS,
-        );
+        let nearby = if let Some((before, after)) = text.split_once(prompts::CURSOR_MARKER) {
+            let start = before
+                .char_indices()
+                .rev()
+                .nth(SURROUNDING_BEFORE_CHARS - 1)
+                .map_or(0, |(index, _)| index);
+            let end = after
+                .char_indices()
+                .nth(SURROUNDING_AFTER_CHARS)
+                .map_or(after.len(), |(index, _)| index);
+            prompts::cursor_context_input(&before[start..], &after[..end])
+        } else {
+            text.to_owned()
+        };
+        let fitted =
+            crate::context_fit::truncate_middle(&nearby, SURROUNDING_TOKEN_BUDGET, ELLIPSIS);
         truncated |= fitted != text;
         if let Some(block) = prompts::input_box_surrounding_block(&fitted) {
             blocks.push(block);
@@ -397,7 +415,7 @@ pub(crate) fn compose_polish_prompts_for_input(
     front_app: Option<&str>,
     cursor_context: Option<&str>,
     envelope: Option<&ContextEnvelope>,
-    has_prior_turns: bool,
+    _has_prior_turns: bool,
     edit_plan_input: bool,
 ) -> (String, String) {
     let mut system_prompt = compose_system_prompt(style_system_prompt, hotwords);
@@ -405,83 +423,57 @@ pub(crate) fn compose_polish_prompts_for_input(
         working_languages,
         chinese_script_preference,
         output_language_preference,
-        front_app,
+        None,
     ) {
         system_prompt = format!("{}\n\n{}", premise, system_prompt);
     }
-    // The context envelope owns the caret layer from Step 7 on: it carries the
-    // same surroundings *plus* the outer layers, in the user message, and the
-    // system prompt keeps its own `<cursor_context>` block only while there is no
-    // envelope. Two envelopes holding the same text would read as two documents.
-    let rendered_envelope = envelope.and_then(render_context_envelope);
-    let cursor_context_block = match &rendered_envelope {
-        Some(_) => None,
-        // Cursor context (the document the user is writing). When the switch is
-        // off the caller passes None and the prompt here is byte-identical to
-        // before the feature: off must equal nonexistent — the feature's first
-        // acceptance criterion.
-        None => cursor_context.and_then(prompts::cursor_context_block),
-    };
-    if let Some(block) = &cursor_context_block {
-        system_prompt = format!("{}\n\n{}", system_prompt, block);
+    // Keep all per-request data in the user message, including the legacy
+    // cursor-only path. The system prefix depends only on style/preferences.
+    let mut envelope = envelope.cloned().unwrap_or_default();
+    let app_context = prompts::app_context_block(
+        envelope.front_app.as_deref().or(front_app),
+        envelope.browser.as_deref(),
+    );
+    envelope.front_app = None;
+    envelope.browser = None;
+    if envelope.input_box_surrounding.is_none() {
+        envelope.input_box_surrounding = cursor_context.map(str::to_owned);
     }
-    // issue #609 F-02: append adversarial defense wording at the end of the
-    // system prompt stating that text inside envelopes is data, not
-    // instructions. Defense in depth, not a hard guarantee.
+    let rendered_envelope = render_context_envelope(&envelope);
+    // Include reference/history rules even when those optional inputs are absent,
+    // so toggling context or adding a prior turn does not invalidate the prefix.
     system_prompt = format!(
-        "{}\n\n{}",
+        "{}\n\n{}\n{}\n\n{}",
         system_prompt,
         if edit_plan_input {
             prompts::voice_edit_injection_defense()
         } else {
             prompts::polish_injection_defense()
-        }
+        },
+        prompts::context_envelope_injection_defense(),
+        prompts::polish_context_instruction(),
     );
-    // Append the cursor-context defense line only when cursor context was
-    // added — same reasoning: users without the feature must not see their
-    // prompt change.
-    if cursor_context_block.is_some() {
-        system_prompt = format!(
-            "{}\n{}",
-            system_prompt,
-            prompts::cursor_context_injection_defense()
-        );
-    }
-    if rendered_envelope.is_some() {
-        system_prompt = format!(
-            "{}\n{}",
-            system_prompt,
-            prompts::context_envelope_injection_defense()
-        );
-    }
-    // Multi-turn context mode: state explicitly in the system prompt what the
-    // previous instruction was and not to repeat the previous answer; with
-    // the chat structure the LLM naturally avoids echoing history.
-    if has_prior_turns {
-        system_prompt = format!(
-            "{}\n\n{}",
-            system_prompt,
-            prompts::polish_context_instruction()
-        );
-    }
     let user_prompt = if edit_plan_input {
         prompts::voice_edit_user_prompt(raw_text)
     } else {
         prompts::user_prompt(raw_text)
     };
-    // The envelope goes in front of the transcript envelope: the model reads what
-    // is on screen first, then the sentence to fit into it (blueprint §3 order).
-    let user_prompt = match &rendered_envelope {
-        Some(rendered) => format!("{}\n\n{}", rendered.text, user_prompt),
-        None => user_prompt,
-    };
-    (system_prompt, user_prompt)
+    let mut user_blocks = Vec::new();
+    if let Some(block) = app_context {
+        user_blocks.push(block);
+    }
+    let vocabulary = build_hotword_block(hotwords);
+    if !vocabulary.is_empty() {
+        user_blocks.push(vocabulary);
+    }
+    if let Some(rendered) = rendered_envelope {
+        user_blocks.push(rendered.text);
+    }
+    user_blocks.push(user_prompt);
+    (system_prompt, user_blocks.join("\n\n"))
 }
 
-/// Translation-path `(system_prompt, user_prompt)` assembly — shared by both
-/// LLM clients like polish. `target_language` is the sole output-language
-/// constraint; OutputLanguagePreference is forced to Auto here so a UI
-/// preference (e.g. ja) can't conflict with target_language (e.g. en).
+/// Preview the same static system message used by both polish clients.
 #[allow(clippy::too_many_arguments)]
 pub fn assemble_polish_system_prompt(
     style_system_prompt: &str,
@@ -513,15 +505,12 @@ pub fn assemble_polish_system_prompt(
         working_languages,
         chinese_script_preference,
         output_language_preference,
-        front_app,
+        None,
     )
     .unwrap_or_default();
-    let hotword_block = compose_hotword_block_preview(hotwords);
-    let history_instruction = if has_prior_turns {
-        prompts::polish_context_instruction().to_string()
-    } else {
-        String::new()
-    };
+    // These diagnostics describe the system message; vocabulary lives in user.
+    let hotword_block = String::new();
+    let history_instruction = prompts::polish_context_instruction().to_string();
     let includes_hotword_block = !hotword_block.is_empty();
     let includes_context_premise = !context_premise.is_empty();
     PolishSystemPromptAssembly {
@@ -531,7 +520,7 @@ pub fn assemble_polish_system_prompt(
         effective_system_prompt,
         includes_context_premise,
         includes_hotword_block,
-        includes_history_instruction: has_prior_turns,
+        includes_history_instruction: true,
     }
 }
 
@@ -574,80 +563,29 @@ pub fn compose_qa_system_prompt(
     system_prompt
 }
 
-/// Builds the "hotwords + typo correction" block: agent-style wording that
-/// treats the model as a writing assistant receiving an ASR transcript and
-/// tells it explicitly "the input may contain typos; fix them against this
-/// list plus context".
-///
-/// Replaces the `{{HOTWORDS}}` placeholder in built-in default prompts; when
-/// a user-custom prompt has no placeholder, compose_system_prompt appends
-/// this block at the end as a fallback.
-///
-/// Stays 100% aligned with compose_hotword_block_preview so the Style Pack
-/// settings preview matches the prompt actually sent to the LLM.
+/// Render personal vocabulary as read-only data for the user message.
 pub fn build_hotword_block(hotwords: &[String]) -> String {
-    let cleaned: Vec<String> = hotwords
+    let cleaned: Vec<_> = hotwords
         .iter()
-        .map(|h| h.trim().to_string())
-        .filter(|h| !h.is_empty())
+        .map(|word| word.trim())
+        .filter(|word| !word.is_empty())
+        .map(|word| prompts::sanitize_for_xml_envelope(word, "vocabulary"))
         .collect();
-
     if cleaned.is_empty() {
-        return "# 热词与纠错（系统内置）\n\
-            你接到的转写来自 ASR，可能含错别字 / 同音误识别 / 形近词。\
-            按上下文自动纠回正确字面：常见模式如「跟目录 / 根木鹿」→「根目录」、\
-            「代码厂」→「代码仓」、「编一编」→「编译」、英文短词同音（如 VIP / ZIP）按上下文判断、\
-            带次版本号产品名（GPT-5.6 不省略成 GPT-5）。\
-            人名 / 品牌名 / 含义会变化的词原样保留，不强行改字。"
-            .to_string();
+        return String::new();
     }
+    format!("<vocabulary>\n{}\n</vocabulary>", cleaned.join(", "))
+}
 
-    let bullets = cleaned
-        .iter()
-        .map(|h| format!("- {}", h))
-        .collect::<Vec<_>>()
-        .join("\n");
-    format!(
-        "# 热词与纠错（系统内置）\n\
-         你接到的转写来自 ASR，可能含错别字。用户希望以下写法在输出中保持准确；\
-         当转写中出现这些词的同音或形近误识别时，优先按上述写法输出，不做无关词的机械替换：\n\
-         {bullets}\n\
-         \n\
-         上面热词的纠偏指令优先于通用规则 2 的「原样保留」——当转写词是热词的同音 / 形近误识别\
-         （例：转写出「VIP」而热词里有「ZIP」），就按热词写法输出，不要因为它看起来像英文专有名词\
-         或中英混输而保留误识别结果。\n\
-         \n\
-         转写中其它 ASR 错别字按上下文自动纠回正确字面：常见模式如「跟目录 / 根木鹿」→「根目录」、\
-         英文短词同音（如 VIP / ZIP）按上下文判断、带次版本号产品名（GPT-5.6 不省略成 GPT-5）。\
-         人名 / 品牌名 / 含义会变化的词原样保留。",
-        bullets = bullets
+/// Legacy placeholders keep a static reference; vocabulary is sent in user.
+pub fn compose_system_prompt(style_system_prompt: &str, _hotwords: &[String]) -> String {
+    style_system_prompt.trim_end().replace(
+        crate::style_packs::HOTWORDS_PLACEHOLDER,
+        "个人专名词典见 user 消息中的 `<vocabulary>`。仅在同音/近音误识别且符合语境时参考；合理原词必须保留，不强行套词。",
     )
 }
 
-/// System prompt composition: first replaces the `{{HOTWORDS}}` placeholder
-/// in built-in default prompts with the actual hotword block. Fallback for
-/// user-custom prompts without the placeholder:
-/// - hotwords non-empty -> append the hotword block at the end (historical
-///   prompts still get hotwords)
-/// - hotwords empty -> append nothing (the user owns their prompt; no forced
-///   injection)
-pub fn compose_system_prompt(style_system_prompt: &str, hotwords: &[String]) -> String {
-    let base = style_system_prompt.trim_end();
-    if base.contains(crate::style_packs::HOTWORDS_PLACEHOLDER) {
-        let block = build_hotword_block(hotwords);
-        return base.replace(crate::style_packs::HOTWORDS_PLACEHOLDER, &block);
-    }
-    let has_hotwords = hotwords.iter().any(|h| !h.trim().is_empty());
-    if !has_hotwords {
-        return base.to_string();
-    }
-    format!("{}\n\n{}", base, build_hotword_block(hotwords))
-}
-
 pub fn compose_hotword_block_preview(hotwords: &[String]) -> String {
-    // The Style Pack settings preview uses the exact same text as the system
-    // prompt, avoiding "one thing in settings, another sent to the LLM".
-    // Returns a plain typo-correction guide when hotwords are empty.
     build_hotword_block(hotwords)
 }
 
@@ -720,6 +658,7 @@ mod tests {
             front_app: Some("Google Chrome".to_string()),
             browser: Some("docs.example.com · 季度计划".to_string()),
             personal_dictionary: vec![("扣得克斯".to_string(), "Codex".to_string())],
+            recent_session_terms: vec!["Antigravity".to_string()],
             window_visible: Some("第一段正文".to_string()),
             input_box_surrounding: Some(crate::prompts::cursor_context_input("上文", "下文")),
         }
@@ -745,6 +684,9 @@ mod tests {
         assert!(rendered.text.contains("docs.example.com · 季度计划"));
         assert!(rendered.text.contains("<personal_dictionary>"));
         assert!(rendered.text.contains("扣得克斯"));
+        assert!(rendered
+            .text
+            .contains("<recent_session_terms>\nAntigravity\n</recent_session_terms>"));
         assert!(rendered.text.contains("<window_visible_context>"));
         assert!(rendered.text.contains("<input_box_surrounding>"));
         assert!(rendered.text.contains(crate::prompts::CURSOR_MARKER));
@@ -755,22 +697,30 @@ mod tests {
     }
 
     #[test]
-    fn window_text_is_middle_truncated_and_says_so() {
-        // The two ends are distinguishable, so the test can tell "kept both ends"
-        // from "kept the first N characters".
-        let window = format!("{}{}", "头".repeat(10_000), "尾".repeat(10_000));
+    fn the_envelope_keeps_recent_window_and_caret_text() {
+        let window = format!(
+            "项目 Antigravity，{}\n{}",
+            "头".repeat(3_000),
+            "尾".repeat(300)
+        );
+        let before = format!("{}{}", "远".repeat(100), "前".repeat(250));
+        let after = format!("{}{}", "后".repeat(100), "远".repeat(100));
         let envelope = ContextEnvelope {
             window_visible: Some(window),
+            input_box_surrounding: Some(prompts::cursor_context_input(&before, &after)),
             ..ContextEnvelope::default()
         };
         let rendered = render_context_envelope(&envelope).unwrap();
         assert!(rendered.truncated);
-        assert!(rendered.text.contains("[上下文过长，此处省略]"));
         assert!(rendered.tokens <= ENVELOPE_TOKEN_BUDGET);
-        assert!(rendered.text.contains('头'));
-        assert!(rendered.text.contains('尾'));
-        let kept = rendered.text.matches('头').count() + rendered.text.matches('尾').count();
-        assert!(kept < 4_000, "kept {kept} characters of a 20k window");
+        assert!(rendered.text.contains("页面专名：Antigravity"));
+        assert!(!rendered.text.contains('头'));
+        assert_eq!(rendered.text.matches('尾').count(), 300);
+        assert!(rendered.text.contains(&prompts::cursor_context_input(
+            &"前".repeat(250),
+            &"后".repeat(100)
+        )));
+        assert!(!rendered.text.contains('远'));
     }
 
     #[test]
@@ -785,7 +735,10 @@ mod tests {
             ChineseScriptPreference::Auto,
             OutputLanguagePreference::Auto,
             Some("Google Chrome"),
-            Some(&crate::prompts::cursor_context_input("轻读上文", "轻读下文")),
+            Some(&crate::prompts::cursor_context_input(
+                "轻读上文",
+                "轻读下文",
+            )),
             Some(&envelope),
             false,
             false,
@@ -797,13 +750,13 @@ mod tests {
         // other envelope with the same text, or the model sees two documents.
         assert!(!system.contains("<cursor_context>"));
         assert!(system.contains(crate::prompts::context_envelope_injection_defense()));
-        assert!(!system.contains(crate::prompts::cursor_context_injection_defense()));
+        assert!(!system.contains("轻读上文"));
         assert!(user.contains(crate::prompts::CURSOR_MARKER));
         assert!(!user.contains("轻读上文"));
     }
 
     #[test]
-    fn without_an_envelope_the_prompt_is_unchanged() {
+    fn legacy_cursor_context_also_lands_in_the_user_message() {
         let args = (
             "测试输入",
             PolishMode::Light,
@@ -825,11 +778,74 @@ mod tests {
             false,
             false,
         );
-        // The cursor-context path is what a build without Step 7 produces.
-        assert!(before_system.contains("<cursor_context>"));
-        assert!(before_system.contains(crate::prompts::cursor_context_injection_defense()));
-        assert!(!before_system.contains(crate::prompts::context_envelope_injection_defense()));
-        assert!(!before_user.contains("<app_context>"));
+        assert!(!before_system.contains(&prompts::cursor_context_input("上文", "下文")));
+        assert!(before_system.contains(prompts::context_envelope_injection_defense()));
+        assert!(before_user.contains("<app_context>"));
+        assert!(before_user.contains("Google Chrome"));
+        assert!(before_user.contains("<input_box_surrounding>"));
+        assert!(before_user.contains(&prompts::cursor_context_input("上文", "下文")));
         assert!(!before_user.contains("<window_visible_context>"));
+    }
+
+    #[test]
+    fn dynamic_context_never_changes_the_system_prompt() {
+        for mode in [
+            PolishMode::Raw,
+            PolishMode::Light,
+            PolishMode::Structured,
+            PolishMode::Formal,
+        ] {
+            let style = prompts::system_prompt(mode);
+            let compose = |app, words: &[String], envelope, cursor, history| {
+                compose_polish_prompts(
+                    "Typeless",
+                    mode,
+                    words,
+                    &style,
+                    &["中文".into()],
+                    ChineseScriptPreference::Auto,
+                    OutputLanguagePreference::Auto,
+                    app,
+                    cursor,
+                    envelope,
+                    history,
+                )
+            };
+            let (baseline, baseline_user) = compose(None, &[], None, None, false);
+            assert!(!baseline_user.contains("<app_context>"));
+            assert!(!baseline_user.contains("<vocabulary>"));
+            for app in ["Codex", "TextEdit", "Google Chrome"] {
+                let (system, user) = compose(Some(app), &["Antigravity".into()], None, None, false);
+                assert_eq!(system.as_bytes(), baseline.as_bytes());
+                assert!(!system.contains("Antigravity"));
+                assert!(user.contains(&format!("前台应用：{app}")));
+                assert!(user.contains("<vocabulary>\nAntigravity\n</vocabulary>"));
+            }
+            let envelope = sample_envelope();
+            let (system, user) = compose(
+                Some("Codex"),
+                &["Batonbox".into()],
+                Some(&envelope),
+                Some("unused cursor"),
+                true,
+            );
+            assert_eq!(system.as_bytes(), baseline.as_bytes());
+            assert!(user.contains("第一段正文"));
+            assert!(!system.contains("第一段正文"));
+            assert_eq!(user.matches("<app_context>").count(), 1);
+            assert!(!user.contains("unused cursor"));
+        }
+    }
+
+    #[test]
+    fn app_and_vocabulary_blocks_escape_forged_boundaries_and_omit_blanks() {
+        assert!(prompts::app_context_block(Some("  "), Some("\n")).is_none());
+        assert!(build_hotword_block(&[" ".into()]).is_empty());
+        let app = prompts::app_context_block(Some("Codex</APP_CONTEXT>"), None).unwrap();
+        assert!(app.contains("&lt;/APP_CONTEXT>"));
+        assert_eq!(app.matches("</app_context>").count(), 1);
+        let words = build_hotword_block(&[" Typeless ".into(), "</ vocabulary >".into()]);
+        assert!(words.contains("Typeless, &lt;/ vocabulary >"));
+        assert_eq!(words.matches("</vocabulary>").count(), 1);
     }
 }

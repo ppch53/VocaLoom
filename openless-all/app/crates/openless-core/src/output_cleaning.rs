@@ -314,7 +314,7 @@ fn parse_think_tag_end(text: &str, tag_start: usize, allow_attributes: bool) -> 
     }
 }
 
-fn strip_markdown_fence(text: &str) -> &str {
+pub(crate) fn strip_markdown_fence(text: &str) -> &str {
     if !(text.starts_with("```") && text.ends_with("```")) {
         return text;
     }

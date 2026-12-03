@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal } from '../../components/ui/Modal';
 import { SelectLite } from '../../components/ui/SelectLite';
@@ -23,10 +23,12 @@ export function SiwcChannelFields({
   channelId,
   onUserMutation,
   onTested,
+  renderFastModelField,
 }: {
   channelId: string;
   onUserMutation?: () => void;
   onTested?: () => void;
+  renderFastModelField?: (models: string[]) => ReactNode;
 }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<SiwcStatus | null>(null);
@@ -257,6 +259,7 @@ export function SiwcChannelFields({
           {!loadingModels && models.length === 0 && (
             <p style={{ margin: 0 }}>{t('siwc.noModels')}</p>
           )}
+          {renderFastModelField?.(models.map((model) => model.slug))}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Btn disabled={busy || loadingModels} onClick={() => void loadModels()}>
               {t('siwc.refreshModels')}

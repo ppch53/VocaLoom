@@ -127,7 +127,7 @@ impl GeminiProvider {
 
         let contents = build_polish_history_contents(prior_turns, &user_prompt);
         let body = self.build_generate_body(&system_prompt, contents);
-        let url = generate_content_url(&self.config.base_url, &self.config.model);
+        let url = generate_content_url(&self.config.base_url, &self.config.model)?;
 
         log::info!(
             "[llm] POST {} provider=gemini model={} prior_turns={}",
@@ -160,7 +160,7 @@ impl GeminiProvider {
 
         let contents = vec![user_content(&user_prompt)];
         let body = self.build_generate_body(&system_prompt, contents);
-        let url = generate_content_url(&self.config.base_url, &self.config.model);
+        let url = generate_content_url(&self.config.base_url, &self.config.model)?;
 
         log::info!(
             "[llm] POST {} provider=gemini model={} translate=true",
@@ -212,7 +212,7 @@ impl GeminiProvider {
             &system_prompt,
             build_polish_history_contents(prior_turns, &user_prompt),
         );
-        let url = stream_generate_content_url(&self.config.base_url, &self.config.model);
+        let url = stream_generate_content_url(&self.config.base_url, &self.config.model)?;
         self.send_streaming(&url, &body, on_delta, should_cancel)
             .await
     }
@@ -240,7 +240,7 @@ impl GeminiProvider {
             front_app,
         );
         let body = self.build_generate_body(&system_prompt, vec![user_content(&user_prompt)]);
-        let url = stream_generate_content_url(&self.config.base_url, &self.config.model);
+        let url = stream_generate_content_url(&self.config.base_url, &self.config.model)?;
         self.send_streaming(&url, &body, on_delta, should_cancel)
             .await
     }
@@ -256,7 +256,7 @@ impl GeminiProvider {
     ) -> Result<String, LLMError> {
         let contents = omni_gemini_contents(user_text, wav_bytes);
         let body = self.build_generate_body(system_prompt, contents);
-        let url = generate_content_url(&self.config.base_url, &self.config.model);
+        let url = generate_content_url(&self.config.base_url, &self.config.model)?;
 
         log::info!(
             "[omni] POST {} provider=gemini model={} audio={}",
@@ -281,7 +281,7 @@ impl GeminiProvider {
         user: &str,
     ) -> Result<String, LLMError> {
         let body = self.build_generate_body(system, vec![user_content(user)]);
-        let url = generate_content_url(&self.config.base_url, &self.config.model);
+        let url = generate_content_url(&self.config.base_url, &self.config.model)?;
         let response = self.send_unary(&url, &body).await?;
         extract_assistant_content(&response)
     }
@@ -309,7 +309,7 @@ impl GeminiProvider {
 
         let contents = qa_messages_to_contents(messages);
         let body = self.build_generate_body(&system_prompt, contents);
-        let url = stream_generate_content_url(&self.config.base_url, &self.config.model);
+        let url = stream_generate_content_url(&self.config.base_url, &self.config.model)?;
 
         log::info!(
             "[llm] POST {} provider=gemini model={} chat_turns={} stream=true",
@@ -680,52 +680,64 @@ fn thinking_required_error() -> LLMError {
     LLMError::ParseError("llmThinkingRequired".to_string())
 }
 
-/// Base path with the API version defaulted like model listing and Gemini
-/// ASR (`asr::gemini::endpoint_url`): a bare
-/// `https://generativelanguage.googleapis.com` would otherwise POST to
-/// `/models/...` and 404.
-fn api_base_path(url: &reqwest::Url) -> String {
-    let path = url.path().trim_end_matches('/');
-    if path.is_empty() {
-        "/v1beta".to_owned()
-    } else {
-        path.to_owned()
+pub(crate) fn models_url(base_url: &str) -> Result<String, LLMError> {
+    gemini_endpoint_url(base_url, None, false)
+}
+
+fn generate_content_url(base_url: &str, model: &str) -> Result<String, LLMError> {
+    gemini_endpoint_url(base_url, Some(model), false)
+}
+
+fn stream_generate_content_url(base_url: &str, model: &str) -> Result<String, LLMError> {
+    gemini_endpoint_url(base_url, Some(model), true)
+}
+
+fn gemini_endpoint_url(
+    base_url: &str,
+    model: Option<&str>,
+    stream: bool,
+) -> Result<String, LLMError> {
+    let mut url = crate::llm_protocol::parse_http_endpoint(base_url)?;
+    if url.fragment() == Some("") {
+        url.set_fragment(None);
+        return Ok(url.into());
     }
-}
-
-fn generate_content_url(base_url: &str, model: &str) -> String {
-    let trimmed = base_url.trim();
-    let Ok(mut url) = reqwest::Url::parse(trimmed) else {
-        let fallback = trimmed.trim_end_matches('/');
-        return format!("{fallback}/models/{model}:generateContent");
-    };
-    let path = api_base_path(&url);
-    url.set_path(&format!("{path}/models/{model}:generateContent"));
-    url.to_string()
-}
-
-fn stream_generate_content_url(base_url: &str, model: &str) -> String {
-    let trimmed = base_url.trim();
-    let Ok(mut url) = reqwest::Url::parse(trimmed) else {
-        let fallback = trimmed.trim_end_matches('/');
-        return format!("{fallback}/models/{model}:streamGenerateContent?alt=sse");
-    };
-    let path = api_base_path(&url);
-    url.set_path(&format!("{path}/models/{model}:streamGenerateContent"));
-    let existing_query = url
-        .query_pairs()
-        .filter(|(key, _)| key != "alt")
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect::<Vec<_>>();
-    url.set_query(None);
+    let path = url.path().trim_end_matches('/');
+    let prefix = path
+        .rsplit_once("/models/")
+        .filter(|(_, call)| {
+            !call.contains('/')
+                && (call.ends_with(":generateContent") || call.ends_with(":streamGenerateContent"))
+        })
+        .map(|(prefix, _)| prefix)
+        .or_else(|| path.strip_suffix("/models"))
+        .or_else(|| path.strip_suffix("/interactions"))
+        .unwrap_or(path)
+        .trim_end_matches('/');
+    let prefix = if prefix.is_empty() { "/v1beta" } else { prefix }.to_owned();
+    url.set_path(&prefix);
     {
-        let mut query = url.query_pairs_mut();
-        for (key, value) in existing_query {
-            query.append_pair(&key, &value);
+        let mut segments = url
+            .path_segments_mut()
+            .map_err(|_| LLMError::ParseError("invalid Gemini endpoint".into()))?;
+        segments.pop_if_empty().push("models");
+        if let Some(model) = model {
+            let model = model.strip_prefix("models/").unwrap_or(model);
+            let method = if stream { "streamGenerateContent" } else { "generateContent" };
+            segments.push(&format!("{model}:{method}"));
         }
+    }
+    if stream {
+        let existing_query = url
+            .query_pairs()
+            .filter(|(key, _)| key != "alt")
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect::<Vec<_>>();
+        let mut query = url.query_pairs_mut();
+        query.clear().extend_pairs(existing_query);
         query.append_pair("alt", "sse");
     }
-    url.to_string()
+    Ok(url.into())
 }
 
 fn extract_assistant_content(body: &str) -> Result<String, LLMError> {
@@ -771,8 +783,8 @@ mod tests {
 
     #[test]
     fn generate_content_url_handles_trailing_slash_in_base_url() {
-        let a = generate_content_url("https://x/v1beta", "gemini-2.5-flash");
-        let b = generate_content_url("https://x/v1beta/", "gemini-2.5-flash");
+        let a = generate_content_url("https://x/v1beta", "gemini-2.5-flash").unwrap();
+        let b = generate_content_url("https://x/v1beta/", "gemini-2.5-flash").unwrap();
         assert_eq!(
             a,
             "https://x/v1beta/models/gemini-2.5-flash:generateContent"
@@ -789,7 +801,7 @@ mod tests {
             generate_content_url(
                 "https://example.com/v1beta?token=query-secret#client-fragment",
                 "gemini-2.5-flash"
-            ),
+            ).unwrap(),
             "https://example.com/v1beta/models/gemini-2.5-flash:generateContent?token=query-secret#client-fragment"
         );
     }
@@ -803,17 +815,35 @@ mod tests {
             "https://generativelanguage.googleapis.com/",
         ] {
             assert_eq!(
-                generate_content_url(base, "gemini-3.5-flash-lite"),
+                generate_content_url(base, "gemini-3.5-flash-lite").unwrap(),
                 "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
             );
             assert_eq!(
-                stream_generate_content_url(base, "gemini-3.5-flash-lite"),
+                stream_generate_content_url(base, "gemini-3.5-flash-lite").unwrap(),
                 "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse"
             );
         }
         assert_eq!(
-            generate_content_url("https://proxy.example/v1", "m"),
+            generate_content_url("https://proxy.example/v1", "m").unwrap(),
             "https://proxy.example/v1/models/m:generateContent"
+        );
+    }
+
+    #[test]
+    fn recognizes_full_model_endpoints_and_respects_terminal_hash() {
+        let endpoint = "https://proxy.example/gateway/v1/models/primary:generateContent?tenant=1";
+        assert_eq!(
+            models_url(endpoint).unwrap(),
+            "https://proxy.example/gateway/v1/models?tenant=1",
+        );
+        assert_eq!(
+            stream_generate_content_url(endpoint, "models/fast").unwrap(),
+            "https://proxy.example/gateway/v1/models/fast:streamGenerateContent?tenant=1&alt=sse",
+        );
+        let exact = "https://proxy.example/exact?alt=sse#";
+        assert_eq!(
+            stream_generate_content_url(exact, "fast").unwrap(),
+            "https://proxy.example/exact?alt=sse",
         );
     }
 
@@ -902,12 +932,12 @@ mod tests {
         let body = provider.build_generate_body("SYS", vec![user_content("hi")]);
 
         let unary = provider
-            .send_unary(&generate_content_url(&base_url, "m"), &body)
+            .send_unary(&generate_content_url(&base_url, "m").unwrap(), &body)
             .await;
         assert!(is_thinking_required(&unary));
         let streaming = provider
             .send_streaming(
-                &stream_generate_content_url(&base_url, "m"),
+                &stream_generate_content_url(&base_url, "m").unwrap(),
                 &body,
                 |_| {},
                 || false,
@@ -925,7 +955,7 @@ mod tests {
     #[tokio::test]
     async fn other_invalid_arguments_keep_the_http_error() {
         let (base_url, bodies) = gemini_server(|_| true, Duration::ZERO).await;
-        let url = generate_content_url(&base_url, "m");
+        let url = generate_content_url(&base_url, "m").unwrap();
 
         // The probe fails too, so thinking is not the cause.
         let provider = provider_for(&base_url, false);
@@ -955,7 +985,7 @@ mod tests {
         let body = provider.build_generate_body("SYS", vec![user_content("hi")]);
         let result = provider
             .send_streaming(
-                &stream_generate_content_url(&base_url, "m"),
+                &stream_generate_content_url(&base_url, "m").unwrap(),
                 &body,
                 |_| panic!("cancelled request emitted text"),
                 || !bodies.lock().unwrap().is_empty(),
@@ -989,7 +1019,7 @@ mod tests {
         let result = tokio::time::timeout(
             Duration::from_secs(2),
             provider.send_streaming(
-                &stream_generate_content_url(&base_url, "m"),
+                &stream_generate_content_url(&base_url, "m").unwrap(),
                 &body,
                 |_| panic!("cancelled request emitted text"),
                 || cancelled.load(Ordering::Acquire),
@@ -1026,7 +1056,7 @@ mod tests {
 
     #[test]
     fn stream_generate_content_url_appends_alt_sse() {
-        let a = stream_generate_content_url("https://x/v1beta", "gemini-2.5-flash");
+        let a = stream_generate_content_url("https://x/v1beta", "gemini-2.5-flash").unwrap();
         assert_eq!(
             a,
             "https://x/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse"
@@ -1038,7 +1068,7 @@ mod tests {
         let url = stream_generate_content_url(
             "https://example.com/v1beta?token=query-secret#client-fragment",
             "gemini-2.5-flash",
-        );
+        ).unwrap();
         assert_eq!(
             url,
             "https://example.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?token=query-secret&alt=sse#client-fragment"

@@ -309,7 +309,7 @@ impl OpenAICompatibleOmni {
     ) -> Result<String, LLMError> {
         let messages = self.build_messages(system_prompt, user_text, wav_bytes);
         let body = self.omni_body(false, messages);
-        let url = chat_completions_url(&self.config.base_url);
+        let url = chat_completions_url(&self.config.base_url)?;
         log::info!(
             "[omni] POST {} provider={} model={} audio={}",
             crate::net::sanitized_url_for_logs(&url),
@@ -334,7 +334,7 @@ impl OpenAICompatibleOmni {
     {
         let messages = self.build_messages(system_prompt, user_text, wav_bytes);
         let body = self.omni_body(true, messages);
-        let url = chat_completions_url(&self.config.base_url);
+        let url = chat_completions_url(&self.config.base_url)?;
         log::info!(
             "[omni] POST {} provider={} model={} audio={} stream=true",
             crate::net::sanitized_url_for_logs(&url),
