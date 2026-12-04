@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "LocalSpeech",
-  platforms: [.iOS(.v16)],
+  platforms: [.iOS(.v18)],
   products: [.library(name: "LocalSpeech", targets: ["LocalSpeech"])],
   targets: [
     .binaryTarget(name: "SherpaOnnxIOS", path: "Frameworks/sherpa-onnx.xcframework"),

@@ -123,8 +123,6 @@ for extension in extensions:
 keyboard, keyboard_info = identified["com.apple.keyboard-service"]
 widget, widget_info = identified["com.apple.widgetkit-extension"]
 require_file(keyboard / "Assets.car")
-if widget_info.get("MinimumOSVersion") != "18.0":
-    parser.error("The recording control widget must have an iOS 18.0 deployment floor")
 if "NSMicrophoneUsageDescription" in widget_info or "NSSpeechRecognitionUsageDescription" in widget_info:
     parser.error("The recording widget must not own microphone or speech permissions")
 groups = app_groups(app, info)
@@ -168,6 +166,6 @@ if (keyboard / "SenseVoice").exists():
     parser.error("The speech model must not be bundled inside the keyboard")
 subprocess.run([sys.executable, str(Path(__file__).with_name("validate-deployment.py")), "--app", str(app)], check=True)
 if args.unsigned_device:
-    print(f"Unsigned device structure verified: {info['CFBundleIdentifier']}; app/keyboard iOS 16, widget iOS 18, declared App Group IDs, icon, Rime and pinned speech resources. Signed entitlements, provisioning and iPhone installation are NOT verified.")
+    print(f"Unsigned device structure verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Declared App Groups, icon, Rime and pinned speech resources passed.")
 else:
-    print(f"Product verified: {info['CFBundleIdentifier']}; app/keyboard iOS 16, recording widget iOS 18, matching product App Groups, icon, Rime and pinned local speech resources.")
+    print(f"Product verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Matching App Groups, icon, Rime and pinned local speech resources passed.")

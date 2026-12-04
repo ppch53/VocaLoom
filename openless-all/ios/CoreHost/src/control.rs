@@ -386,13 +386,25 @@ impl Host {
             ControlAction::MarketplaceDetail { id } => self.marketplace_detail(id).await,
             ControlAction::MarketplaceInstall { id } => self.marketplace_install(id).await,
             ControlAction::CapabilitySnapshot => self.capability_snapshot().await,
-            ControlAction::TranslationConfiguration => Ok(self.translation_configuration()),
-            ControlAction::SetTranslationTarget { target_language } => self.set_translation_target(&target_language),
-            ControlAction::SetTranslationTargets { targets } => { self.backend.set_translation_targets(targets)?; Ok(self.translation_configuration()) }
-            ControlAction::AddTranslationTarget { target } => { self.backend.add_translation_target(target)?; Ok(self.translation_configuration()) }
-            ControlAction::DeleteTranslationTarget { target } => { self.backend.delete_translation_target(target)?; Ok(self.translation_configuration()) }
-            ControlAction::ReorderTranslationTargets { targets } => { self.backend.reorder_translation_targets(targets)?; Ok(self.translation_configuration()) }
-            ControlAction::SelectTranslationTarget { target } => { self.backend.select_translation_target(target)?; Ok(self.translation_configuration()) }
+            ControlAction::TranslationConfiguration => self.translation_configuration(),
+            ControlAction::SetTranslationTarget { target_language } => {
+                self.update_translation_targets(translation_targets::Change::SetLegacy(target_language))
+            }
+            ControlAction::SetTranslationTargets { targets } => {
+                self.update_translation_targets(translation_targets::Change::Replace(targets))
+            }
+            ControlAction::AddTranslationTarget { target } => {
+                self.update_translation_targets(translation_targets::Change::Add(target))
+            }
+            ControlAction::DeleteTranslationTarget { target } => {
+                self.update_translation_targets(translation_targets::Change::Delete(target))
+            }
+            ControlAction::ReorderTranslationTargets { targets } => {
+                self.update_translation_targets(translation_targets::Change::Reorder(targets))
+            }
+            ControlAction::SelectTranslationTarget { target } => {
+                self.update_translation_targets(translation_targets::Change::Select(target))
+            }
             ControlAction::Library => {
                 let mut value = self.library_snapshot()?;
                 value["canPolish"] = json!(self.developer_mode && self.backend.get_credentials_status().await?.llm_configured);

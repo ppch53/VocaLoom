@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: app.openless.ios
   developmentLanguage: en
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "18.0"
   xcodeVersion: "27.0"
   createIntermediateGroups: true
 configs:
@@ -18,7 +18,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
     TARGETED_DEVICE_FAMILY: "1"
     GENERATE_INFOPLIST_FILE: NO
     CODE_SIGN_STYLE: Automatic
@@ -177,7 +177,6 @@ targets:
   OpenLessAppTests:
     type: bundle.unit-test
     platform: iOS
-    deploymentTarget: "17.0"
     sources:
       - AppTests
       - Keyboard/TranslationArcView.swift
@@ -191,7 +190,6 @@ targets:
   OpenLessUITests:
     type: bundle.ui-testing
     platform: iOS
-    deploymentTarget: "17.0"
     sources: UITests
     settings:
       base:

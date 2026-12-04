@@ -287,6 +287,47 @@ fn style_library_translation_uses_shared_catalog_legacy_target_and_persists() {
 }
 
 #[test]
+fn retired_translation_choices_move_out_of_core_preferences() {
+    let dir = tempfile::tempdir().unwrap();
+    let preferences_path = dir.path().join("preferences.json");
+    fs::write(
+        &preferences_path,
+        serde_json::to_vec(&json!({
+            "translationTargetLanguages": ["en", "Historical custom language", "ja"],
+            "translationTargetLanguage": "Historical custom language",
+            "futureField": {"value": true}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    let (h, c) = open_at(dir.path(), true, vault.clone());
+    let migrated = run(h, c, json!({"action":"translationConfiguration"}));
+    assert_eq!(
+        migrated["targetLanguages"],
+        json!(["English", "Historical custom language", "日本語"])
+    );
+    assert_eq!(migrated["targetLanguage"], "Historical custom language");
+    let before = fs::read(&preferences_path).unwrap();
+    let prefs: Value = serde_json::from_slice(&before).unwrap();
+    assert!(prefs.get("translationTargetLanguages").is_none());
+    assert_eq!(prefs["futureField"], json!({"value": true}));
+    let changed = run(
+        h,
+        c,
+        json!({"action":"deleteTranslationTarget","target":"Historical custom language"}),
+    );
+    assert_eq!(changed["targetLanguage"], "English");
+    assert_eq!(fs::read(&preferences_path).unwrap(), before);
+    ol_ios_destroy(h);
+    let (h, c) = open_at(dir.path(), true, vault);
+    let reopened = run(h, c, json!({"action":"translationConfiguration"}));
+    assert_eq!(reopened["targetLanguage"], "English");
+    assert_eq!(reopened["targetLanguages"], json!(["English", "日本語"]));
+    ol_ios_destroy(h);
+}
+
+#[test]
 fn style_library_credentials_never_imply_enabled_verified_or_entitled_and_no_secrets_escape() {
     let dir = tempfile::tempdir().unwrap();
     let (h, c) = open_at(dir.path(), true, Arc::new(MemoryVault::default()));

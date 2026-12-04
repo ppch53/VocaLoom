@@ -5,7 +5,9 @@ SOURCE="$ROOT/.vendor/librime"
 PLATFORM="${1:-all}"
 build_one() {
   local platform="$1"
-  local work="$ROOT/.build/rime-$platform" prefix="$ROOT/.build/rime-$platform/install"
+  local work="$ROOT/.build/rime-$platform"
+  [ "$platform" = host ] || work="$ROOT/.build/rime-ios18-$platform"
+  local prefix="$work/install"
   mkdir -p "$prefix"
   local args=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_MACOSX_BUNDLE=OFF
     -DBUILD_SHARED_LIBS=OFF "-DCMAKE_INSTALL_PREFIX=$prefix" "-DCMAKE_PREFIX_PATH=$prefix"
@@ -15,7 +17,7 @@ build_one() {
     local sdk=iphoneos
     [ "$platform" != simulator ] || sdk=iphonesimulator
     args+=(-DCMAKE_SYSTEM_NAME=iOS "-DCMAKE_OSX_SYSROOT=$(xcrun --sdk "$sdk" --show-sdk-path)"
-      -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH
+      -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH
       -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH)
   fi
   for dep in marisa-trie yaml-cpp leveldb; do

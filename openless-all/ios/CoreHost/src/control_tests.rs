@@ -593,6 +593,7 @@ fn rewrite_uses_core_selection_prompt_and_returns_preview_without_insertion() {
         admission: Mutex::new(None),
         executor: runtime.handle().clone(),
         developer_mode: true,
+        translation_directory: directory.path().into(),
         recordings_directory: PathBuf::new(),
         control_busy: AtomicBool::new(false),
     };

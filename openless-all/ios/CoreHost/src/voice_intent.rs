@@ -149,8 +149,9 @@ impl Host {
                 .target_language
                 .as_deref()
                 .ok_or_else(|| invalid("translation requires targetLanguage"))?;
-            if !prefs
-                .translation_target_languages
+            let choices = translation_targets::Targets::load(&self.translation_directory)?;
+            if !choices
+                .order
                 .iter()
                 .any(|configured| configured == target)
                 || !translation_effective(true, target, &prefs.working_languages)

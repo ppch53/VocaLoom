@@ -8,8 +8,8 @@ Native iPhone app, keyboard extension, and recording widget. The app uses SwiftU
 
 | Component | Minimum iOS | Responsibility |
 | --- | --- | --- |
-| `OpenLess` | 16 | Settings, speech, processing, history, vocabulary, and styles |
-| `OpenLessKeyboard` | 16 | Typing, candidates, recording gestures, and insertion |
+| `OpenLess` | 18 | Settings, speech, processing, history, vocabulary, and styles |
+| `OpenLessKeyboard` | 18 | Typing, candidates, recording gestures, and insertion |
 | `OpenLessRecordingWidget` | 18 | Recording controls and Live Activity integration |
 
 The iOS version is independent of the desktop release version. Device builds currently target arm64 iPhone; simulator builds target Apple silicon.

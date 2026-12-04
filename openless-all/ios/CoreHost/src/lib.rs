@@ -18,6 +18,7 @@ mod recording_maintenance;
 mod recordings;
 mod selection;
 mod style_library;
+mod translation_targets;
 mod voice_intent;
 use control::ControlAction;
 use openless_core::dictation_context::{DictationContext, DictationStartOptions};
@@ -432,6 +433,7 @@ struct Host {
     admission: Mutex<Option<Admission>>,
     executor: Handle,
     developer_mode: bool,
+    translation_directory: PathBuf,
     recordings_directory: PathBuf,
     control_busy: AtomicBool,
 }
@@ -584,9 +586,10 @@ fn create_with_marketplace(
         Ok::<_, BackendError>(())
     })?;
     let has_saved_preferences = config.data_dir.join("preferences.json").is_file();
-    let repos = BackendRepositories::open(&config.data_dir)?;
     config.data_dir = std::fs::canonicalize(&config.data_dir)
         .map_err(|_| error(BackendErrorCode::Persistence, "data directory is unavailable"))?;
+    translation_targets::migrate(&config.data_dir)?;
+    let repos = BackendRepositories::open(&config.data_dir)?;
     let mut prefs: UserPreferences = repos.preferences.get();
     if !has_saved_preferences {
         // Entering developer mode does not opt the user into an unconfigured
@@ -675,6 +678,7 @@ fn create_with_marketplace(
     deps.host_actions = Arc::new(selection::SelectionPreviewActions);
     deps.text_inserter = Arc::new(KeyboardInserter(broker.clone()));
     let developer_mode = config.developer_mode;
+    let translation_directory = config.data_dir.clone();
     let config = BackendConfig {
         cache_dir: config.data_dir.join("cache"),
         data_dir: config.data_dir,
@@ -706,6 +710,7 @@ fn create_with_marketplace(
         admission: Mutex::new(None),
         executor: runtime.handle().clone(),
         developer_mode,
+        translation_directory,
         recordings_directory,
         control_busy: AtomicBool::new(false),
     });
