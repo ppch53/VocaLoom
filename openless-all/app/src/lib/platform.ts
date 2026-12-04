@@ -94,7 +94,7 @@ export function inferPlatformCapabilities(): PlatformCapabilities {
     // keeps MLX visible on macOS until the native capability query is available.
     supportsLocalQwen3Mlx: os === 'mac',
     supportsInAppDictation: false,
-    supportsAutoUpdate: true,
+    supportsAutoUpdate: false,
     supportsVoiceEdit: true,
   };
 }

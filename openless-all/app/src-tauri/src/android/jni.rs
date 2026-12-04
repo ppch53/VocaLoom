@@ -1283,14 +1283,15 @@ pub mod android {
         env: &mut JNIEnv<'local>,
         context: &JObject<'local>,
         path_obj: &JObject<'local>,
+        version_obj: &JObject<'local>,
     ) -> Result<bool, String> {
         call_static_bool_with_context_class(
             env,
             context,
             "com.openless.app.OpenLessUpdateInstaller",
             "installApk",
-            "(Landroid/content/Context;Ljava/lang/String;)Z",
-            &[JValue::Object(context), JValue::Object(path_obj)],
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[JValue::Object(context), JValue::Object(path_obj), JValue::Object(version_obj)],
         )
     }
 

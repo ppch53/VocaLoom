@@ -6,10 +6,11 @@ mod android_impl {
 
     use serde::Deserialize;
     use tauri::{AppHandle, Emitter};
+    use tokio::io::AsyncWriteExt;
 
     use crate::android::updater_logic::{
-        format_manifest_error, map_abi_to_arch, verify_updater_signature, version_is_newer,
-        INSTALLER_NOT_OPENED_MSG,
+        format_manifest_error, map_abi_to_arch, parse_updater_public_key, parse_updater_signature,
+        version_is_newer, INSTALLER_NOT_OPENED_MSG,
     };
     use crate::commands::AppUpdateMetadata;
     use crate::vocaloom_update;
@@ -129,9 +130,6 @@ mod android_impl {
     }
 
     pub async fn check_update() -> Result<Option<AppUpdateMetadata>, String> {
-        if vocaloom_update::public_key().is_none() {
-            return Ok(None);
-        }
         let (current, current_code) = installed_release()?;
         let url = vocaloom_update::manifest_url("android", device_arch()?)?;
         match fetch_manifest(&url).await {
@@ -144,7 +142,7 @@ mod android_impl {
                 let artifact =
                     Url::parse(&manifest.url).map_err(|_| "Invalid VocaLoom package URL")?;
                 vocaloom_update::validate_artifact(&artifact, &url, ".apk")?;
-                crate::android::updater_logic::parse_updater_signature(&manifest.signature)?;
+                parse_updater_signature(&manifest.signature)?;
                 let raw_json = serde_json::json!({
                     "version": manifest.version,
                     "versionCode": manifest.version_code,
@@ -181,7 +179,7 @@ mod android_impl {
             .try_lock()
             .map_err(|_| "A VocaLoom update is already in progress")?;
         let public_key =
-            vocaloom_update::public_key().ok_or("VocaLoom updater key is not configured")?;
+            crate::update_policy::public_key().ok_or("VocaLoom updater key is not configured")?;
         let (current, _) = installed_release()?;
         if !version_is_newer(&version, &current) {
             return Err("VocaLoom update version must be newer than the installed version".into());
@@ -189,7 +187,11 @@ mod android_impl {
         let manifest = vocaloom_update::manifest_url("android", device_arch()?)?;
         let url = Url::parse(&url).map_err(|_| "Invalid VocaLoom package URL")?;
         vocaloom_update::validate_artifact(&url, &manifest, ".apk")?;
-        crate::android::updater_logic::parse_updater_signature(&signature)?;
+        let release_key = parse_updater_public_key(public_key)?;
+        let signature = parse_updater_signature(&signature)?;
+        let mut verifier = release_key
+            .verify_stream(&signature)
+            .map_err(|_| "Expected a VocaLoom release signature for streamed verification")?;
         let cache_dir = updates_cache_dir()?;
         std::fs::create_dir_all(&cache_dir).map_err(|e| format!("create cache dir: {e}"))?;
         let dest = cache_dir.join(format!("VocaLoom_{version}.apk"));
@@ -214,19 +216,25 @@ mod android_impl {
                 ));
             }
         }
+        let temporary = tempfile::NamedTempFile::new_in(&cache_dir)
+            .map_err(|_| "Could not create a temporary APK file")?;
+        let (file, temporary_path) = temporary.into_parts();
+        let mut file = tokio::fs::File::from_std(file);
         let mut downloaded: u64 = 0;
-        let mut bytes = Vec::new();
         let mut stream = resp.bytes_stream();
         use futures_util::StreamExt;
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|e| format!("download chunk: {e}"))?;
+            let chunk = chunk.map_err(|_| "Could not read the VocaLoom APK download")?;
             downloaded += chunk.len() as u64;
             if downloaded > MAX_APK_BYTES {
                 return Err(format!(
                     "下载字节数 {downloaded} 超过上限 {MAX_APK_BYTES}，已终止"
                 ));
             }
-            bytes.extend_from_slice(&chunk);
+            file.write_all(&chunk)
+                .await
+                .map_err(|_| "Could not write the temporary APK file")?;
+            verifier.update(&chunk);
             let _ = app.emit(
                 "android-update:progress",
                 AndroidUpdateProgress {
@@ -237,14 +245,16 @@ mod android_impl {
             );
         }
 
-        verify_updater_signature(&bytes, &signature, public_key)?;
-        let temporary = cache_dir.join(format!("{}.tmp", uuid::Uuid::new_v4()));
-        if let Err(error) =
-            std::fs::write(&temporary, &bytes).and_then(|()| std::fs::rename(&temporary, &dest))
-        {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(format!("Could not save the verified APK: {error}"));
-        }
+        verifier
+            .finalize()
+            .map_err(|_| "VocaLoom APK signature verification failed")?;
+        file.flush()
+            .await
+            .map_err(|_| "Could not flush the verified APK")?;
+        drop(file);
+        temporary_path
+            .persist(&dest)
+            .map_err(|_| "Could not save the verified APK")?;
 
         let _ = app.emit(
             "android-update:progress",
@@ -270,7 +280,12 @@ mod android_impl {
             )? {
                 return Err("APK package, version, or signing certificate does not match the installed VocaLoom".into());
             }
-            crate::android::jni::android::install_apk_from_path(env, context, &path_obj)
+            crate::android::jni::android::install_apk_from_path(
+                env,
+                context,
+                &path_obj,
+                &version_obj,
+            )
         })?;
         if !opened {
             return Err(INSTALLER_NOT_OPENED_MSG.to_string());

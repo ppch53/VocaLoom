@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "macos-updater",
+  "description": "Install updater resources issued by the VocaLoom macOS command",
+  "platforms": ["macOS"],
+  "windows": ["main"],
+  "permissions": ["updater:allow-download", "updater:allow-install"]
+}

@@ -1,7 +1,5 @@
 // About → version info / check updates / font size / doc links.
 // "Personalization" was once its own tab but was left with only font size, so it merged into "About".
-// "Join the Beta channel" moved to the bottom of the Advanced page (see BetaChannelSection); here the
-// icon area keeps only the stable-channel "check updates" button.
 
 import { useEffect, useRef, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
@@ -107,7 +105,6 @@ export function AboutSection() {
               {t('modal.about.tagline')} · {versionLabel}
             </div>
           </div>
-          {/* Top right of the icon: stable-channel check-updates button. Beta channel lives on the Advanced page. */}
           {platformCaps?.supportsAutoUpdate === true && (
             <CheckUpdateButton channel="stable" compact={compactLayout} />
           )}

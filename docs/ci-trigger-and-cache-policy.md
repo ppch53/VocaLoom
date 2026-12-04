@@ -9,7 +9,8 @@
 | `pull_request` → `main` / `beta` | 按改动范围门控：改动够不到的平台直接跳过（见下） |
 | `push` → `main` / `beta` | 全量验证（合并后的基线必须有完整证据），不跳过任何 job；也是 Rust / Playwright 缓存的唯一写入方 |
 | `push` → 其他分支 | **不跑**。feature 分支由它的 PR 覆盖；两边都跑等于同一个 commit 交两遍完整矩阵（实测 42 次 run 里有 8 次是这种重复，每次 ~86 VM-min、峰值 12 台 VM） |
-| tag `v*-tauri` | 发布 Tauri 桌面与 Android；Linux 包不随标签自动发布 |
+| tag `v*-tauri` | 构建 Tauri 桌面发行草稿 |
+| tag `v*-android` | 构建 Android 各 ABI 的签名 APK 和更新清单 |
 | `workflow_dispatch` | 全量；`platform=macos` 只跑 macOS（仅 macOS 验证入口） |
 
 同一 PR 连续推送会取消旧运行（`concurrency.cancel-in-progress`）。

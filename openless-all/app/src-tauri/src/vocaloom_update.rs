@@ -1,14 +1,8 @@
-//! Update sources for VocaLoom builds. Desktop distributions with other owners use update_source.
+//! Manifest, artifact and redirect policy for VocaLoom releases.
 
 use url::Url;
 
 const GITHUB_RELEASE_PATH: &str = "/ppch53/vocaloom/releases/";
-
-pub(crate) fn public_key() -> Option<&'static str> {
-    option_env!("VOCALOOM_UPDATER_PUBKEY")
-        .map(str::trim)
-        .filter(|key| !key.is_empty())
-}
 
 pub(crate) fn manifest_url(target: &str, arch: &str) -> Result<Url, String> {
     let configured = match target {

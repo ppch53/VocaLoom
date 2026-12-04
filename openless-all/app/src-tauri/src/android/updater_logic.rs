@@ -6,7 +6,7 @@ const TEST_UPDATER_PUBKEY_B64: &str =
 
 /// Returned when Kotlin `installApk` cannot open the system installer (e.g. missing install permission).
 pub const INSTALLER_NOT_OPENED_MSG: &str =
-    "无法打开系统安装器：请先在系统设置中允许 VocaLoom 安装未知应用，然后重新点击更新";
+    "请允许 VocaLoom 安装未知应用，返回应用后继续安装。";
 
 pub fn map_abi_to_arch(abi: &str) -> &'static str {
     match abi {
@@ -67,20 +67,6 @@ pub fn parse_updater_public_key(pubkey_b64: &str) -> Result<minisign_verify::Pub
 pub fn parse_updater_signature(signature: &str) -> Result<minisign_verify::Signature, String> {
     let text = decode_tauri_minisign_text(signature)?;
     minisign_verify::Signature::decode(&text).map_err(|e| format!("decode signature: {e}"))
-}
-
-/// Verify APK bytes against a Tauri updater signature (prehashed, same as desktop).
-pub fn verify_updater_signature(
-    data: &[u8],
-    signature: &str,
-    pubkey_b64: &str,
-) -> Result<(), String> {
-    let public_key = parse_updater_public_key(pubkey_b64)?;
-    let signature = parse_updater_signature(signature)?;
-    public_key
-        .verify(data, &signature, true)
-        .map_err(|e| format!("signature verify failed: {e}"))?;
-    Ok(())
 }
 
 #[cfg(test)]

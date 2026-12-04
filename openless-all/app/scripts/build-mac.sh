@@ -46,7 +46,15 @@ case "$(uname -m)" in
     ;;
 esac
 if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || [ -n "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]; then
-  TAURI_BUILD_ARGS+=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+  if [ -z "${VOCALOOM_UPDATER_PUBKEY:-}" ]; then
+    echo "Set VOCALOOM_UPDATER_PUBKEY to bundle signed VocaLoom updater artifacts." >&2
+    exit 1
+  fi
+  updater_config="$(node -p 'JSON.stringify({
+    bundle: { createUpdaterArtifacts: true },
+    plugins: { updater: { pubkey: process.env.VOCALOOM_UPDATER_PUBKEY.trim() } },
+  })')"
+  TAURI_BUILD_ARGS+=(--config "$updater_config")
 fi
 APP_VERSION="$(node -p "require('./package.json').version")"
 DMG_PATH="$DMG_DIR/VocaLoom_${APP_VERSION}_${MAC_BUNDLE_ARCH}.dmg"

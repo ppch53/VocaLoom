@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import yaml from 'js-yaml';
 import vm from 'node:vm';
 
@@ -18,12 +18,13 @@ for (const name of ['release-tauri.yml', 'android-apk.yml']) {
   if (name === 'android-apk.yml') {
     assert.match(publishers[0].with.files, /latest-android-\*\.json/);
   } else {
-    assert.doesNotMatch(publishers[0].with.files, /latest-[^\s]*\.json/);
+    assert.match(publishers[0].with.files, /macos\/latest-darwin-\*\.json/);
+    assert.doesNotMatch(publishers[0].with.files, /latest-windows/);
   }
   const manifestUploads = steps.filter(
     (step) =>
       step.uses?.startsWith('actions/upload-artifact@') &&
-      /latest-[^\s]*\.json/.test(step.with?.path ?? ''),
+      /latest-(android|darwin)-[^\n]*\.json/.test(step.with?.path ?? ''),
   );
   assert.equal(
     manifestUploads.length,
@@ -31,33 +32,8 @@ for (const name of ['release-tauri.yml', 'android-apk.yml']) {
     `${name}: exactly one artifact must carry updater manifests`,
   );
 }
-const sync = workflow('sync-homebrew-cask.yml');
-assert.deepEqual(sync.on.release.types, ['published']);
-assert.ok(sync.on.workflow_dispatch.inputs.tag.required);
-const steps = sync.jobs['update-homebrew-cask'].steps;
-const checkout = steps.find((step) => step.uses === 'actions/checkout@v4');
-assert.match(checkout.with.token, /HOMEBREW_CASK_ADMIN_TOKEN/);
-const commit = steps.find((step) => step.name === 'Commit & push cask bump');
-assert.match(commit.env.CASK_ADMIN_TOKEN_AVAILABLE, /HOMEBREW_CASK_ADMIN_TOKEN/);
-assert.ok(commit.run.indexOf('CASK_ADMIN_TOKEN_AVAILABLE') < commit.run.indexOf('git push'));
-const gate = steps.find((step) => step.id === 'publication');
-assert.ok(gate);
-assert.match(gate.run, /--json isDraft,isPrerelease/);
-assert.match(gate.run, /releases\/latest/);
-assert.match(gate.run, /\[ "\$latest" != "\$TAG" \]/);
-assert.match(gate.run, /\[ "\$private" != false \]/);
-for (const name of [
-  'Resolve version + DMG sha256 from the release',
-  'Update Casks/openless.rb',
-  'Commit & push cask bump',
-]) {
-  const step = steps.find((candidate) => candidate.name === name);
-  assert.equal(
-    step?.if,
-    "steps.publication.outputs.ready == 'true'",
-    `${name}: a draft must not change the public cask`,
-  );
-}
+assert.equal(existsSync(new URL('../../../.github/workflows/sync-homebrew-cask.yml', import.meta.url)), false);
+assert.equal(existsSync(new URL('../../../Casks/openless.rb', import.meta.url)), false);
 
 const linux = workflow('check-linux-egui.yml');
 const publish = linux.jobs['publish-linux-egui'];

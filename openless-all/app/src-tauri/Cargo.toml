@@ -123,8 +123,10 @@ libc = "0.2"
 jni = "0.21"
 ndk-context = "0.1"
 tao = "0.35"
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tauri-updater-http = { package = "reqwest", version = "0.13", default-features = false }
 sherpa-onnx = { version = "=1.13.8", default-features = false, features = ["static"] }
 security-framework = "=3.7.0"
 block2 = "0.5"

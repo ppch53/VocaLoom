@@ -2,6 +2,7 @@ use super::*;
 
 #[tauri::command]
 pub async fn get_platform_capabilities(
+    app: AppHandle,
     core: CoreState<'_>,
 ) -> Result<crate::types::PlatformCapabilities, String> {
     let capabilities = core
@@ -10,12 +11,11 @@ pub async fn get_platform_capabilities(
         .capabilities()
         .await
         .unwrap_or_default();
-    #[cfg(target_os = "android")]
-    let capabilities = crate::types::PlatformCapabilities {
-        supports_auto_update: crate::vocaloom_update::public_key().is_some(),
+    Ok(crate::types::PlatformCapabilities {
+        supports_auto_update: crate::update_policy::current_route(app.config().product_name.as_deref())
+            != crate::update_policy::UpdateRoute::Disabled,
         ..capabilities
-    };
-    Ok(capabilities)
+    })
 }
 
 #[tauri::command]

@@ -120,8 +120,8 @@ mod unicode_keystroke;
 #[cfg(mobile)]
 #[path = "mobile_stubs/unicode_keystroke.rs"]
 mod unicode_keystroke;
-mod update_source;
-#[cfg(target_os = "android")]
+mod update_policy;
+#[cfg(any(target_os = "android", target_os = "macos"))]
 mod vocaloom_update;
 #[cfg(target_os = "windows")]
 mod windows_ime_ipc;
@@ -277,7 +277,6 @@ macro_rules! app_invoke_handler_desktop {
             commands::set_remote_locale,
             commands::get_update_channel,
             commands::set_update_channel,
-            commands::fetch_latest_beta_release,
             commands::app_check_update_with_channel,
             commands::check_network,
             commands::take_splash_playback,
@@ -741,7 +740,6 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::export_error_log_to_downloads,
             $crate::commands::get_update_channel,
             $crate::commands::set_update_channel,
-            $crate::commands::fetch_latest_beta_release,
             $crate::commands::app_check_update_with_channel,
             $crate::commands::app_download_and_install_android_update,
             $crate::restart_app,
@@ -912,8 +910,14 @@ fn run_desktop() {
     let builder = builder.plugin(tauri_nspanel::init());
     // Keep one instance across installed and development copies sharing the same app identifier.
     let builder = builder.plugin(tauri_plugin_single_instance::init(single_instance_callback));
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "macos")]
+    let builder = if update_policy::current_route(context.config().product_name.as_deref())
+        == update_policy::UpdateRoute::Mac
+    {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        builder
+    };
     builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())

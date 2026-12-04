@@ -7,7 +7,7 @@ day-to-day development.
 
 **Only repository administrators may create version tags and publish releases.**
 
-- Only an admin may create a release tag (`v*-tauri`) or publish a GitHub Release. Linux assets ride the same tag, but the L01-L12 device acceptance must be finished *before* the tag is cut.
+- Only an admin may create a release tag (`v*-tauri` or `v*-android`) or publish a GitHub Release. Linux assets ride the same tag, but the L01-L12 device acceptance must be finished *before* the tag is cut.
 - Contributors (including AI agents) **must not** create release tags, publish
   releases, or trigger release automation. If a release is needed, **request an admin
   to cut it** — open an issue or ping a maintainer with the target version and the
@@ -28,9 +28,7 @@ Tauri host release tags (created by an admin only):
 
 - **Stable release:** push tag `v<version>-tauri`.
 - **Beta release:** push tag `v<X.Y.Z>-Beta.<N>-tauri`, for example
-  `v1.3.15-Beta.1-tauri` (published as a GitHub pre-release; never auto-updates
-  Stable users). The updater still recognizes the historical `*-beta-tauri`
-  suffix for existing releases, but new releases use the `Beta.<N>` form.
+  `v1.3.15-Beta.1-tauri` (published as a GitHub prerelease).
 
 A dated build may carry SemVer build metadata in the synchronized application
 version, for example `2.0.0-Beta.2+build.20260924`. Keep its release tag in the existing
@@ -43,13 +41,13 @@ component, which is a 16-bit field. The full version still appears in the app an
 updater manifest; NSIS uses its supported numeric fallback for file metadata.
 See [the pinned NSIS bundler](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.10.1/crates/tauri-bundler/src/bundle/windows/nsis/mod.rs#L149).
 
-These tags build the macOS, Windows, and Android Tauri hosts in parallel.
+Tauri tags build macOS and Windows. Android uses an independent `v<version>-android` tag and the versions in `tauri.android.conf.json`.
 
 Linux and HarmonyOS ride in the same Release through two dispatch-only entry
 points, `.github/workflows/release-linux-egui.yml` and
 `.github/workflows/release-harmony.yml`. Neither reacts to a `push:` event, so an
 arbitrary commit can never rebuild a package; `release-tauri.yml` dispatches both
-through `dispatch-platform-releases` as soon as the desktop/Android assets of a
+through `dispatch-platform-releases` as soon as the desktop assets of a
 `v*-tauri` tag are published. That dispatch is what makes a tag push ship a
 complete Release: the two workflows only wait ten minutes for the Release to
 exist, less than the desktop matrix needs, which is why they cannot be triggered
@@ -127,9 +125,9 @@ The release workflows also publish stable, version-independent asset names for t
 - Android: `OpenLess_android_<abi>.apk` (one each for `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`)
 - Linux: `OpenLess_linux_x86_64.deb` and `OpenLess_linux_x86_64.rpm`
 
-Stable website links use `https://github.com/Open-Less/openless/releases/latest/download/<asset-name>`.
+Stable website links use `https://github.com/ppch53/VocaLoom/releases/latest/download/<asset-name>`.
 Beta links must use the release tag because `latest` excludes pre-releases:
-`https://github.com/Open-Less/openless/releases/download/<tag>/<asset-name>`.
+`https://github.com/ppch53/VocaLoom/releases/download/<tag>/<asset-name>`.
 
 The Tauri and Android workflows attach their aliases automatically. Linux remains administrator-attached after product acceptance, so the administrator must attach the two files from the `openless-linux-egui-direct-download` Actions artifact to the accepted Release as well as the versioned packages. Do not replace the versioned assets; the aliases are an additional website-facing contract.
 
@@ -164,43 +162,7 @@ The script takes a plain `X.Y.Z`; for a prerelease version such as
 3. CI is green on the commit being tagged.
 4. The applicable [desktop feature and device acceptance](docs/2.0-desktop-acceptance.md), signing, and distribution requirements are met; green builds alone do not establish product readiness. Linux acceptance below is required before including Linux assets.
 5. Then, and only then, push the release tag.
-6. Both Beta and Stable tag workflows upload Tauri and Android assets to a shared
-   draft. Wait for **both** workflows to succeed, verify the packages, then publish that
-   draft (Beta as a prerelease; Stable as latest).
-   Do not rerun an asset workflow after publication without first returning the release to draft.
-
-   The workflows also write the channel updater manifests (`latest-{target}-{arch}.json` and
-   `latest-{target}-{arch}-beta.json`) but deliberately keep them **out** of the release assets —
-   current clients read the CDN, not the release. Download them from the run and publish them to
-   the CDN as part of publishing the release:
-
-   | platform | workflow artifact |
-   | --- | --- |
-   | macOS | `openless-macos-<arch>-updater` |
-   | Windows | `openless-windows-x64-updater` |
-   | Android | `openless-android-updater-manifests` |
-
-   Destination (overwrite in place; the file name is per platform and channel, never per
-   version):
-
-   ```text
-   https://dl.aeoform.com/updates/stable/latest-{target}-{arch}.json
-   https://dl.aeoform.com/updates/beta/latest-{target}-{arch}-beta.json
-   ```
-
-   Their `url` fields must point at the CDN artifacts (`.../releases/{tag}/{asset}`).
-   Manifest upload is the step that makes a release reachable by auto-update: a published
-   release whose manifests were not synced is downloadable by hand but invisible to the updater.
-   Clients built before the CDN switch read the old `releases/latest/download/latest-*.json`
-   assets, which new releases no longer carry, so they need one manual download.
-7. Publishing Stable with the administrator's CLI/UI credential automatically
-   triggers `sync-homebrew-cask.yml`. It accepts only the published latest Stable
-   tag, preserves application build metadata in DMG filenames, verifies matching
-   ARM/Intel versions, computes their checksums and commits the cask update.
-   Drafts, Beta and older releases never update Homebrew. If repair is needed, run
-   `gh workflow run sync-homebrew-cask.yml -f tag=v<version>-tauri`; no asset rebuild
-   or manual cask edit is needed. Do not publish via an asset workflow's
-   `GITHUB_TOKEN`, which does not emit the downstream release event.
+6. Verify the platform assets on the desktop or Android draft, then publish the verified draft. Keep the platform update manifests and signed files together when deploying the configured HTTPS mirror. [VocaLoom update configuration](docs/VOCALOOM-UPDATE.md)
 
 Before dispatching the Linux release build, additionally require all of the following:
 

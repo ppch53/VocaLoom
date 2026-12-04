@@ -30,7 +30,6 @@ import { DebugToolsSection } from './DebugToolsSection';
 import { VocabularyLearningSection } from './VocabularyLearningSection';
 import { CodingAgentSection } from './CodingAgentSection';
 import { ClaudeConsoleSection } from './ClaudeConsoleSection';
-import { BetaChannelSection } from './BetaChannelSection';
 import { AutoUpdateSection } from './AutoUpdateSection';
 import { StartupDiagnostics } from './StartupDiagnostics';
 import { AboutSection } from './AboutSection';
@@ -531,7 +530,7 @@ export function AdvancedTab({
   );
 }
 
-// About: version info · update channel · auto-update — "which version am I on and how do I update" in one place.
+// About: version information and update controls.
 export function AboutTab() {
   const platformCaps = usePlatformCaps();
   const showUpdateControls = platformCaps?.supportsAutoUpdate === true;
@@ -540,7 +539,6 @@ export function AboutTab() {
     <>
       <AboutSection />
       <StartupDiagnostics />
-      {showUpdateControls && <BetaChannelSection />}
       {showUpdateControls && <AutoUpdateSection />}
     </>
   );
