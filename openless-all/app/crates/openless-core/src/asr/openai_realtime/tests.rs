@@ -63,6 +63,52 @@ fn final_transcript_size_is_checked_before_copying_or_trimming() {
 }
 
 #[tokio::test]
+async fn reaching_the_transcript_limit_closes_the_session_and_returns_a_redacted_error() {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            // The progress below starts at its byte limit. An ordinary next word
+            // is enough to exercise the worker's failure and close path.
+            reply(
+                &mut socket,
+                json!({
+                    "type": "conversation.item.input_audio_transcription.delta",
+                    "item_id": "fixture",
+                    "delta": "example"
+                }),
+            )
+            .await;
+            assert!(matches!(socket.next().await, Some(Ok(Message::Close(_)))));
+        });
+        let socket = websocket::upgrade(crate::net::credential_http_for_url(&url).get(&url), NAME)
+            .await
+            .unwrap();
+        let capture = Arc::new(TranscriptCapture::default());
+        let progress = TranscriptProgress {
+            delta_bytes: MAX_TRANSCRIPT_BYTES,
+            ..Default::default()
+        };
+        let sink = capture.clone();
+        let session =
+            StreamingPcm::spawn(NAME, Arc::new(TokioTaskSpawner), |commands, cancelled| {
+                run(socket, commands, cancelled, sink, progress)
+            });
+        server.await.unwrap();
+        let result = session.finish().await;
+        assert_eq!(
+            result.err().unwrap().to_string(),
+            "OpenAI Realtime transcript exceeded the session size limit"
+        );
+        capture.assert_snapshots(&[]);
+    })
+    .await
+    .expect("transcription worker did not close after reaching its limit");
+}
+
+#[tokio::test]
 async fn streams_resampled_pcm_and_uses_the_authoritative_committed_transcript() {
     tokio::time::timeout(Duration::from_secs(8), async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
