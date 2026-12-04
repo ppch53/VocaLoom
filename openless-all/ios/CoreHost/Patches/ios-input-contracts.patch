@@ -1,8 +1,26 @@
 diff --git a/crates/openless-core/src/api.rs b/crates/openless-core/src/api.rs
-index 34c84b6..7c935e6 100644
+index 34c84b6..fe88ca7 100644
 --- a/crates/openless-core/src/api.rs
 +++ b/crates/openless-core/src/api.rs
-@@ -8243,10 +8243,42 @@ impl OpenLessBackend {
+@@ -2604,6 +2604,8 @@ pub struct AsrUsage {
+     pub last_local: Option<bool>,
+ }
+ 
++type SessionHostContext = (SessionId, Arc<dyn HostContextAdapter>);
++
+ pub struct OpenLessBackend {
+     config: BackendConfig,
+     startup_error: Option<BackendError>,
+@@ -2657,7 +2659,7 @@ pub struct OpenLessBackend {
+     /// capture can be collected at the stop boundary. Mirrors
+     /// `voice_activation_session`: a slot, not a per-session map, because a
+     /// second dictation can never overlap the first on one instance.
+-    dictation_host_context: Arc<Mutex<Option<(SessionId, Arc<dyn HostContextAdapter>)>>>,
++    dictation_host_context: Arc<Mutex<Option<SessionHostContext>>>,
+ }
+ 
+ struct VoiceActivationHandoffGuard {
+@@ -8243,10 +8245,42 @@ impl OpenLessBackend {
          self.start_reserved_dictation(reservation, options).await
      }
  
@@ -45,7 +63,7 @@ index 34c84b6..7c935e6 100644
      ) -> Result<SessionId, BackendError> {
          let DictationReservation {
              session_id,
-@@ -8263,14 +8295,25 @@ impl OpenLessBackend {
+@@ -8263,14 +8297,25 @@ impl OpenLessBackend {
                  return Err(error);
              }
          }
@@ -79,7 +97,7 @@ index 34c84b6..7c935e6 100644
              Ok(context) => Arc::new(context),
              Err(error) => {
                  self.schedule_pending_audio_capture_discard(pending_capture.take());
-@@ -9852,6 +9895,36 @@ impl OpenLessBackend {
+@@ -9852,6 +9897,36 @@ impl OpenLessBackend {
          }
      }
  
@@ -116,7 +134,7 @@ index 34c84b6..7c935e6 100644
      async fn capture_dictation_context(
          &self,
          options: &DictationStartOptions,
-@@ -13331,6 +13404,48 @@ mod tests {
+@@ -13331,6 +13406,48 @@ mod tests {
          let _ = std::fs::remove_dir_all(data_dir);
      }
  
@@ -391,7 +409,7 @@ index 75c9c3c..55a7de2 100644
      async fn untouched_builtin_raw_repolish_is_a_true_passthrough() {
          let (service, path) = service(
 diff --git a/crates/openless-core/src/cloud_providers.rs b/crates/openless-core/src/cloud_providers.rs
-index 7e444d3..eba4437 100644
+index 7e444d3..4214e23 100644
 --- a/crates/openless-core/src/cloud_providers.rs
 +++ b/crates/openless-core/src/cloud_providers.rs
 @@ -1056,7 +1056,89 @@ enum CloudPolisherProvider {
@@ -484,6 +502,19 @@ index 7e444d3..eba4437 100644
      fn polish(
          &self,
          session_id: SessionId,
+@@ -2917,8 +2999,10 @@ mod tests {
+                 )
+                 .await;
+             }
+-            let mut context = DictationContext::default();
+-            context.llm = ProviderInvocation::new("guard", "custom_responses");
++            let mut context = DictationContext {
++                llm: ProviderInvocation::new("guard", "custom_responses"),
++                ..Default::default()
++            };
+             context.llm.model = Some("fixture-model".into());
+             context.polish.prior_turns = vec![
+                 crate::dictation_context::PolishHistoryTurn {
 diff --git a/crates/openless-core/src/dictation_context.rs b/crates/openless-core/src/dictation_context.rs
 index f7f01d3..615a334 100644
 --- a/crates/openless-core/src/dictation_context.rs
