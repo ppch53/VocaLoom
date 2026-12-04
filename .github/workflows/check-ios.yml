@@ -69,7 +69,6 @@ jobs:
         variant: [full, sidestore]
     env:
       VOCALOOM_IOS_VARIANT: ${{ matrix.variant }}
-      OPENLESS_DERIVED_DATA: ${{ runner.temp }}/vocaloom-${{ github.run_id }}-${{ matrix.variant }}
     defaults:
       run:
         working-directory: openless-all/ios
@@ -77,6 +76,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Prepare native build tools and dependencies
         run: |
+          echo "OPENLESS_DERIVED_DATA=$RUNNER_TEMP/vocaloom-$GITHUB_RUN_ID-$VOCALOOM_IOS_VARIANT" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun simctl list runtimes
