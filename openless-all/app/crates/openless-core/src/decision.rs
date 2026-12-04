@@ -11,6 +11,7 @@ use crate::host_document::LearnedRule;
 use crate::{BackendError, BackendErrorCode, SecretValue};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_CHAT_RESPONSE_BYTES: usize = 64 * 1024;
 const GEMINI_MODEL: &str = "gemini-decision-1";
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
@@ -582,10 +583,12 @@ async fn request_chat_decision(
         .send()
     };
     let mut response = send(&body).await.map_err(request_error)?;
-    if response.status() == reqwest::StatusCode::BAD_REQUEST {
+    if matches!(
+        response.status(),
+        reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::UNPROCESSABLE_ENTITY
+    ) {
         let status = response.status();
-        let error = response
-            .json::<Value>()
+        let error = read_chat_body(response)
             .await
             .map_err(|_| http_status_error(status))?;
         if !unsupported_chat_response_format(&error) {
@@ -596,12 +599,10 @@ async fn request_chat_decision(
             .remove("response_format");
         response = send(&body).await.map_err(request_error)?;
     }
-    let completion = successful_response(response)?
-        .json::<ChatCompletion>()
-        .await
-        .map_err(request_error)?;
     let invalid =
         || provider_error("Decision provider returned an invalid Chat Completions answer");
+    let bytes = read_chat_body(successful_response(response)?).await?;
+    let completion: ChatCompletion = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     let content = completion
         .choices
         .into_iter()
@@ -626,27 +627,76 @@ async fn request_chat_decision(
         .map_err(|_| invalid())
 }
 
-fn unsupported_chat_response_format(response: &Value) -> bool {
-    let error = &response["error"];
-    if error["param"] == "response_format" {
-        return true;
+async fn read_chat_body(mut response: reqwest::Response) -> Result<Vec<u8>, BackendError> {
+    let too_large = || provider_error("Decision provider returned a response over 64 KiB");
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_CHAT_RESPONSE_BYTES as u64)
+    {
+        return Err(too_large());
     }
-    error
-        .as_str()
-        .or_else(|| error["message"].as_str())
-        .is_some_and(|message| {
-            let message = message.to_ascii_lowercase();
-            message.contains("response_format")
-                && [
-                    "unsupported",
-                    "not supported",
-                    "unknown",
-                    "unrecognized",
-                    "not allowed",
-                ]
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(request_error)? {
+        if chunk.len() > MAX_CHAT_RESPONSE_BYTES - body.len() {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+fn unsupported_chat_response_format(body: &[u8]) -> bool {
+    let message = match serde_json::from_slice::<Value>(body) {
+        Ok(response) => {
+            let error = response.get("error").unwrap_or(&response);
+            if [error.get("code"), error.get("type")]
                 .into_iter()
-                .any(|reason| message.contains(reason))
-        })
+                .flatten()
+                .any(|kind| {
+                    matches!(
+                        kind.as_str(),
+                        Some(
+                            "invalid_api_key"
+                                | "authentication_error"
+                                | "permission_denied"
+                                | "unauthorized"
+                                | "forbidden"
+                        )
+                    )
+                })
+            {
+                return false;
+            }
+            if error["param"] == "response_format"
+                && matches!(
+                    error["code"].as_str(),
+                    None | Some(
+                        "unsupported_parameter" | "unknown_parameter" | "unsupported_value"
+                    )
+                )
+            {
+                return true;
+            }
+            error
+                .as_str()
+                .or_else(|| error["message"].as_str())
+                .or_else(|| response["message"].as_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default()
+        }
+        Err(_) => String::from_utf8_lossy(body).to_ascii_lowercase(),
+    };
+    message.contains("response_format")
+        && [
+            "unsupported",
+            "not supported",
+            "unknown parameter",
+            "unknown field",
+            "unrecognized",
+            "not allowed",
+        ]
+        .iter()
+        .any(|reason| message.contains(reason))
 }
 
 #[derive(Serialize)]
@@ -882,6 +932,10 @@ mod tests {
     }
 
     fn serve_mock_response(listener: &TcpListener, status: u16, response: Value) -> MockRequest {
+        serve_mock_body(listener, status, &response.to_string())
+    }
+
+    fn serve_mock_body(listener: &TcpListener, status: u16, response: &str) -> MockRequest {
         let (mut socket, _) = listener.accept().unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(5)))
@@ -908,7 +962,6 @@ mod tests {
         } else {
             serde_json::from_slice(&body).unwrap()
         };
-        let response = response.to_string();
         write!(
             socket,
             "HTTP/1.1 {status} Mock\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
@@ -1141,32 +1194,67 @@ mod tests {
 
     #[tokio::test]
     async fn chat_connection_retries_when_json_mode_is_unsupported() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base_url = format!("http://{}/api/v3", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
-            let first = serve_mock_response(
-                &listener,
+        for (status, response) in [
+            (
                 400,
-                json!({"error": {"message":"response_format is not supported"}}),
-            );
-            let second =
-                serve_mock_response(&listener, 200, chat_completion(r#"{"route":"reject"}"#));
-            (first, second)
-        });
-        let result = test_connection(
-            DecisionProtocol::OpenaiChat,
-            &base_url,
-            "fixture-model",
-            Ok(Some(SecretValue::new("fixture-key"))),
-        )
-        .await;
-        assert!(result.ok, "{:?}", result.message);
-        let (first, second) = server.join().unwrap();
-        assert!(first.headers.starts_with("post /api/v3/chat/completions "));
-        assert!(second.headers.starts_with("post /api/v3/chat/completions "));
-        assert!(first.body.get("response_format").is_some());
-        assert!(second.body.get("response_format").is_none());
-        assert_eq!(first.body["messages"], second.body["messages"]);
+                r#"{"error":{"message":"response_format is not supported"}}"#,
+            ),
+            (422, r#"{"message":"unknown parameter response_format"}"#),
+            (422, "response_format is not allowed"),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let base_url = format!("http://{}/api/v3", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let first = serve_mock_body(&listener, status, response);
+                let second =
+                    serve_mock_response(&listener, 200, chat_completion(r#"{"route":"reject"}"#));
+                (first, second)
+            });
+            let result = test_connection(
+                DecisionProtocol::OpenaiChat,
+                &base_url,
+                "fixture-model",
+                Ok(Some(SecretValue::new("fixture-key"))),
+            )
+            .await;
+            assert!(result.ok, "{:?}", result.message);
+            let (first, second) = server.join().unwrap();
+            assert!(first.headers.starts_with("post /api/v3/chat/completions "));
+            assert!(second.headers.starts_with("post /api/v3/chat/completions "));
+            assert!(first.body.get("response_format").is_some());
+            assert!(second.body.get("response_format").is_none());
+            assert_eq!(first.body["messages"], second.body["messages"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn chat_connection_preserves_auth_failures_and_caps_success_bodies() {
+        for (status, response) in [
+            (401, json!({"message":"response_format is not supported"})),
+            (
+                422,
+                json!({"error":{"param":"response_format","code":"invalid_api_key"}}),
+            ),
+            (200, chat_completion(&"a".repeat(MAX_CHAT_RESPONSE_BYTES))),
+        ] {
+            let (base_url, server) = mock_http(status, response);
+            let result = test_connection(
+                DecisionProtocol::OpenaiChat,
+                &base_url,
+                "fixture-model",
+                Ok(None),
+            )
+            .await;
+            assert!(!result.ok);
+            let message = result.message.unwrap();
+            let evidence = if status == 200 {
+                "64 KiB".to_string()
+            } else {
+                status.to_string()
+            };
+            assert!(message.contains(&evidence), "{message}");
+            server.join().unwrap();
+        }
     }
 
     #[tokio::test]
