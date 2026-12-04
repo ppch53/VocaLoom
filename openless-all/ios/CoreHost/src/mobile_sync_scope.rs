@@ -182,7 +182,7 @@ pub(super) fn require_restore_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openless_core::cloud_sync_e2ee_documents::{validate_sync_documents, SourceDevice};
+    use openless_core::cloud_sync_e2ee_documents::{parse_sync_documents, SourceDevice};
     use serde_json::json;
 
     const NOW: &str = "2026-12-04T00:00:00Z";
@@ -197,11 +197,12 @@ mod tests {
     }
 
     fn desktop_export() -> DocumentSet {
+        // Core v1 exports documents in (kind, id) order and includes a style
+        // definition even when the receiving device has no local copy.
         serde_json::from_value(json!({
             "schemaVersion":1,"exportedAt":NOW,
             "sourceDevice":{"id":"mac","os":"macos","arch":"aarch64","appVersion":"2.0.2"},
             "documents":[
-                document(DocumentKind::Dictionary, "first", json!({"id":"first","phrase":"Original","hits":9,"sortIndex":0})),
                 document(DocumentKind::Preferences, "activeStylePackId", json!("desktop.custom")),
                 document(DocumentKind::Preferences, "futurePortable", json!({"future":["kept",42]})),
                 document(DocumentKind::Preferences, "pipelineMode", json!("traditional")),
@@ -212,9 +213,27 @@ mod tests {
                 document(DocumentKind::ProviderCredentials, "llm:desktop-channel", json!({
                     "channelId":"desktop-channel","namespace":"llm","accounts":{"ark.api_key":"fixture-desktop-secret"}
                 })),
+                document(DocumentKind::Dictionary, "first", json!({"id":"first","phrase":"Original","hits":9,"sortIndex":0})),
+                document(DocumentKind::StylePacks, "desktop.custom", json!({
+                    "pack":{
+                        "id":"desktop.custom","name":"Desktop style","description":"Fixture style",
+                        "version":"1.0.0","kind":"imported","baseMode":"structured","enabled":true,
+                        "prompt":"Format the transcript.","selectionPrompt":"Format the selection.",
+                        "voiceEditPrompt":"Apply the requested edit.","examples":[],"tags":[]
+                    },"icon":null
+                })),
+                document(DocumentKind::History, "desktop-history", json!({
+                    "id":"desktop-history","createdAt":NOW,"rawTranscript":"Fixture history",
+                    "finalText":"Fixture history","mode":"structured","stylePackId":"desktop.custom",
+                    "insertStatus":"inserted","hasAudioRecording":false,"sortIndex":0
+                })),
                 document(DocumentKind::DeviceProfile, "android-other", json!({
                     "device":SourceDevice{id:"android-other".into(), os:"android".into(), arch:"aarch64".into(), app_version:"2.0.2".into()},
                     "preferences":{"microphoneDeviceName":"Android-only input"},"channels":[],"providerCredentials":[],"windowPositions":[]
+                })),
+                document(DocumentKind::DeviceProfile, "mac", json!({
+                    "device":SourceDevice{id:"mac".into(), os:"macos".into(), arch:"aarch64".into(), app_version:"2.0.2".into()},
+                    "preferences":{"localAsrActiveModel":"fixture-local-model"},"channels":[],"providerCredentials":[],"windowPositions":[]
                 }))
             ], "tombstones":[]
         })).unwrap()
@@ -228,17 +247,16 @@ mod tests {
     fn mac_ios_android_unedited_wire_round_trip_is_exact() {
         let original = desktop_export();
         let version = revision("4");
-        let mac = validate_sync_documents(original.clone(), version).unwrap();
+        let wire = serde_json::to_vec(&original).unwrap();
+        let mac = parse_sync_documents(&wire, version).unwrap();
         let ios = ScopedEdits::default()
             .apply(mac.documents(), mac.documents(), version, NOW)
             .unwrap();
-        let android = validate_sync_documents(
-            serde_json::from_slice(&serde_json::to_vec(&ios).unwrap()).unwrap(),
-            version,
-        )
-        .unwrap();
+        let ios_wire = serde_json::to_vec(&ios).unwrap();
+        let android = parse_sync_documents(&ios_wire, version).unwrap();
         assert_eq!(android.documents(), mac.documents());
         assert_eq!(ios, original);
+        assert!(ios_wire == wire, "unedited wire bytes changed");
     }
 
     #[test]
@@ -255,31 +273,32 @@ mod tests {
         let updated = edits
             .apply(&original, &original, revision("4"), NOW)
             .unwrap();
-        assert_eq!(&updated.documents[1..], &original.documents[1..]);
-        assert_eq!(
-            updated.documents[0].value,
-            json!({"id":"first","phrase":"VocaLoom","hits":9,"sortIndex":0})
-        );
-        assert_eq!(updated.tombstones, original.tombstones);
+        let mut expected = original;
+        first_dictionary(&mut expected).value["phrase"] = json!("VocaLoom");
+        assert_eq!(updated, expected);
     }
 
     #[test]
     fn missing_style_and_future_preferences_survive_a_local_fallback() {
         let original = desktop_export();
-        let fallback = "builtin.raw";
-        assert_ne!(original.documents[1].value, json!(fallback));
         let exported = ScopedEdits::default()
             .apply(&original, &original, revision("4"), NOW)
             .unwrap();
-        assert_eq!(exported.documents[1].value, json!("desktop.custom"));
-        assert_eq!(exported.documents[2].value, json!({"future":["kept",42]}));
+        assert_eq!(exported, original);
+    }
+
+    fn first_dictionary(set: &mut DocumentSet) -> &mut LogicalDocument {
+        set.documents
+            .iter_mut()
+            .find(|doc| doc.kind == DocumentKind::Dictionary && doc.id == "first")
+            .unwrap()
     }
 
     #[test]
     fn explicit_tombstones_do_not_cover_missing_fields_or_concurrent_rewrites() {
         let original = desktop_export();
         let mut changed = original.clone();
-        changed.documents[0].value["phrase"] = json!("edited remotely");
+        first_dictionary(&mut changed).value["phrase"] = json!("edited remotely");
         let mut edits = ScopedEdits::default();
         assert_eq!(
             edits.delete(
@@ -304,7 +323,11 @@ mod tests {
             .unwrap();
         assert_eq!(updated.tombstones.len(), 1);
         assert_eq!(updated.tombstones[0].id, "first");
-        assert_eq!(updated.documents, original.documents[1..]);
+        let mut expected = original;
+        expected
+            .documents
+            .retain(|doc| !(doc.kind == DocumentKind::Dictionary && doc.id == "first"));
+        assert_eq!(updated.documents, expected.documents);
     }
 
     #[test]
@@ -332,22 +355,29 @@ fn opening_ios_preserves_portable_values_and_uses_missing_style_fallback() {
     use crate::{host, ol_ios_destroy};
     use std::sync::Arc;
 
-    let directory = tempfile::tempdir().unwrap();
-    let preferences_path = directory.path().join("preferences.json");
     let mut preserved =
         serde_json::to_value(openless_core::shared_types::UserPreferences::default()).unwrap();
     preserved["activeStylePackId"] = serde_json::json!("desktop.not-installed-on-ios");
     preserved["streamingInsert"] = serde_json::json!(true);
     preserved["futurePortable"] = serde_json::json!({"keep": true});
-    let original = serde_json::to_vec_pretty(&preserved).unwrap();
-    std::fs::write(&preferences_path, &original).unwrap();
-    let (handle, _) = open_at(directory.path(), false, Arc::new(MemoryVault::default()));
-    let owner = host(handle).unwrap();
-    assert_eq!(owner.runtime_style_id(), "builtin.raw");
-    assert_eq!(
-        owner.backend.get_preferences().active_style_pack_id,
-        "desktop.not-installed-on-ios"
-    );
-    assert_eq!(std::fs::read(&preferences_path).unwrap(), original);
-    ol_ios_destroy(handle);
+    let mut legacy = preserved.clone();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("streamingInsertDefaultMigrated");
+    for preferences in [preserved, legacy] {
+        let directory = tempfile::tempdir().unwrap();
+        let preferences_path = directory.path().join("preferences.json");
+        let original = serde_json::to_vec_pretty(&preferences).unwrap();
+        std::fs::write(&preferences_path, &original).unwrap();
+        let (handle, _) = open_at(directory.path(), false, Arc::new(MemoryVault::default()));
+        let owner = host(handle).unwrap();
+        assert_eq!(owner.runtime_style_id(), "builtin.raw");
+        assert_eq!(
+            owner.backend.get_preferences().active_style_pack_id,
+            "desktop.not-installed-on-ios"
+        );
+        assert_eq!(std::fs::read(&preferences_path).unwrap(), original);
+        ol_ios_destroy(handle);
+    }
 }

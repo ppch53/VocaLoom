@@ -1,5 +1,5 @@
 diff --git a/crates/openless-core/src/api.rs b/crates/openless-core/src/api.rs
-index 4a617a31..22d46d45 100644
+index 4a617a3..1bd1cd8 100644
 --- a/crates/openless-core/src/api.rs
 +++ b/crates/openless-core/src/api.rs
 @@ -138,7 +138,15 @@ enum DictationContextPurpose {
@@ -18,7 +18,45 @@ index 4a617a31..22d46d45 100644
      session_id: SessionId,
      resources: Arc<crate::voice_session::VoiceResourceHold>,
      inserter: Arc<dyn TextInserter>,
-@@ -2604,6 +2612,8 @@ pub struct AsrUsage {
+@@ -1762,15 +1770,33 @@ pub struct BackendRepositories {
+ 
+ impl BackendRepositories {
+     pub fn open(data_dir: &std::path::Path) -> Result<Self, BackendError> {
+-        let preferences = Arc::new(PreferencesStore::open(data_dir.join("preferences.json"))?);
++        Self::open_with_startup_reconciliation(data_dir, true)
++    }
++
++    /// An iOS device can lack styles referenced by a restored document.
++    /// Keep its local fallback at runtime and preserve the portable preferences.
++    pub fn open_for_ios(data_dir: &std::path::Path) -> Result<Self, BackendError> {
++        Self::open_with_startup_reconciliation(data_dir, false)
++    }
++
++    fn open_with_startup_reconciliation(
++        data_dir: &std::path::Path,
++        reconcile_defaults: bool,
++    ) -> Result<Self, BackendError> {
++        let preferences = Arc::new(PreferencesStore::open_with_streaming_migration(
++            data_dir.join("preferences.json"),
++            reconcile_defaults,
++        )?);
+         let style_packs = Arc::new(
+             StylePackStore::at_data_dir_with_preferences(data_dir, &preferences.get())
+                 .unwrap_or_else(|_| StylePackStore::in_memory()),
+         );
+         let mut preference_snapshot = preferences.get();
+-        if !crate::cloud_sync_e2ee_store::gate::recovery_pending_for_path(
+-            &data_dir.join("preferences.json"),
+-        ) && sync_style_pack_preferences(&mut preference_snapshot, &style_packs.list()?)
++        if reconcile_defaults
++            && !crate::cloud_sync_e2ee_store::gate::recovery_pending_for_path(
++                &data_dir.join("preferences.json"),
++            )
++            && sync_style_pack_preferences(&mut preference_snapshot, &style_packs.list()?)
+         {
+             preferences.set(preference_snapshot)?;
+         }
+@@ -2604,6 +2630,8 @@ pub struct AsrUsage {
      pub last_local: Option<bool>,
  }
  
@@ -27,7 +65,7 @@ index 4a617a31..22d46d45 100644
  pub struct OpenLessBackend {
      config: BackendConfig,
      startup_error: Option<BackendError>,
-@@ -2658,7 +2668,7 @@ pub struct OpenLessBackend {
+@@ -2658,7 +2686,7 @@ pub struct OpenLessBackend {
      /// capture can be collected at the stop boundary. Mirrors
      /// `voice_activation_session`: a slot, not a per-session map, because a
      /// second dictation can never overlap the first on one instance.
@@ -36,7 +74,7 @@ index 4a617a31..22d46d45 100644
  }
  
  struct VoiceActivationHandoffGuard {
-@@ -3442,6 +3452,7 @@ impl OpenLessBackend {
+@@ -3442,6 +3470,7 @@ impl OpenLessBackend {
                      Arc::clone(&deps.credential_store),
                      Arc::clone(&marketplace),
                      github_client_id,
@@ -44,7 +82,7 @@ index 4a617a31..22d46d45 100644
                      BackendEventPublisher::new(Arc::clone(&events)),
                      Arc::clone(&deps.task_spawner),
                  )?;
-@@ -8020,6 +8031,59 @@ impl OpenLessBackend {
+@@ -8020,6 +8049,59 @@ impl OpenLessBackend {
          pending.clone()
      }
  
@@ -104,7 +142,7 @@ index 4a617a31..22d46d45 100644
      /// Undo removes only the dictionary entry created by this observation.
      pub fn undo_auto_learned(&self, id: &str) -> Result<bool, BackendError> {
          let snapshot = {
-@@ -8284,6 +8348,7 @@ impl OpenLessBackend {
+@@ -8284,6 +8366,7 @@ impl OpenLessBackend {
              .expect("dictation host context lock poisoned") =
              Some((session_id, Arc::clone(&host_context)));
          Ok(DictationReservation {
@@ -112,7 +150,7 @@ index 4a617a31..22d46d45 100644
              session_id,
              resources: starting_resources,
              inserter,
-@@ -8302,12 +8367,31 @@ impl OpenLessBackend {
+@@ -8302,12 +8385,31 @@ impl OpenLessBackend {
          self.start_reserved_dictation(reservation, options).await
      }
  
@@ -144,7 +182,7 @@ index 4a617a31..22d46d45 100644
              session_id,
              resources: starting_resources,
              inserter,
-@@ -8330,7 +8414,14 @@ impl OpenLessBackend {
+@@ -8330,7 +8432,14 @@ impl OpenLessBackend {
              )
              .await
          {
@@ -160,7 +198,7 @@ index 4a617a31..22d46d45 100644
              Err(error) => {
                  self.schedule_pending_audio_capture_discard(pending_capture.take());
                  self.mark_dictation_failed(session_id, &error);
-@@ -9930,7 +10021,19 @@ impl OpenLessBackend {
+@@ -9930,7 +10039,19 @@ impl OpenLessBackend {
          purpose: DictationContextPurpose,
          host_context: &dyn HostContextAdapter,
      ) -> Result<DictationContext, BackendError> {
@@ -181,7 +219,7 @@ index 4a617a31..22d46d45 100644
          let capture_learning_key = preferences.vocabulary_learning_enabled
              && purpose == DictationContextPurpose::Dictation
              && options.insert_text
-@@ -13390,6 +13493,48 @@ mod tests {
+@@ -13390,6 +13511,48 @@ mod tests {
          let _ = std::fs::remove_dir_all(data_dir);
      }
  
@@ -1099,3 +1137,73 @@ index ba1acdd8..6cc71334 100644
      pub async fn cloud_sync_e2ee_configure_server(
          &self,
          origin: Option<String>,
+diff --git a/crates/openless-core/src/preferences.rs b/crates/openless-core/src/preferences.rs
+index a76f075..3c64c6a 100644
+--- a/crates/openless-core/src/preferences.rs
++++ b/crates/openless-core/src/preferences.rs
+@@ -13,7 +13,10 @@ fn persistence_error(operation: impl Into<String>) -> BackendError {
+     BackendError::new(BackendErrorCode::Persistence, operation)
+ }
+ 
+-fn read_preferences(path: &Path) -> Result<UserPreferences, BackendError> {
++fn read_preferences(
++    path: &Path,
++    persist_streaming_migration: bool,
++) -> Result<UserPreferences, BackendError> {
+     let read_only = crate::cloud_sync_e2ee_store::gate::recovery_pending_for_path(path);
+     if !path.exists() {
+         return Ok(UserPreferences::default());
+@@ -69,7 +72,7 @@ fn read_preferences(path: &Path) -> Result<UserPreferences, BackendError> {
+                 .and_then(|flag| flag.as_bool())
+         })
+         .unwrap_or(false);
+-    if !streaming_default_migrated && !read_only {
++    if persist_streaming_migration && !streaming_default_migrated && !read_only {
+         match preferences_json_preserving_unknown(path, &preferences)
+             .and_then(|value| {
+                 serde_json::to_vec_pretty(&value)
+@@ -208,17 +211,24 @@ pub struct PreferencesStore {
+ impl PreferencesStore {
+     /// Opens a preferences document at a host-selected path.
+     pub fn open(path: impl Into<PathBuf>) -> Result<Self, BackendError> {
++        Self::open_with_streaming_migration(path, true)
++    }
++
++    pub(crate) fn open_with_streaming_migration(
++        path: impl Into<PathBuf>,
++        persist_streaming_migration: bool,
++    ) -> Result<Self, BackendError> {
+         let path = path.into();
+         if path.as_os_str().is_empty() {
+             return Err(persistence_error("preferences path is empty"));
+         }
+         let preferences = if crate::cloud_sync_e2ee_store::gate::recovery_pending_for_path(&path) {
+-            read_preferences(&path)?
++            read_preferences(&path, persist_streaming_migration)?
+         } else {
+             crate::cloud_sync_e2ee_store::gate::with_registered_mutation(
+                 &path,
+                 crate::cloud_sync_e2ee_store::gate::ChangeOrigin::User,
+-                || read_preferences(&path),
++                || read_preferences(&path, persist_streaming_migration),
+             )?
+         };
+         Ok(Self {
+@@ -409,7 +419,7 @@ mod tests {
+         )
+         .expect("write legacy preferences");
+ 
+-        let preferences = read_preferences(&path).expect("read preferences");
++        let preferences = read_preferences(&path, true).expect("read preferences");
+         assert!(preferences.streaming_insert);
+         assert!(preferences.streaming_insert_default_migrated);
+ 
+@@ -431,7 +441,7 @@ mod tests {
+         }"#;
+         fs::write(&path, original).expect("write corrupt preferences");
+ 
+-        let preferences = read_preferences(&path).expect("salvage preferences");
++        let preferences = read_preferences(&path, true).expect("salvage preferences");
+         assert_eq!(preferences.active_asr_provider, "preserved-provider");
+ 
+         let backups = fs::read_dir(&directory)

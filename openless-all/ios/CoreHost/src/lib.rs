@@ -537,7 +537,7 @@ fn create_with_marketplace(
     config.data_dir = std::fs::canonicalize(&config.data_dir)
         .map_err(|_| error(BackendErrorCode::Persistence, "data directory is unavailable"))?;
     translation_targets::migrate(&config.data_dir)?;
-    let repos = BackendRepositories::open(&config.data_dir)?;
+    let repos = BackendRepositories::open_for_ios(&config.data_dir)?;
     let spawner = Arc::new(Spawner(runtime.handle().clone()));
     let transcription = Arc::new(TranscriptionRouter::default());
     let cloud_asr = Arc::new(SharedCloudTranscriptionEngine::with_task_spawner(
