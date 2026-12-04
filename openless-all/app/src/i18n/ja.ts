@@ -1343,6 +1343,7 @@ export const ja: typeof zhCN = {
     vocabularyLearning: {
       autoLearn: '自動学習',
       decisionProvider: '判定プロバイダー',
+      decisionOpenaiChat: 'OpenAI 互換の Chat Completions（テキストのみ）',
       decisionModelId: 'モデル ID',
       decisionAudio: '音声対応',
       decisionText: 'テキストのみ',

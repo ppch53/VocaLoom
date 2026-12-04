@@ -1335,6 +1335,7 @@ export const ko: typeof zhCN = {
     vocabularyLearning: {
       autoLearn: '자동 학습',
       decisionProvider: '판정 제공업체',
+      decisionOpenaiChat: 'OpenAI 호환 Chat Completions (텍스트 전용)',
       decisionModelId: '모델 ID',
       decisionAudio: '오디오 지원',
       decisionText: '텍스트만',

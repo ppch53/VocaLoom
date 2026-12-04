@@ -2785,8 +2785,9 @@ impl CoreEditObservationSink {
             )
             .await
             .unwrap_or_else(|error| {
-                log::info!("[learn-decision] fallback=temporary error={error}");
-                LearningRoute::Temporary
+                let route = self.decision_settings.fallback_route();
+                log::info!("[learn-decision] fallback={route:?} error={error}");
+                route
             });
             let _settings = self
                 .settings_write_gate
