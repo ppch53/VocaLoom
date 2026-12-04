@@ -34,6 +34,34 @@ fn websocket_endpoint_keeps_the_gateway_prefix_and_sets_transcription_intent() {
     assert!(endpoint("wss://user:secret@example.test/v1/realtime").is_err());
 }
 
+#[test]
+fn preview_offsets_are_character_based_and_an_item_reset_keeps_the_session_budget() {
+    let mut progress = TranscriptProgress {
+        delta_bytes: MAX_TRANSCRIPT_BYTES - 4,
+        ..Default::default()
+    };
+    progress.queue("你").unwrap();
+    progress.publish(&TranscriptCapture::default()).unwrap();
+    assert_eq!(progress.preview_offset, 1);
+    progress.queue("a").unwrap();
+
+    progress.reset_preview();
+    let error = progress.queue("private text").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "OpenAI Realtime transcript exceeded the session size limit"
+    );
+    assert_eq!(progress.delta_bytes, MAX_TRANSCRIPT_BYTES);
+    assert_eq!(progress.preview_offset, 0);
+    assert!(progress.pending.is_empty());
+}
+
+#[test]
+fn final_transcript_size_is_checked_before_copying_or_trimming() {
+    assert!(check_transcript_size(MAX_TRANSCRIPT_BYTES).is_ok());
+    assert!(check_transcript_size(MAX_TRANSCRIPT_BYTES + 1).is_err());
+}
+
 #[tokio::test]
 async fn streams_resampled_pcm_and_uses_the_authoritative_committed_transcript() {
     tokio::time::timeout(Duration::from_secs(8), async {

@@ -28,6 +28,9 @@ const NAME: &str = "OpenAI Realtime transcription";
 const SAMPLE_RATE: u32 = 24_000;
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 const FINAL_TIMEOUT: Duration = Duration::from_secs(20);
+const PREVIEW_INTERVAL: Duration = Duration::from_millis(100);
+// A ten-minute session should fit comfortably, even with multibyte text.
+const MAX_TRANSCRIPT_BYTES: usize = 128 * 1024;
 
 pub(crate) struct OpenaiRealtimeASR(StreamingPcm);
 
@@ -159,11 +162,16 @@ async fn transcribe(
     let mut sent_samples = 0;
     let mut duration_ms = None;
     let mut item_id = None;
-    let mut preview = String::new();
+    let mut progress = TranscriptProgress::default();
+    let mut next_preview = Instant::now();
     let mut deadline = Instant::now() + Duration::from_secs(600) + FINAL_TIMEOUT;
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(deadline) => bail!("OpenAI Realtime transcription timed out"),
+            _ = tokio::time::sleep_until(next_preview), if !progress.pending.is_empty() => {
+                progress.publish(partials.as_ref())?;
+                next_preview = Instant::now() + PREVIEW_INTERVAL;
+            }
             event = read_event(socket) => {
                 let event = event?;
                 let id = event["item_id"].as_str();
@@ -171,7 +179,7 @@ async fn transcribe(
                     Some("input_audio_buffer.committed") if duration_ms.is_some() => {
                         if let Some(id) = id {
                             if item_id.as_deref() != Some(id) {
-                                preview.clear();
+                                progress.reset_preview();
                             }
                             item_id = Some(id.to_owned());
                         }
@@ -179,15 +187,17 @@ async fn transcribe(
                     Some("conversation.item.input_audio_transcription.delta")
                         if item_id.is_none() || item_id.as_deref() == id => {
                         if let Some(delta) = event["delta"].as_str() {
-                            item_id = id.map(str::to_owned);
-                            preview.push_str(delta);
-                            partials.publish(TextStreamChunk {text: preview.clone(), offset: 0})
-                                .map_err(|_| anyhow::anyhow!("OpenAI Realtime preview delivery failed"))?;
+                            if item_id.is_none() {
+                                item_id = id.map(str::to_owned);
+                            }
+                            progress.queue(delta)?;
                         }
                     }
                     Some("conversation.item.input_audio_transcription.completed")
                         if duration_ms.is_some() && (item_id.is_none() || item_id.as_deref() == id) => {
                         let text = event["transcript"].as_str().context("missing OpenAI Realtime transcript")?;
+                        check_transcript_size(text.len())?;
+                        progress.publish(partials.as_ref())?;
                         return Ok(RawTranscript {text: text.trim().to_owned(), duration_ms: duration_ms.unwrap()});
                     }
                     _ => {}
@@ -217,6 +227,46 @@ async fn transcribe(
             }
         }
     }
+}
+
+#[derive(Default)]
+struct TranscriptProgress {
+    delta_bytes: usize,
+    preview_offset: u64,
+    pending: String,
+}
+
+impl TranscriptProgress {
+    fn queue(&mut self, text: &str) -> Result<()> {
+        let total = self.delta_bytes + text.len();
+        check_transcript_size(total)?;
+        self.pending.push_str(text);
+        self.delta_bytes = total;
+        Ok(())
+    }
+
+    fn reset_preview(&mut self) {
+        self.preview_offset = 0;
+        self.pending.clear();
+    }
+
+    fn publish(&mut self, sink: &dyn TextStreamSink) -> Result<()> {
+        if self.pending.is_empty() {
+            return Ok(());
+        }
+        let text = std::mem::take(&mut self.pending);
+        let offset = self.preview_offset;
+        self.preview_offset += text.chars().count() as u64;
+        sink.publish(TextStreamChunk { text, offset })
+            .map_err(|_| anyhow::anyhow!("OpenAI Realtime preview delivery failed"))
+    }
+}
+
+fn check_transcript_size(bytes: usize) -> Result<()> {
+    if bytes > MAX_TRANSCRIPT_BYTES {
+        bail!("OpenAI Realtime transcript exceeded the session size limit");
+    }
+    Ok(())
 }
 
 fn resample(resampler: &mut SpeechResampler, pcm: &[u8], finish: bool) -> Vec<i16> {
