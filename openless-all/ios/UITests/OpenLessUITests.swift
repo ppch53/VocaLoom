@@ -9,8 +9,9 @@ final class OpenLessUITests: XCTestCase {
     XCUIDevice.shared.orientation = .portrait
   }
 
-  private func launch() -> XCUIApplication {
+  private func launch(arguments: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
+    app.launchArguments = arguments
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
     return app
@@ -174,6 +175,46 @@ final class OpenLessUITests: XCTestCase {
     app.terminate()
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+  }
+
+  func testAdaptiveNavigationSmoke() {
+    let app = launch()
+    let sidebarSettings = app.descendants(matching: .any).matching(identifier: "sidebar-2").firstMatch
+    let iPad = min(app.frame.width, app.frame.height) >= 700
+    if iPad {
+      XCUIDevice.shared.orientation = .landscapeLeft
+      XCTAssertTrue(sidebarSettings.waitForExistence(timeout: 10), app.debugDescription)
+      XCTAssertFalse(app.tabBars["primaryDock"].exists)
+      for page in [1, 3, 4, 2, 0] {
+        let row = app.descendants(matching: .any).matching(identifier: "sidebar-\(page)").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+      }
+      capture(app, name: "ipad-regular-sidebar")
+      app.terminate()
+      let narrowApp = launch(arguments: ["--test-compact-ipad"])
+      verifyCompactNavigation(narrowApp)
+      XCTAssertLessThan(narrowApp.tabBars["primaryDock"].frame.width, 430)
+      capture(narrowApp, name: "ipad-390-point-compact-dock")
+    } else {
+      verifyCompactNavigation(app)
+      capture(app, name: "iphone-compact-dock")
+    }
+  }
+
+  private func verifyCompactNavigation(_ app: XCUIApplication) {
+    let dock = app.tabBars["primaryDock"]
+    XCTAssertTrue(dock.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "sidebar-2").firstMatch.exists)
+    func tap(_ item: XCUIElement) {
+      XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+      item.tap()
+    }
+    tap(dock.buttons["dockTab-1"].firstMatch)
+    tap(dock.buttons["dockTab-2"].firstMatch)
+    tap(app.tabBars["styleDock"].buttons["dockStyles"].firstMatch)
+    tap(dock.buttons["dockDictionary"].firstMatch)
+    tap(dock.buttons["dockTab-0"].firstMatch)
   }
 
   func testDeveloperModeReloadStartsWithoutLLMAndCanExit() {

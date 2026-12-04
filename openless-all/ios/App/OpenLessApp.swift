@@ -3,14 +3,28 @@ import SwiftUI
 import UIKit
 
 @main
-struct OpenLessApp: App {
+struct VocaLoomApp: App {
   @UIApplicationDelegateAdaptor(KeyboardVoiceAppDelegate.self) private var voiceLifecycle
   @StateObject private var controller = AppController.shared
   @State private var selectedTab = 0
   @Environment(\.scenePhase) private var scenePhase
+
+  @ViewBuilder private var windowContent: some View {
+    let root = RootView(controller: controller, tab: $selectedTab)
+    #if DEBUG && targetEnvironment(simulator)
+    if ProcessInfo.processInfo.arguments.contains("--test-compact-ipad") {
+      root.environment(\.horizontalSizeClass, .compact).frame(width: 390)
+    } else {
+      root
+    }
+    #else
+    root
+    #endif
+  }
+
   var body: some Scene {
     WindowGroup {
-      RootView(controller: controller, tab: $selectedTab)
+      windowContent
         .id(controller.runtimeID)
         .overlay { if controller.restarting { ProgressView("正在重载应用…").padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20)) } }
         .tint(AppDesign.accent)
@@ -41,56 +55,51 @@ struct RootView: View {
   @State private var styleSection = StyleLibrarySection.library
   @State private var keyboardVisible = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+  private struct Destination: Identifiable {
+    let id: Int
+    let title: LocalizedStringKey
+    let icon: String
+  }
+
+  private let destinations = [
+    Destination(id: 0, title: "概览", icon: "chart.bar.xaxis"),
+    Destination(id: 1, title: "历史", icon: "clock"),
+    Destination(id: 3, title: "词典", icon: "character.book.closed"),
+    Destination(id: 4, title: "风格", icon: "sparkles"),
+    Destination(id: 2, title: "设置", icon: "slider.horizontal.3")
+  ]
+
+  static func usesSidebar(for size: UserInterfaceSizeClass?) -> Bool { size == .regular }
+
   private var dockVisible: Bool { !keyboardVisible && !(tab == 0 && !homePath.isEmpty) }
+
   var body: some View {
-    // Keep the selected page and its navigation chrome visible from the first
-    // frame. Fading a whole NavigationStack exposes UIKit's blank tab backing.
-    TabView(selection: $tab) {
-      NavigationStack(path: $homePath) {
-        HomeView(controller: controller)
-          .navigationDestination(for: HomeRoute.self) { route in
-            switch route {
-            case .keyboard: KeyboardTrialView(controller: controller)
-            case .installation: KeyboardInstallationView(controller: controller)
-            }
-          }
+    Group {
+      if Self.usesSidebar(for: horizontalSizeClass) {
+        sidebar
+      } else {
+        compactNavigation
       }
-        .toolbar(.hidden, for: .tabBar)
-        .tabItem { Label("概览", systemImage: "chart.bar.xaxis") }.tag(0)
-      NavigationStack { HistoryView(controller: controller, library: controller.library) }
-        .toolbar(.hidden, for: .tabBar)
-        .tabItem { Label("历史", systemImage: "clock") }.tag(1)
-      NavigationStack { VocabularyView(library: controller.library, controller: controller) }
-        .toolbar(.hidden, for: .tabBar)
-        .tabItem { Label("词典", systemImage: "character.book.closed") }.tag(3)
-      NavigationStack { StyleLibrarySettingsDestination(controller: controller, section: $styleSection) }
-        .toolbar(.hidden, for: .tabBar)
-        .tabItem { Label("风格", systemImage: "sparkles") }.tag(4)
-      NavigationStack { SettingsView(controller: controller, onOpenStyles: { tab = 4 }) }
-        .toolbar(.hidden, for: .tabBar)
-        .tabItem { Label("设置", systemImage: "slider.horizontal.3") }.tag(2)
     }
-      .toolbar(.hidden, for: .tabBar)
-    .background(DockSafeAreaBridge(height: dockVisible ? 78 : 0).frame(width: 0, height: 0))
-    // One persistent dock instance: fading it avoids a second copy (and duplicate
-    // accessibility elements) when the keyboard hides and shows in quick succession.
-    .overlay(alignment: .bottom) {
-      ZStack(alignment: .bottom) {
-        DockScrim()
-        ProductDock(tab: $tab, section: $styleSection, hapticsEnabled: controller.preferences.haptics)
-          .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
-      }
-      .opacity(dockVisible ? 1 : 0)
-      .allowsHitTesting(dockVisible)
-      .accessibilityHidden(!dockVisible)
-    }
-    .animation(ProductMotion.resolve(ProductMotion.quick, reduce: reduceMotion), value: dockVisible)
     .background(AppDesign.canvas)
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
       DispatchQueue.main.async { keyboardVisible = true }
     }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
       DispatchQueue.main.async { keyboardVisible = false }
+    }
+    .onChange(of: controller.shortcutRecording) { recording in
+      if recording { tab = 0; homePath.removeAll() }
+    }
+    .overlay(alignment: .top) {
+      if controller.shortcutCopied {
+        Label("转写已复制", systemImage: "checkmark.circle")
+          .font(.subheadline).padding(.horizontal, 16).padding(.vertical, 10)
+          .background(.regularMaterial, in: Capsule())
+          .padding(.top, 12).allowsHitTesting(false)
+          .accessibilityIdentifier("shortcutCopied")
+      }
     }
     .onOpenURL { url in
       guard url.scheme == "vocaloom-ios" else { return }
@@ -104,5 +113,73 @@ struct RootView: View {
       if value == nil { controller.closeHostActivation() }
     })) { _ in HostVoiceActivationView(controller: controller) }
   }
+
+  private var sidebar: some View {
+    NavigationSplitView {
+      List(selection: Binding<Int?>(get: { tab }, set: { if let selection = $0 { tab = selection } })) {
+        ForEach(destinations) { destination in
+          Label(destination.title, systemImage: destination.icon)
+            .tag(destination.id).accessibilityIdentifier("sidebar-\(destination.id)")
+        }
+      }
+      .listStyle(.sidebar)
+      .navigationTitle("VocaLoom")
+      .navigationSplitViewColumnWidth(min: 200, ideal: 245, max: 300)
+    } detail: {
+      page(tab)
+        .frame(maxWidth: 780)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(AppDesign.canvas)
+    }
+    .navigationSplitViewStyle(.balanced)
+  }
+
+  private var compactNavigation: some View {
+    TabView(selection: $tab) {
+      ForEach(destinations) { destination in
+        page(destination.id)
+          .toolbar(.hidden, for: .tabBar)
+          .tabItem { Label(destination.title, systemImage: destination.icon) }
+          .tag(destination.id)
+      }
+    }
+    .toolbar(.hidden, for: .tabBar)
+    .background(DockSafeAreaBridge(height: dockVisible ? 78 : 0).frame(width: 0, height: 0))
+    .overlay(alignment: .bottom) {
+      ZStack(alignment: .bottom) {
+        DockScrim()
+        ProductDock(tab: $tab, section: $styleSection, hapticsEnabled: controller.preferences.haptics)
+          .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
+      }
+      .opacity(dockVisible ? 1 : 0)
+      .allowsHitTesting(dockVisible)
+      .accessibilityHidden(!dockVisible)
+    }
+    .animation(ProductMotion.resolve(ProductMotion.quick, reduce: reduceMotion), value: dockVisible)
+  }
+
+  @ViewBuilder private func page(_ destination: Int) -> some View {
+    switch destination {
+    case 1:
+      NavigationStack { HistoryView(controller: controller, library: controller.library) }
+    case 2:
+      NavigationStack { SettingsView(controller: controller, onOpenStyles: { tab = 4 }) }
+    case 3:
+      NavigationStack { VocabularyView(library: controller.library, controller: controller) }
+    case 4:
+      NavigationStack { StyleLibrarySettingsDestination(controller: controller, section: $styleSection) }
+    default:
+      NavigationStack(path: $homePath) {
+        HomeView(controller: controller)
+          .navigationDestination(for: HomeRoute.self) { route in
+            switch route {
+            case .keyboard: KeyboardTrialView(controller: controller)
+            case .installation: KeyboardInstallationView(controller: controller)
+            }
+          }
+      }
+    }
+  }
+
 }
 

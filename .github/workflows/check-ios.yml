@@ -101,17 +101,6 @@ jobs:
             "$OPENLESS_DERIVED_DATA/Build/Products/Release-iphoneos/VocaLoom.app" \
             "$RUNNER_TEMP/VocaLoom-$VOCALOOM_IOS_VARIANT-${{ github.run_id }}-unsigned.ipa"
           git diff --exit-code -- VocaLoom.xcodeproj Config
-      - name: Run AppTests on an isolated iPhone simulator
-        run: |
-          source scripts/ios-variant.sh
-          runtime=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS")] | last | .identifier')
-          type=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone "))] | first | .identifier')
-          device=$(xcrun simctl create "VocaLoom-$VOCALOOM_IOS_VARIANT-${{ github.run_id }}" "$type" "$runtime")
-          trap 'xcrun simctl delete "$device"' EXIT
-          xcodebuild -project "$VOCALOOM_PROJECT.xcodeproj" -scheme VocaLoom \
-            -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$OPENLESS_DERIVED_DATA" \
-            -parallel-testing-enabled NO -only-testing:VocaLoomAppTests \
-            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
       - name: Record the unsigned keyboard size
         run: |
           keyboard="$OPENLESS_DERIVED_DATA/Build/Products/Release-iphoneos/VocaLoom.app/PlugIns/VocaLoomKeyboard.appex"
@@ -125,5 +114,11 @@ jobs:
             ${{ runner.temp }}/VocaLoom-${{ matrix.variant }}-${{ github.run_id }}-unsigned.ipa
             ${{ runner.temp }}/keyboard-${{ matrix.variant }}-${{ github.run_id }}.bytes
           if-no-files-found: error
+      - name: Run AppTests on an isolated iPhone simulator
+        run: bash scripts/ci-simulator.sh iPhone app
+      - name: Smoke-test compact iPhone navigation
+        run: bash scripts/ci-simulator.sh iPhone smoke
+      - name: Smoke-test regular-width iPad navigation
+        run: bash scripts/ci-simulator.sh iPad smoke
       - name: Verify shared sources were not modified
         run: git diff --exit-code -- ../app

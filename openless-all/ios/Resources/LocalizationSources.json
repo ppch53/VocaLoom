@@ -228,7 +228,7 @@
     },
     "今日指标来自当前历史；近 7 天、30 天来自独立活动统计，清空历史不会清空这些趋势。平均段落表示今日每段记录的平均时长。": {
       "callsites": [
-        "App/HelpView.swift:25"
+        "App/HelpView.swift:26"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -352,7 +352,7 @@
     },
     "全模态 · ": {
       "callsites": [
-        "App/AppController.swift:89"
+        "App/AppController.swift:94"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -471,7 +471,7 @@
     },
     "准备识别后即可在应用内试用": {
       "callsites": [
-        "App/AppController.swift:289"
+        "App/AppController.swift:294"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -596,14 +596,14 @@
     "历史": {
       "callsites": [
         "App/HistoryView.swift:69",
-        "App/OpenLessApp.swift:62",
+        "App/OpenLessApp.swift:53",
         "App/ProductDock.swift:16"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:nav.history"
     },
     "历史与录音": {
       "callsites": [
-        "App/HelpView.swift:20"
+        "App/HelpView.swift:21"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -615,7 +615,7 @@
     },
     "历史详情、原文复制、删除与重新润色预览": {
       "callsites": [
-        "App/HelpView.swift:47"
+        "App/HelpView.swift:48"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1058,12 +1058,12 @@
     },
     "已取消": {
       "callsites": [
-        "App/AppController.swift:739",
-        "App/AppController.swift:782",
-        "App/AppController.swift:794",
-        "App/AppController.swift:1053",
-        "App/AppController.swift:1119",
-        "App/AppController.swift:1379",
+        "App/AppController.swift:783",
+        "App/AppController.swift:827",
+        "App/AppController.swift:839",
+        "App/AppController.swift:1100",
+        "App/AppController.swift:1166",
+        "App/AppController.swift:1426",
         "App/HistoryModels.swift:31",
         "App/StyleLibrary.swift:51"
       ],
@@ -1113,8 +1113,8 @@
     },
     "已提交到当前输入框": {
       "callsites": [
-        "App/AppController.swift:931",
-        "App/AppController.swift:1097"
+        "App/AppController.swift:977",
+        "App/AppController.swift:1144"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1144,7 +1144,7 @@
     },
     "帮助中心": {
       "callsites": [
-        "App/HelpView.swift:33",
+        "App/HelpView.swift:34",
         "App/SettingsView.swift:120"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:modal.sections.helpCenter"
@@ -1418,7 +1418,7 @@
     },
     "提供商设置": {
       "callsites": [
-        "App/HelpView.swift:30"
+        "App/HelpView.swift:31"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1533,7 +1533,7 @@
     },
     "无法开始录音": {
       "callsites": [
-        "App/AppController.swift:693"
+        "App/AppController.swift:737"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1642,7 +1642,7 @@
     },
     "未完成识别的录音恢复与导出": {
       "callsites": [
-        "App/HelpView.swift:48"
+        "App/HelpView.swift:49"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1655,7 +1655,7 @@
     },
     "未收到麦克风音频，已停止录音。请检查输入设备后重试。": {
       "callsites": [
-        "App/AppController.swift:1174"
+        "App/AppController.swift:1221"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1727,7 +1727,7 @@
     },
     "概览": {
       "callsites": [
-        "App/OpenLessApp.swift:59",
+        "App/OpenLessApp.swift:52",
         "App/OverviewMetricsView.swift:22",
         "App/ProductDock.swift:15"
       ],
@@ -1735,7 +1735,7 @@
     },
     "概览统计、词典管理与应用外观": {
       "callsites": [
-        "App/HelpView.swift:49"
+        "App/HelpView.swift:50"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1783,7 +1783,7 @@
     },
     "正在准备麦克风": {
       "callsites": [
-        "App/AppController.swift:680",
+        "App/AppController.swift:724",
         "App/HomeView.swift:14"
       ],
       "translationSource": "Native iOS translation"
@@ -1808,7 +1808,7 @@
     },
     "正在完成识别": {
       "callsites": [
-        "App/AppController.swift:763"
+        "App/AppController.swift:807"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1820,14 +1820,14 @@
     },
     "正在录音": {
       "callsites": [
-        "App/AppController.swift:1041"
+        "App/AppController.swift:1087"
       ],
       "translationSource": "Native iOS translation"
     },
     "正在提交文字": {
       "callsites": [
-        "App/AppController.swift:1198",
-        "App/AppController.swift:1549"
+        "App/AppController.swift:1245",
+        "App/AppController.swift:1596"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1893,7 +1893,7 @@
     },
     "正在读取提供商": {
       "callsites": [
-        "App/AppController.swift:88"
+        "App/AppController.swift:93"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1935,7 +1935,7 @@
     },
     "正在进行 LLM 后处理": {
       "callsites": [
-        "App/AppController.swift:1006"
+        "App/AppController.swift:1052"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2144,7 +2144,7 @@
     },
     "版本说明": {
       "callsites": [
-        "App/HelpView.swift:55",
+        "App/HelpView.swift:56",
         "App/SettingsView.swift:123"
       ],
       "translationSource": "Native iOS translation"
@@ -2423,7 +2423,7 @@
     },
     "设置": {
       "callsites": [
-        "App/OpenLessApp.swift:71",
+        "App/OpenLessApp.swift:56",
         "App/ProductDock.swift:18",
         "App/SettingsView.swift:146"
       ],
@@ -2449,13 +2449,13 @@
     },
     "识别失败，已有文字保留在预览中": {
       "callsites": [
-        "App/AppController.swift:1119"
+        "App/AppController.swift:1166"
       ],
       "translationSource": "Native iOS translation"
     },
     "识别完成": {
       "callsites": [
-        "App/AppController.swift:1097"
+        "App/AppController.swift:1144"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2486,7 +2486,7 @@
     },
     "词典": {
       "callsites": [
-        "App/OpenLessApp.swift:65",
+        "App/OpenLessApp.swift:54",
         "App/ProductDock.swift:14",
         "App/ProductDock.swift:17",
         "App/VocabularyView.swift:86"
@@ -2495,7 +2495,7 @@
     },
     "词典与统计": {
       "callsites": [
-        "App/HelpView.swift:23"
+        "App/HelpView.swift:24"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2629,7 +2629,7 @@
     },
     "请先结束录音、识别或提供商请求。": {
       "callsites": [
-        "App/AppController.swift:391"
+        "App/AppController.swift:396"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2695,7 +2695,7 @@
     },
     "请选择 ASR 提供商": {
       "callsites": [
-        "App/AppController.swift:90"
+        "App/AppController.swift:95"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2725,8 +2725,8 @@
     },
     "账户与同步": {
       "callsites": [
-        "App/HelpView.swift:27",
-        "App/HelpView.swift:51"
+        "App/HelpView.swift:28",
+        "App/HelpView.swift:52"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2796,7 +2796,7 @@
     },
     "输入目标已改变，文字保留待确认": {
       "callsites": [
-        "App/AppController.swift:949"
+        "App/AppController.swift:995"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -3038,7 +3038,7 @@
     },
     "键盘连接已中断，录音已停止": {
       "callsites": [
-        "App/AppController.swift:666"
+        "App/AppController.swift:710"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -3085,13 +3085,13 @@
     },
     "音频管线发生错误，已停止录音": {
       "callsites": [
-        "App/AppController.swift:1160"
+        "App/AppController.swift:1207"
       ],
       "translationSource": "Native iOS translation"
     },
     "音频设备或系统会话发生变化，已停止录音，不会自动重开。": {
       "callsites": [
-        "App/AppController.swift:231"
+        "App/AppController.swift:236"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -3278,7 +3278,7 @@
     },
     "Core": {
       "callsites": [
-        "App/AppController.swift:257"
+        "App/AppController.swift:262"
       ],
       "translationSource": "Product / technical name, unchanged"
     },
@@ -3321,7 +3321,7 @@
     },
     "主应用会话已更新，录音已中断，请重新开始。": {
       "callsites": [
-        "App/AppController.swift:1239",
+        "App/AppController.swift:1286",
         "Keyboard/KeyboardViewController.swift:1059"
       ],
       "translationSource": "Native iOS translation",
@@ -3373,7 +3373,7 @@
     },
     "写入结果未确认，文字保留待核对。": {
       "callsites": [
-        "App/AppController.swift:931"
+        "App/AppController.swift:977"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3452,21 +3452,21 @@
     },
     "帮写未返回有效预览，未插入文字。": {
       "callsites": [
-        "App/AppController.swift:1089"
+        "App/AppController.swift:1136"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
     },
     "帮写结果为空或过长，未插入文字。": {
       "callsites": [
-        "App/AppController.swift:1457"
+        "App/AppController.swift:1504"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
     },
     "帮写结果超过共享容量，文字保留在主应用。": {
       "callsites": [
-        "App/AppController.swift:1467"
+        "App/AppController.swift:1514"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3480,7 +3480,7 @@
     },
     "帮写预览已失效，未插入文字。": {
       "callsites": [
-        "App/AppController.swift:1450",
+        "App/AppController.swift:1497",
         "Keyboard/KeyboardViewController.swift:1078"
       ],
       "translationSource": "Native iOS translation",
@@ -3488,7 +3488,7 @@
     },
     "帮写预览已过期，文字保留在主应用。": {
       "callsites": [
-        "App/AppController.swift:1474"
+        "App/AppController.swift:1521"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3537,7 +3537,7 @@
     },
     "提交失败，帮写结果保留在主应用，请重新操作。": {
       "callsites": [
-        "App/AppController.swift:1502"
+        "App/AppController.swift:1549"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3593,7 +3593,7 @@
     },
     "正在提交帮写结果": {
       "callsites": [
-        "App/AppController.swift:1492"
+        "App/AppController.swift:1539"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3650,7 +3650,7 @@
     },
     "纠正建议已变更或无法保存，请刷新后重试。": {
       "callsites": [
-        "App/AppController.swift:918"
+        "App/AppController.swift:964"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3693,7 +3693,7 @@
     },
     "词典共享暂不可用，请刷新后重试。": {
       "callsites": [
-        "App/AppController.swift:810"
+        "App/AppController.swift:856"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3707,7 +3707,7 @@
     },
     "词条可能已保存，请刷新后确认键盘词典状态。": {
       "callsites": [
-        "App/AppController.swift:821"
+        "App/AppController.swift:867"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3721,7 +3721,7 @@
     },
     "语音配置已变更，请重新选择。": {
       "callsites": [
-        "App/AppController.swift:603",
+        "App/AppController.swift:647",
         "Keyboard/KeyboardViewController.swift:846",
         "Keyboard/KeyboardViewController.swift:866"
       ],
@@ -3730,7 +3730,7 @@
     },
     "请确认帮写结果后插入": {
       "callsites": [
-        "App/AppController.swift:1464"
+        "App/AppController.swift:1511"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3758,7 +3758,7 @@
     },
     "配置正在更新，请稍后重试。": {
       "callsites": [
-        "App/AppController.swift:594"
+        "App/AppController.swift:638"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3786,7 +3786,7 @@
     },
     "风格": {
       "callsites": [
-        "App/OpenLessApp.swift:68",
+        "App/OpenLessApp.swift:55",
         "App/ProductDock.swift:23"
       ],
       "translationSource": "Native iOS translation",
@@ -4685,7 +4685,7 @@
     },
     "正在准备…": {
       "callsites": [
-        "App/AppController.swift:702",
+        "App/AppController.swift:746",
         "App/HostVoiceActivationView.swift:27",
         "App/HostVoiceActivationView.swift:31",
         "Keyboard/KeyboardViewController.swift:826"
@@ -4702,28 +4702,28 @@
     },
     "风格、翻译与帮写": {
       "callsites": [
-        "App/HelpView.swift:17"
+        "App/HelpView.swift:18"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "在风格库查看、导入或安装市场风格，从详情选择使用。翻译和帮写需要先配置支持的文字模型；帮写结果预览后确认插入。": {
       "callsites": [
-        "App/HelpView.swift:18"
+        "App/HelpView.swift:19"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "历史可查看、复制原文和处理结果；配置文字模型后可重新润色预览。未完成识别的录音可恢复、播放或导出。": {
       "callsites": [
-        "App/HelpView.swift:21"
+        "App/HelpView.swift:22"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "词典支持新增、编辑、启用、删除和确认建议。已确认并启用的词条可用于识别上下文，并在允许完全访问后共享给中文输入词典。": {
       "callsites": [
-        "App/HelpView.swift:24"
+        "App/HelpView.swift:25"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -4745,21 +4745,21 @@
     },
     "iOS 18+ 控制中心录音与实时活动": {
       "callsites": [
-        "App/HelpView.swift:43"
+        "App/HelpView.swift:44"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "风格库、市场安装、翻译与帮写预览": {
       "callsites": [
-        "App/HelpView.swift:45"
+        "App/HelpView.swift:46"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "已确认词条建议与中文词典共享": {
       "callsites": [
-        "App/HelpView.swift:46"
+        "App/HelpView.swift:47"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -4801,7 +4801,7 @@
     },
     "语音已就绪": {
       "callsites": [
-        "App/AppController.swift:320"
+        "App/AppController.swift:325"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -4829,7 +4829,7 @@
     },
     "无法读取键盘录音请求，请稍后重试。": {
       "callsites": [
-        "App/AppController.swift:1259"
+        "App/AppController.swift:1306"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -4872,35 +4872,35 @@
     },
     "系统后台处理时间已结束，请在主应用继续。": {
       "callsites": [
-        "App/AppController.swift:1223"
+        "App/AppController.swift:1270"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "所选语音能力尚未配置，请先设置模型与目标语言。": {
       "callsites": [
-        "App/AppController.swift:1353"
+        "App/AppController.swift:1400"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "无法保存返回键盘的结果，文字仍保留在主应用。": {
       "callsites": [
-        "App/AppController.swift:1391"
+        "App/AppController.swift:1438"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "未收到有效帮写结果。": {
       "callsites": [
-        "App/AppController.swift:1400"
+        "App/AppController.swift:1447"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
     "没有可返回的文字，或结果超过键盘容量。": {
       "callsites": [
-        "App/AppController.swift:1408"
+        "App/AppController.swift:1455"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -4942,7 +4942,8 @@
     },
     "开始录音": {
       "callsites": [
-        "App/HostVoiceActivationView.swift:35"
+        "App/HostVoiceActivationView.swift:35",
+        "App/RecordingShortcuts.swift:20"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -5233,8 +5234,8 @@
     },
     "在个人主页登录 GitHub。同步暂不可用。": {
       "callsites": [
-        "App/HelpView.swift:28",
-        "App/HelpView.swift:52"
+        "App/HelpView.swift:29",
+        "App/HelpView.swift:53"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5301,7 +5302,7 @@
     },
     "在风格页打开文字模型设置，可添加你使用的服务。密钥保存在此设备。": {
       "callsites": [
-        "App/HelpView.swift:31"
+        "App/HelpView.swift:32"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5337,7 +5338,7 @@
     },
     "云端语音转写与中文键盘": {
       "callsites": [
-        "App/HelpView.swift:41"
+        "App/HelpView.swift:42"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5764,7 +5765,7 @@
     },
     "语音已就绪；请重新启用键盘语音。": {
       "callsites": [
-        "App/AppController.swift:334"
+        "App/AppController.swift:339"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-18 keyboard voice session"
@@ -5839,7 +5840,7 @@
     },
     "返回原应用后，结果会自动输入当前输入框。": {
       "callsites": [
-        "App/AppController.swift:1411",
+        "App/AppController.swift:1458",
         "App/HostVoiceActivationView.swift:18"
       ],
       "translationSource": "Native iOS translation",
@@ -5847,7 +5848,7 @@
     },
     "结果已就绪，将自动输入当前输入框。": {
       "callsites": [
-        "App/AppController.swift:1414"
+        "App/AppController.swift:1461"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Automatic insertion into current input"
@@ -5862,7 +5863,7 @@
     "语音仍在处理中，请稍后再试。": {
       "translationSource": "Native iOS translation",
       "callsites": [
-        "App/AppController.swift:739",
+        "App/AppController.swift:783",
         "Keyboard/KeyboardViewController.swift:844"
       ],
       "sourceSnapshot": "2026-10-18 keyboard reopening fix"
@@ -6016,7 +6017,7 @@
     "thinking": {
       "translationSource": "ios: Build 11 keyboard presentation",
       "callsites": [
-        "App/AppController.swift:1068",
+        "App/AppController.swift:1115",
         "App/HomeView.swift:16",
         "App/HostVoiceActivationView.swift:27",
         "Keyboard/KeyboardViewController.swift:441",
@@ -6086,13 +6087,13 @@
     },
     "没有识别到可输入的内容": {
       "callsites": [
-        "App/AppController.swift:1514"
+        "App/AppController.swift:1561"
       ],
       "translationSource": "Native iOS translation (Build 12 space voice)"
     },
     "本次处理未完成，未输入文字；原文保留在主应用。": {
       "callsites": [
-        "App/AppController.swift:1555"
+        "App/AppController.swift:1602"
       ],
       "translationSource": "Native iOS translation (Build 12 space voice)"
     },
@@ -6486,8 +6487,8 @@
     },
     "请先配置云端语音服务。": {
       "callsites": [
-        "App/AppController.swift:289",
-        "App/AppController.swift:315",
+        "App/AppController.swift:294",
+        "App/AppController.swift:320",
         "App/HelpView.swift:8"
       ],
       "translationSource": "Native iOS translation"
@@ -6563,13 +6564,13 @@
     "请打开 VocaLoom 录音。": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
-        "App/AppController.swift:609"
+        "App/AppController.swift:653"
       ]
     },
     "请在 VocaLoom 内完成首次语音准备。": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
-        "App/AppController.swift:873"
+        "App/AppController.swift:919"
       ]
     },
     "在系统设置中添加 VocaLoom。需要输入文字时，用地球键切回系统键盘。完全访问用于语音与共享设置。": {
@@ -6779,13 +6780,13 @@
     "已忽略敏感或无效的剪贴板内容。": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
-        "App/AppController.swift:464"
+        "App/AppController.swift:508"
       ]
     },
     "已添加剪贴板上下文，仅用于下一次听写。": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
-        "App/AppController.swift:468"
+        "App/AppController.swift:512"
       ]
     },
     "剪贴板上下文": {
@@ -6846,7 +6847,7 @@
     "词条操作未完成。": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
-        "App/AppController.swift:992",
+        "App/AppController.swift:1038",
         "Keyboard/KeyboardViewController.swift:1286"
       ]
     },
@@ -7142,6 +7143,48 @@
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
         "App/AccountSettingsView.swift:258"
+      ]
+    },
+    "外接键盘可通过 Spotlight 打开 VocaLoom 录音快捷指令，结束后自动复制转写。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/HelpView.swift:16"
+      ]
+    },
+    "允许完全访问后，VocaLoom 键盘可使用与主应用相同的语言和外观设置。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/InterfacePreferencesView.swift:44"
+      ]
+    },
+    "转写已复制": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/OpenLessApp.swift:83"
+      ]
+    },
+    "用 VocaLoom 录音": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/RecordingShortcuts.swift:5"
+      ]
+    },
+    "打开 VocaLoom 开始录音。结束后自动复制本次转写。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/RecordingShortcuts.swift:6"
+      ]
+    },
+    "请先结束当前录音或任务。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/RecordingShortcuts.swift:29"
+      ]
+    },
+    "请先在 VocaLoom 配置云端语音并授权麦克风。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/RecordingShortcuts.swift:30"
       ]
     }
   },

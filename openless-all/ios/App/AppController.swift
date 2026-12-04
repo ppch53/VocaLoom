@@ -46,6 +46,11 @@ final class AppController: ObservableObject {
   @Published var snapshot = VoiceSnapshot(hostEpoch: UUID())
   @Published var pending: [InsertionRequest] = []
   @Published var resultText = ""
+  @Published private(set) var shortcutRecording = false
+  @Published private(set) var shortcutCopied = false
+  private var shortcutSession: UUID?
+  private var shortcutStarting = false
+  private var shortcutFeedbackTask: Task<Void, Never>?
   @Published var clipboardContextEnabled = UserDefaults.standard.bool(forKey: "ol.ios.clipboardContextEnabled") {
     didSet {
       UserDefaults.standard.set(clipboardContextEnabled, forKey: "ol.ios.clipboardContextEnabled")
@@ -457,6 +462,45 @@ final class AppController: ObservableObject {
   }
   func start() { begin(client: UUID(), target: nil, language: preferences.language) }
 
+  func startShortcutRecording() async throws {
+    guard !shortcutStarting, active == nil, !preparing, !restarting else { throw ShortcutRecordingError.busy }
+    shortcutStarting = true
+    defer { shortcutStarting = false }
+    let foregroundDeadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while !inForeground, ContinuousClock.now < foregroundDeadline {
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    await startTask?.value
+    try Task.checkCancellation()
+    guard inForeground, coreReady, cloudVoiceConfigured else { throw ShortcutRecordingError.unavailable }
+    if !speechPrepared { await prepareSpeech(activateKeyboardSession: false) }
+    try Task.checkCancellation()
+    guard inForeground, speechPrepared, active == nil else { throw ShortcutRecordingError.unavailable }
+    let client = UUID()
+    shortcutSession = client
+    shortcutCopied = false
+    begin(client: client, target: nil, language: preferences.language)
+    guard active?.client == client else {
+      shortcutSession = nil
+      throw ShortcutRecordingError.unavailable
+    }
+    shortcutRecording = true
+  }
+
+  private func finishShortcutRecording(_ id: UUID?, text: String? = nil) {
+    guard let id, id == shortcutSession else { return }
+    shortcutSession = nil
+    shortcutRecording = false
+    guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
+    shortcutFeedbackTask?.cancel()
+    shortcutCopied = true
+    shortcutFeedbackTask = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(3)) } catch { return }
+      self?.shortcutCopied = false
+    }
+  }
+
   func acceptClipboardContext(_ items: [String]) {
     guard clipboardContextEnabled, inForeground, active == nil else { return }
     clearClipboardContext()
@@ -765,6 +809,7 @@ final class AppController: ObservableObject {
     core?.command(["operation": "stop", "clientSessionID": active.client.uuidString])
   }
   func cancel() {
+    finishShortcutRecording(active?.client)
     clearClipboardContext()
     spaceProcessingTask?.cancel(); spaceProcessingTask = nil
     endProcessingBackgroundTime()
@@ -796,6 +841,7 @@ final class AppController: ObservableObject {
     core?.command(["operation": "cancel", "clientSessionID": active.client.uuidString])
   }
   private func fail(_ message: String) {
+    finishShortcutRecording(active?.client)
     errorMessage = message
     if !lastPreview.isEmpty { resultText = lastPreview }
     cancel()
@@ -1046,6 +1092,7 @@ final class AppController: ObservableObject {
         return
       }
       if active?.spaceDelivery != nil && active?.coreFinished == true { return }
+      finishShortcutRecording(active?.client, text: active?.cancelled == false ? event.result?.polishedText : nil)
       finishKeyboardDelivery(sessionID: active?.client)
       guard active?.cancelled == false else {
         clearDeadlines(); endProcessingBackgroundTime(); capture.stopHardware(); endRecordingActivity()

@@ -41,7 +41,7 @@ struct InterfacePreferencesView: View {
       } header: {
         Text(preferences.localizer.text("外观"))
       } footer: {
-        Text(preferences.localizer.text("允许完全访问时，键盘使用相同的界面语言与深浅色偏好；否则跟随系统。基础打字不需要完全访问。"))
+        Text(preferences.localizer.text("允许完全访问后，VocaLoom 键盘可使用与主应用相同的语言和外观设置。"))
       }
       if preferences.sharingFailed {
         Section {
