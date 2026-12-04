@@ -21,6 +21,7 @@ on:
     # warm. Tags, a weekly smoke build and explicit dispatch cover it.
     tags:
       - 'v*-tauri'
+      - 'v*-android'
   workflow_dispatch:
     inputs:
       abis:
@@ -75,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           is_tag=false
-          if [[ "${{ github.ref }}" == refs/tags/v* ]] && [[ "${{ github.ref_name }}" == *-tauri ]]; then
+          if [[ "${{ github.ref }}" == refs/tags/v* ]] && [[ "${{ github.ref_name }}" == *-tauri || "${{ github.ref_name }}" == *-android ]]; then
             is_tag=true
           fi
           echo "is_tag_release=$is_tag" >> "$GITHUB_OUTPUT"
@@ -156,9 +157,11 @@ jobs:
         include: ${{ fromJson(needs.plan.outputs.matrix) }}
     env:
       CI: true
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.VOCALOOM_UPDATER_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.VOCALOOM_UPDATER_PRIVATE_KEY_PASSWORD }}
       OPENLESS_RELEASE_CHANNEL: ${{ needs.plan.outputs.release_channel }}
+      VOCALOOM_UPDATER_PUBKEY: ${{ vars.VOCALOOM_UPDATER_PUBKEY }}
+      VOCALOOM_ANDROID_UPDATE_MANIFEST_URL: ${{ vars.VOCALOOM_ANDROID_UPDATE_MANIFEST_URL }}
       OPENLESS_ANDROID_TARGETS: ${{ matrix.abi }}
       CARGO_TERM_COLOR: always
     steps:
@@ -171,10 +174,10 @@ jobs:
         if: needs.plan.outputs.is_tag_release == 'true'
         shell: bash
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.VOCALOOM_UPDATER_PRIVATE_KEY }}
         run: |
-          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY is required for signed Android release artifacts."
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] || [ -z "${VOCALOOM_UPDATER_PUBKEY:-}" ]; then
+            echo '::error::Configure the VocaLoom updater signing pair before releasing Android.'
             exit 1
           fi
 
@@ -292,6 +295,10 @@ jobs:
         working-directory: openless-all/app
         run: node scripts/merge-android-shizuku-manifest.mjs
 
+      - name: Merge VocaLoom APK installer manifest
+        working-directory: openless-all/app
+        run: node scripts/merge-android-updater-manifest.mjs
+
       - name: Patch Shizuku Gradle dependencies
         working-directory: openless-all/app
         run: node scripts/patch-android-shizuku-deps.mjs
@@ -367,6 +374,21 @@ jobs:
           OPENLESS_EXPECTED_GRADLE_ABIS: ${{ matrix.gradle_abi }}
         run: node scripts/collect-android-split-apks.mjs
 
+      - name: Verify release package identity and signing certificate
+        if: needs.plan.outputs.mode == 'release'
+        shell: bash
+        env:
+          APK_PATH: ${{ steps.apk.outputs.apk_path }}
+        run: |
+          set -euo pipefail
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          aapt="$(dirname "$signer")/aapt"
+          test -x "$signer" && test -x "$aapt"
+          identity="$("$aapt" dump badging "$APK_PATH" | sed -n '/^package: /p')"
+          [[ "$identity" == "package: name='com.vocaloom.app' "* ]]
+          echo "$identity" >> "$GITHUB_STEP_SUMMARY"
+          "$signer" verify --print-certs "$APK_PATH" | sed -n '/SHA-256 digest:/p' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -411,8 +433,8 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.VOCALOOM_UPDATER_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.VOCALOOM_UPDATER_PRIVATE_KEY_PASSWORD }}
       OPENLESS_RELEASE_CHANNEL: ${{ needs.plan.outputs.release_channel }}
     steps:
       - uses: actions/checkout@v4
@@ -459,7 +481,7 @@ jobs:
               missing+=("$abi")
               continue
             fi
-            cp -f "$src" "$out_dir/OpenLess_${version}_${abi}.apk"
+            cp -f "$src" "$out_dir/VocaLoom_${version}_${abi}.apk"
             echo "Staged $abi from $src"
           done
           if [ "${#missing[@]}" -gt 0 ]; then
@@ -468,81 +490,34 @@ jobs:
             exit 1
           fi
           echo "out_dir=$out_dir" >> "$GITHUB_OUTPUT"
-          {
-            echo "release_files<<EOF"
-            for abi in "${expected[@]}"; do
-              echo "$out_dir/OpenLess_${version}_${abi}.apk"
-            done
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
 
-      - name: Sign release APKs (minisign)
+      - name: Sign release APKs and write VocaLoom update manifests
         working-directory: openless-all/app
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VOCALOOM_UPDATE_ARTIFACT_BASE_URL: ${{ vars.VOCALOOM_UPDATE_ARTIFACT_BASE_URL }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          OUT_DIR: ${{ steps.stage.outputs.out_dir }}
         run: |
           set -euo pipefail
-          out_dir="${{ steps.stage.outputs.out_dir }}"
           version="$(node -p "require('./package.json').version")"
-          node scripts/sign-android-apks.mjs \
-            "$out_dir/OpenLess_${version}_arm64-v8a.apk" \
-            "$out_dir/OpenLess_${version}_armeabi-v7a.apk" \
-            "$out_dir/OpenLess_${version}_x86.apk" \
-            "$out_dir/OpenLess_${version}_x86_64.apk"
-
-      - name: Stage direct download aliases
-        if: needs.plan.outputs.is_tag_release == 'true'
-        working-directory: openless-all/app
-        env:
-          OPENLESS_DOWNLOAD_SOURCE_DIR: ${{ steps.stage.outputs.out_dir }}
-          OPENLESS_DOWNLOAD_OUTPUT_DIR: ${{ steps.stage.outputs.out_dir }}
-        run: |
-          set -euo pipefail
-          for arch in aarch64 armv7 i686 x86_64; do
-            OPENLESS_DOWNLOAD_TARGET=android OPENLESS_DOWNLOAD_ARCH="$arch" \
-              node scripts/stage-release-download-aliases.mjs
+          node scripts/sign-android-apks.mjs "$OUT_DIR"/VocaLoom_*.apk
+          set -- arm64-v8a:aarch64 armeabi-v7a:armv7 x86:i686 x86_64:x86_64
+          for entry; do
+            abi="${entry%:*}"
+            arch="${entry#*:}"
+            node scripts/write-vocaloom-update-manifest.mjs android "$arch" \
+              "$OUT_DIR/VocaLoom_${version}_${abi}.apk" "$version" "$RELEASE_TAG"
           done
 
-      - name: Write Android updater manifests
-        working-directory: openless-all/app
-        env:
-          OPENLESS_UPDATE_APK_DIR: ${{ steps.stage.outputs.out_dir }}
-          OPENLESS_UPDATE_CDN_BASE_URL: https://dl.aeoform.com
-          OPENLESS_RELEASE_CHANNEL: ${{ env.OPENLESS_RELEASE_CHANNEL }}
-          OPENLESS_RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          for arch in aarch64 armv7 i686 x86_64; do
-            OPENLESS_UPDATE_TARGET=android OPENLESS_UPDATE_ARCH="$arch" \
-              node scripts/write-updater-manifest.mjs
-          done
-
-      # The manifests are not release assets any more (the in-app updater reads them from the
-      # project CDN), but they must still leave the run so the CDN sync can publish them.
-      - name: Upload Android updater manifests
+      - name: Upload VocaLoom APKs, signatures and update manifests
         uses: actions/upload-artifact@v4
         with:
-          name: openless-android-updater-manifests
+          name: vocaloom-android-updater
           if-no-files-found: error
           path: |
+            ${{ steps.stage.outputs.out_dir }}/VocaLoom_*.apk
+            ${{ steps.stage.outputs.out_dir }}/VocaLoom_*.apk.sig
             ${{ steps.stage.outputs.out_dir }}/latest-android-*.json
-
-      - name: Append release files (signatures + aliases)
-        id: release_assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          out_dir="${{ steps.stage.outputs.out_dir }}"
-          {
-            echo "${{ steps.stage.outputs.release_files }}"
-            for f in "$out_dir"/*.apk.sig "$out_dir"/OpenLess_android_*.apk; do
-              [ -e "$f" ] && echo "$f"
-            done
-          } > "$RUNNER_TEMP/android-release-files.txt"
-          echo "files<<EOF" >> "$GITHUB_OUTPUT"
-          cat "$RUNNER_TEMP/android-release-files.txt" >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Prepare Android release body
         shell: bash
@@ -550,14 +525,14 @@ jobs:
           cat > "$RUNNER_TEMP/android-release-body.md" << 'EOF'
           ### Android 安装说明
 
-          - **推荐**：真机下载 `OpenLess_<version>_arm64-v8a.apk`（arm64 设备）。
-          - **模拟器**：x86_64 模拟器用 `OpenLess_<version>_x86_64.apk`。
+          - **推荐**：真机下载 `VocaLoom_<version>_arm64-v8a.apk`（arm64 设备）。
+          - **模拟器**：x86_64 模拟器用 `VocaLoom_<version>_x86_64.apk`。
           - 首次安装需在系统设置中允许「安装未知应用」；应用内更新会拉起系统安装器。
-          - adb 调试：`adb install -r OpenLess_<version>_arm64-v8a.apk`
+          - adb 调试：`adb install -r VocaLoom_<version>_arm64-v8a.apk`
 
           ### Android 应用内更新
 
-          - 清单由项目 CDN 提供：Stable 读 `/updates/stable/latest-android-<arch>.json`，Beta 读 `/updates/beta/latest-android-<arch>-beta.json`。
+          - 更新客户端读取 VocaLoom 的 `latest-android-<arch>.json`，可配置自有 HTTPS 镜像。
           - 应用内会自动检查并拉起系统安装器，无需手动下载清单。
           EOF
 
@@ -565,12 +540,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: OpenLess ${{ github.ref_name }}
+          name: VocaLoom ${{ github.ref_name }}
           # The desktop and Android jobs share one Beta draft. Publish it only
           # after all jobs and package verification have finished.
           # Publication is administrator-controlled after both asset workflows pass.
           draft: true
+          make_latest: ${{ endsWith(github.ref_name, '-android') && 'false' || 'legacy' }}
           prerelease: ${{ env.OPENLESS_RELEASE_CHANNEL == 'beta' }}
           append_body: true
           body_path: ${{ runner.temp }}/android-release-body.md
-          files: ${{ steps.release_assets.outputs.files }}
+          files: |
+            ${{ steps.stage.outputs.out_dir }}/VocaLoom_*.apk
+            ${{ steps.stage.outputs.out_dir }}/VocaLoom_*.apk.sig
+            ${{ steps.stage.outputs.out_dir }}/latest-android-*.json

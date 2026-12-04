@@ -52,7 +52,7 @@ export function BetaChannelSection() {
     setAutoCheckChannel(target);
   };
 
-  if (platformCaps?.supportsAutoUpdate !== true) return null;
+  if (platformCaps?.supportsAutoUpdate !== true || platformCaps.platform === 'android') return null;
 
   return (
     <Card>

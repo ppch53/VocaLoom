@@ -538,7 +538,6 @@ mod tests {
         assert_eq!(stale_payload.update_channel, UpdateChannel::Stable);
         assert!(stale_payload.update_channel_explicit);
     }
-
 }
 
 // ─────────────────────────── release channel (Beta opt-in) ───────────────────────────
@@ -625,6 +624,7 @@ pub struct LatestBetaRelease {
 ///
 /// `Ok(None)` = no Beta release published yet; `Err(String)` = network/parse failure.
 #[tauri::command]
+#[cfg(not(target_os = "android"))]
 pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, String> {
     let resp = net::send_with_retry(|| {
         net::http()
@@ -641,6 +641,12 @@ pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, St
         .await
         .map_err(|e| format!("read atom body: {e}"))?;
     Ok(parse_latest_beta_from_atom(&body))
+}
+
+#[tauri::command]
+#[cfg(target_os = "android")]
+pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, String> {
+    Ok(None)
 }
 
 /// Minimal string parsing of the atom feed to avoid an XML dependency. Each
@@ -808,6 +814,44 @@ fn beta_manifest_endpoint() -> Result<url::Url, String> {
     // `url` percent-encodes the `{{target}}` / `{{arch}}` braces; the plugin substitutes both
     // the literal and the `%7B%7B…%7D%7D` form, so either spelling works at check time.
     url::Url::parse(&template).map_err(|e| format!("parse beta manifest url: {e}"))
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn app_check_update_with_channel(
+    coord: CoordinatorState<'_>,
+    _timeout_ms: Option<u64>,
+    channel: Option<UpdateChannel>,
+) -> Result<Option<AppUpdateMetadata>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (coord, channel);
+        return crate::android::updater::check_update().await;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (coord, channel);
+        Err("应用内更新仅支持 Android".to_string())
+    }
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn app_download_and_install_android_update(
+    app: AppHandle,
+    url: String,
+    signature: String,
+    version: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        return crate::android::updater::download_and_install(app, url, signature, version).await;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, url, signature, version);
+        Err("应用内更新仅支持 Android".to_string())
+    }
 }
 
 /// Replace the single dictation binding under the existing settings transaction.

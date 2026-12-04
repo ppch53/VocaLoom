@@ -121,6 +121,8 @@ mod unicode_keystroke;
 #[path = "mobile_stubs/unicode_keystroke.rs"]
 mod unicode_keystroke;
 mod update_source;
+#[cfg(target_os = "android")]
+mod vocaloom_update;
 #[cfg(target_os = "windows")]
 mod windows_ime_ipc;
 mod windows_ime_profile;
@@ -737,6 +739,11 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::export_error_log,
             #[cfg(target_os = "android")]
             $crate::commands::export_error_log_to_downloads,
+            $crate::commands::get_update_channel,
+            $crate::commands::set_update_channel,
+            $crate::commands::fetch_latest_beta_release,
+            $crate::commands::app_check_update_with_channel,
+            $crate::commands::app_download_and_install_android_update,
             $crate::restart_app,
             $crate::reset_accessibility_permission_and_restart_app,
             $crate::log_client_error,

@@ -120,7 +120,7 @@ const parsed = load(workflow);
 // This private Mac repository builds other platforms only on release tags or manual dispatch.
 assert.deepEqual(Object.keys(parsed.on).sort(), ['push', 'workflow_dispatch']);
 assert.equal(parsed.on.push.branches, undefined);
-assert.deepEqual(parsed.on.push.tags, ['v*-tauri']);
+assert.deepEqual(parsed.on.push.tags, ['v*-tauri', 'v*-android']);
 assert.equal(typeof parsed.concurrency.group, 'string');
 assert.equal(parsed.jobs['build-android-apk'].steps[0].with.submodules, false);
 assert.equal(parsed.on.workflow_dispatch.inputs.signed_debug.type, 'boolean');
@@ -151,59 +151,17 @@ assert.match(workflow, /CARGO_PROFILE_RELEASE_LTO/);
 assert.match(workflow, /first ABI may compile twice|android-studio-script/);
 assert.match(workflow, /publish-android-release/);
 assert.match(workflow, /download-artifact/);
-assert.match(workflow, /stage-release-download-aliases\.mjs/);
-assert.match(workflow, /OpenLess_android_\*\.apk/);
+assert.match(workflow, /write-vocaloom-update-manifest\.mjs/);
+assert.match(workflow, /VocaLoom_\*\.apk/);
+assert.match(workflow, /apksigner/);
 assert.match(workflow, /Rust cache/);
 
-// Exercise the upload list so overlapping globs cannot upload the same asset twice.
-const releaseTmp = mkdtempSync(join(tmpdir(), 'openless-apk-assets-'));
-try {
-  const directory = releaseTmp.replace(/\\/g, '/');
-  const version = '2.0.0-Beta.3+build.20260925';
-  const originals = [];
-  const names = ANDROID_ABI_MATRIX.flatMap(({ abi, gradleAbi }) => {
-    const apk = `OpenLess_${version}_${gradleAbi}.apk`;
-    const alias = `OpenLess_android_${gradleAbi}.apk`;
-    originals.push(`${directory}/${apk}`);
-    return [apk, `${apk}.sig`, alias, `${alias}.sig`];
-  });
-  // The manifests are still written (they feed the CDN sync through a workflow artifact) but
-  // must never be re-attached to the release: the in-app updater reads them from the CDN.
-  const manifests = ANDROID_ABI_MATRIX.flatMap(({ abi }) => [
-    `latest-android-${abi}.json`,
-    `latest-android-${abi}-mirror.json`,
-  ]);
-  for (const name of [...names, ...manifests]) writeFileSync(join(releaseTmp, name), 'fixture');
-  const step = parsed.jobs['publish-android-release'].steps.find(
-    (step) => step.id === 'release_assets',
-  );
-  const result = spawnSync('bash', ['-s'], {
-    input: step.run
-      .replaceAll('${{ steps.stage.outputs.out_dir }}', '$RUNNER_TEMP')
-      .replaceAll('${{ steps.stage.outputs.release_files }}', '$RELEASE_FILES'),
-    env: {
-      ...process.env,
-      RUNNER_TEMP: directory,
-      GITHUB_OUTPUT: `${directory}/output`,
-      RELEASE_FILES: originals.join('\n'),
-    },
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0, result.stderr);
-  const assets = readFileSync(join(releaseTmp, 'android-release-files.txt'), 'utf8')
-    .trim()
-    .split(/\r?\n/);
-  assert.deepEqual(assets.sort(), names.map((name) => `${directory}/${name}`).sort());
-  const manifestUpload = parsed.jobs['publish-android-release'].steps.find((step) =>
-    step.uses?.startsWith('actions/upload-artifact@'),
-  );
-  assert.match(
-    manifestUpload?.with.path,
-    /latest-android-\*\.json/,
-    'manifests must leave the run as an artifact so the CDN sync can publish them',
-  );
-} finally {
-  rmSync(releaseTmp, { recursive: true, force: true });
-}
+const steps = parsed.jobs['publish-android-release'].steps;
+const publisher = steps.find((step) => step.uses?.startsWith('softprops/action-gh-release@'));
+const uploaded = steps.find((step) => step.with?.name === 'vocaloom-android-updater');
+const globs = (paths) => paths.trim().split(/\r?\n/).map((path) => path.slice(path.lastIndexOf('/') + 1));
+const expectedAssets = ['VocaLoom_*.apk', 'VocaLoom_*.apk.sig', 'latest-android-*.json'];
+assert.deepEqual(globs(publisher.with.files), expectedAssets);
+assert.deepEqual(globs(uploaded.with.path), expectedAssets);
 
 console.log('android-apk-workflow-contract checks passed');
