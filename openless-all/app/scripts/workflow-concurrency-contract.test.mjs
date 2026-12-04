@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { load } from 'js-yaml';
 
 const workflows = {
   android: await readFile(
@@ -51,9 +52,9 @@ assert.ok(
 // Release workflows are tag-only: a per-branch push rebuilt a 1-2 GB cache entry
 // on every commit and evicted the beta scope, while `ci.yml` already builds the
 // same trees for the quality gate. Private builds are explicitly requested.
-for (const [name, source] of [
-  ['Android release', workflows.android],
-  ['Tauri release', workflows.tauriRelease],
+for (const [name, source, tag] of [
+  ['Android release', workflows.android, 'v*-android'],
+  ['Tauri release', workflows.tauriRelease, 'v*-tauri'],
 ]) {
   assert.doesNotMatch(
     source,
@@ -61,7 +62,7 @@ for (const [name, source] of [
     `${name} workflow must not rebuild on every branch push`,
   );
   assert.doesNotMatch(source, /^  schedule:/m, `${name} should run only on request or tag`);
-  assert.match(source, /tags:[\s\S]{0,40}v\*-tauri/, `${name} workflow must still ship tags`);
+  assert.deepEqual(load(source).on.push.tags, [tag], `${name} workflow uses its own platform tag`);
 }
 
 console.log('workflow-concurrency-contract.test.mjs passed');
