@@ -9,28 +9,24 @@ async function showLearned(page: import('@playwright/test').Page, lifetime = 500
     (window as any).fixture.emitTo('capsule', 'vocab:suggested', [
       {
         dictionaryId: 'entry-a',
-        ruleId: 'rule-a',
-        pattern: '扣得克斯',
-        replacement: 'Codex',
+        phrase: 'Codex',
         expiresAtMs: Date.now() + lifetime,
       },
     ]);
   }, lifetime);
 }
 
-test('learned notice counts down, retains focus, and undoes using the rule id', async ({
+test('learned notice displays the learned phrase, retains focus, and undoes using the dictionary id', async ({
   page,
 }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await showLearned(page);
   const notice = page.locator('[data-auto-learned]');
-  await expect(notice).toContainText('扣得克斯');
   await expect(notice).toContainText('Codex');
   const undo = notice.getByRole('button');
-  await expect(undo).toContainText('5s');
-  await expect(undo).toContainText('4s');
-  expect(await page.evaluate(() => (window as any).fixture.noticePaints)).toEqual([['rule-a']]);
+  await expect(undo).toHaveText('撤销');
+  await expect.poll(() => page.evaluate(() => (window as any).fixture.noticePaints)).toEqual([['entry-a']]);
   await notice.screenshot({ path: testInfo.outputPath('auto-learned.png') });
   await page.evaluate(() => {
     const input = document.createElement('input');
@@ -40,7 +36,7 @@ test('learned notice counts down, retains focus, and undoes using the rule id', 
   });
   await undo.click();
   await expect(notice).toHaveCount(0);
-  expect(await page.evaluate(() => (window as any).fixture.undoRequests)).toEqual(['rule-a']);
+  expect(await page.evaluate(() => (window as any).fixture.undoRequests)).toEqual(['entry-a']);
   await expect(page.locator('#focus-sentinel')).toBeFocused();
   expect(errors).toEqual([]);
 });
@@ -59,13 +55,13 @@ test('undo failure stays retryable and new recording removes the old notice', as
   await undo.click();
   await expect(page.locator('[data-auto-learned]')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).fixture.undoRequests)).toEqual([
-    'rule-a',
-    'rule-a',
+    'entry-a',
+    'entry-a',
   ]);
   await page.evaluate(() => {
     const bridge = (window as any).fixture;
     bridge.emitTo('capsule', 'vocab:suggested', [
-      { ruleId: 'rule-b', pattern: '错词', replacement: '正确词', expiresAtMs: Date.now() + 5000 },
+      { dictionaryId: 'entry-b', phrase: '正确词', expiresAtMs: Date.now() + 5000 },
     ]);
     bridge.emitTo('capsule', 'capsule:state', {
       state: 'recording',
@@ -93,5 +89,5 @@ test('a refused undo does not falsely dismiss an unchanged learned record', asyn
   await notice.getByRole('button').click();
   await expect(notice).toBeVisible();
   await expect(notice.getByRole('button')).toHaveAttribute('title', /重试|Try again/);
-  expect(await page.evaluate(() => (window as any).fixture.undoRequests)).toEqual(['rule-a']);
+  expect(await page.evaluate(() => (window as any).fixture.undoRequests)).toEqual(['entry-a']);
 });
