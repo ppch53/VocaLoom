@@ -805,23 +805,14 @@ async fn build_cloud_transcription_session(
             (kind, Some(effective_model))
         }
         ActiveAsrProviderKind::WhisperCompatible => {
-            use crate::asr::openai_realtime::{OpenaiRealtimeASR, BATCH_MODEL, MODEL};
+            use crate::asr::openai_realtime::{OpenaiRealtimeASR, BATCH_MODEL};
             let default_endpoint = default_asr_endpoint(provider_type).unwrap_or("");
-            let realtime =
-                crate::provider_rules::uses_openai_realtime_asr(provider_type, &model, &endpoint);
-            let default_model = if realtime {
-                MODEL
-            } else if provider_type == "whisper"
-                && !endpoint.trim().is_empty()
-                && !url::Url::parse(endpoint.trim())
-                    .is_ok_and(|url| url.host_str() == Some("api.openai.com"))
-            {
-                "whisper-1"
-            } else {
-                default_asr_model(provider_type).unwrap_or("whisper-1")
-            };
-            let effective_model =
-                non_blank_owned(model).unwrap_or_else(|| default_model.to_string());
+            let (effective_model, realtime) =
+                crate::provider_rules::whisper_asr_route(provider_type, &model, &endpoint)
+                    .map_err(|message| {
+                        BackendError::new(BackendErrorCode::InvalidArgument, message)
+                    })?;
+            let effective_model = effective_model.to_owned();
             let endpoint =
                 non_blank_owned(endpoint).unwrap_or_else(|| default_endpoint.to_string());
             if realtime {
