@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 // Development React is intentional: production builds hide special-prop/ref warnings.
 test.use({ baseURL: 'http://127.0.0.1:5326' });
+const experimentalFixture = '/e2e/fixtures/refinements.html?experimental-asr';
 const messages = new WeakMap<Page, string[]>();
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
@@ -11,6 +12,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (message) => {
     // Chromium's software WebGL renderer reports GPU readback noise unrelated to React.
     if (message.text().includes('GL Driver Message')) return;
+    if (message.location().url === 'http://127.0.0.1:5326/favicon.ico') return;
     if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text());
   });
   await page.goto('/');
@@ -75,15 +77,14 @@ test('explanatory labels replace help badges, open beside the words and dismiss 
   await expect(tooltip).toBeHidden();
 });
 
-test('experimental models show three compact switches; memory warnings stay in the shared popup', async ({
+test('experimental models show four compact switches; memory warnings stay in the shared popup', async ({
   page,
 }) => {
-  await settings(page, '实验与扩展');
-  await page.locator('[data-ol-advanced-entry="localModels"]').click();
+  await page.goto(experimentalFixture);
   const section = page.locator('.ol-experimental-models');
-  await expect(section.getByRole('switch')).toHaveCount(3);
+  await expect(section.getByRole('switch')).toHaveCount(4);
   await expect(section.locator('.ol-channel-local-hint, p:visible')).toHaveCount(0);
-  expect((await section.boundingBox())!.height).toBeLessThan(200);
+  expect((await section.boundingBox())!.height).toBeLessThan(250);
   const label = section.getByRole('button', { name: 'SenseVoice Small', exact: true });
   await label.hover();
   await expect(page.getByRole('tooltip')).toContainText('240 MB');
@@ -97,7 +98,7 @@ test('experimental models show three compact switches; memory warnings stay in t
   );
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toBeHidden();
-  await page.getByRole('button', { name: '快捷键', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle experimental settings' }).click();
   await expect(page.locator('.ol-tooltip-positioner')).toHaveCount(0);
 });
 
@@ -150,8 +151,7 @@ test('narrow windows keep select and long model explanations within the viewport
   expect(bounds.x).toBeGreaterThanOrEqual(0);
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(375);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '实验与扩展', exact: true }).click();
-  await page.locator('[data-ol-advanced-entry="localModels"]').click();
+  await page.goto(experimentalFixture);
   await page.getByRole('button', { name: 'Embedding Gemma', exact: true }).click();
   await expect(page.getByRole('tooltip')).toBeVisible();
   await expectInViewport(page);
@@ -162,8 +162,7 @@ test.describe('touch hints', () => {
   test('a tap opens the description without changing the model switch; outside tap dismisses', async ({
     page,
   }) => {
-    await settings(page, '实验与扩展');
-    await page.locator('[data-ol-advanced-entry="localModels"]').click();
+    await page.goto(experimentalFixture);
     await page.getByRole('button', { name: 'SenseVoice Small', exact: true }).tap();
     await expect(page.getByRole('tooltip')).toContainText('240 MB');
     // Stay open through Chromium's synthetic hover/leave events following touch.
@@ -173,7 +172,7 @@ test.describe('touch hints', () => {
       'aria-checked',
       'false',
     );
-    await page.getByRole('heading', { name: '实验性本地语音模型', exact: true }).tap();
+    await page.getByRole('button', { name: 'Toggle experimental settings' }).tap();
     await expect(page.getByRole('tooltip')).toBeHidden();
   });
 });

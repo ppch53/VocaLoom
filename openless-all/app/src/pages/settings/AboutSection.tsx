@@ -17,7 +17,7 @@ import { CheckUpdateButton } from './CheckUpdateButton';
 const HELP_URL = 'https://github.com/ppch53/VocaLoom#readme';
 const RELEASE_NOTES_URL = 'https://github.com/ppch53/VocaLoom/releases';
 
-export function AboutSection() {
+export function AboutSection({ mac = false }: { mac?: boolean } = {}) {
   const { t } = useTranslation();
   const baseLayoutStack = useLayoutStack();
   const conservativeLayout = useConservativeLayout();
@@ -124,11 +124,11 @@ export function AboutSection() {
             GitHub
           </button>
         </Row>
-        <Row label={t('modal.about.docs')}>
+        {!mac && <Row label={t('modal.about.docs')}>
           <button style={btnGhostStyle} onClick={() => openExternal(HELP_URL)}>
             {t('modal.about.docsBtn')}
           </button>
-        </Row>
+        </Row>}
         <Row label={t('modal.sections.helpCenter')}>
           <button style={btnGhostStyle} onClick={() => openExternal(HELP_URL)}>
             {t('modal.sections.helpCenter')}

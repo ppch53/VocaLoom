@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('self-hosted sync configuration only appears under experimental and extensions', async ({
+test('Mac self-hosted sync configuration is listed alongside vocabulary learning', async ({
   page,
 }) => {
   await page.goto('/?os=mac');
@@ -9,7 +9,7 @@ test('self-hosted sync configuration only appears under experimental and extensi
   await expect(page.getByText('启用加密同步', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('自建同步服务器（高级）', { exact: true })).toBeHidden();
   await expect(page.getByLabel('登录 Token', { exact: true })).toBeHidden();
-  await page.getByRole('button', { name: '实验与扩展', exact: true }).click();
+  await page.getByRole('button', { name: '手改学词', exact: true }).click();
   await page.locator('[data-ol-advanced-entry="customSyncServer"]').click();
   const detail = page.locator('[data-ol-advanced-page="customSyncServer"]');
   await expect(

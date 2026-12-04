@@ -47,6 +47,7 @@ import { TransitionViewport } from '../../components/ui/TransitionViewport';
 import {
   availableServiceViews,
   isTestingFeaturePage,
+  isMacDesktop,
   isServiceViewInactive,
   resolveServiceView,
   type ServiceViewId,
@@ -71,7 +72,7 @@ export function GeneralTab({
   onOpenLocalModels,
 }: { os?: OS; onOpenLocalModels?: () => void } = {}) {
   const platformCaps = usePlatformCaps();
-  const showRemoteInput = platformCaps?.platform === 'desktop';
+  const showRemoteInput = platformCaps?.platform === 'desktop' && (os ?? detectOS()) !== 'mac';
 
   return (
     <>
@@ -109,10 +110,10 @@ export function InputMethodTab() {
   );
 }
 
-export function ShortcutsTab() {
+export function ShortcutsTab({ hideQuickNote = false }: { hideQuickNote?: boolean } = {}) {
   const platformCaps = usePlatformCaps();
   if (!platformCaps?.supportsDesktopHotkey) return null;
-  return <ShortcutsSection />;
+  return <ShortcutsSection hideQuickNote={hideQuickNote} />;
 }
 
 export function AppearanceTab() {
@@ -193,7 +194,7 @@ export function ServicesTab({
             asr: asr.some(
               (channel) =>
                 channel.enabled &&
-                isVisibleChannelProvider('asr', channel.providerType, platformCaps?.platform),
+                isVisibleChannelProvider('asr', channel.providerType, platformCaps?.platform, detectOS()),
             ),
           });
         })
@@ -356,7 +357,7 @@ export function ServicesTab({
             )}
             {selectedView === 'connections' && (
               <>
-                <NetworkSection />
+                <NetworkSection mac={isMacDesktop(detectOS(), platformCaps?.platform)} />
                 {!android && <MarketplaceSection />}
               </>
             )}
@@ -533,14 +534,14 @@ export function AdvancedTab({
 }
 
 // About: version information and update controls.
-export function AboutTab() {
+export function AboutTab({ mac = false }: { mac?: boolean } = {}) {
   const platformCaps = usePlatformCaps();
   const showUpdateControls = platformCaps?.supportsAutoUpdate === true;
 
   return (
     <>
-      <AboutSection />
-      <StartupDiagnostics />
+      <AboutSection mac={mac} />
+      {!mac && <StartupDiagnostics />}
       {showUpdateControls && <AutoUpdateSection />}
     </>
   );

@@ -1,6 +1,10 @@
 import type { OS } from '../../components/WindowChrome';
 import type { PlatformKind } from '../../lib/types';
 
+export function isMacDesktop(os?: OS, platform?: PlatformKind): boolean {
+  return os === 'mac' && (platform === undefined || platform === 'desktop');
+}
+
 export type SettingsSectionId =
   | 'general'
   | 'inputMethod'
@@ -34,12 +38,11 @@ export function visibleAdvancedPages(
   enabled = false,
 ): AdvancedPage[] {
   return ADVANCED_PAGES.filter((page) => {
-    if (platform === 'android')
+    if (platform === 'android' || isMacDesktop(os, platform))
       return page.id === 'vocabularyLearning' || page.id === 'customSyncServer';
-    if (page.id === 'localModels') return platform === 'desktop' && os === 'mac';
+    if (page.id === 'localModels' || page.id === 'claudeConsole') return false;
     if (isTestingFeaturePage(page.id) && !enabled) return false;
     if (page.id === 'lessComputer') return platform === 'desktop' && (os === 'mac' || os === 'win');
-    if (page.id === 'claudeConsole') return platform === 'desktop' && os === 'mac';
     if (page.id === 'vocabularyLearning')
       return platform === 'harmony' || (platform === 'desktop' && (os === 'win' || os === 'mac'));
     if (page.id === 'debug') return platform === 'desktop' || platform === 'harmony';
@@ -103,7 +106,7 @@ export function availableServiceViews(
     'llm',
     'asr',
     'omni',
-    ...(platform !== 'android' && (localModels || os === 'mac') ? (['models'] as const) : []),
+    ...(platform !== 'android' && !isMacDesktop(os, platform) && (localModels || os === 'mac') ? (['models'] as const) : []),
     'connections',
   ];
 }

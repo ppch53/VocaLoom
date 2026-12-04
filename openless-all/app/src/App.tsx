@@ -3,6 +3,7 @@ import { Capsule } from './components/Capsule';
 import { CapsuleTranscriptOverlay } from './components/LiveTranscriptPill';
 import { CoreStartupScreen } from './components/CoreStartupScreen';
 import { GlobalDownloadProgress } from './components/GlobalDownloadProgress';
+import { isMacDesktop } from './pages/settings/navigation';
 import { VocabularyCleanupToast } from './components/VocabularyCleanupToast';
 import { detectOS, type OS } from './components/WindowChrome';
 import {
@@ -522,7 +523,7 @@ function ReadyApp({
       <HotkeySettingsProvider>
         {/* Global download progress overlay: always mounted across main-window pages
             (listens to events itself, decoupled from pages). */}
-        <GlobalDownloadProgress />
+        {!isMacDesktop(os, platformCaps?.platform) && <GlobalDownloadProgress />}
         {os === 'mac' && <VocabularyCleanupToast />}
         {platformCaps?.platform === 'android' && (
           <div style={{ display: mobileQaOpen ? 'block' : 'none', height: '100%' }}>

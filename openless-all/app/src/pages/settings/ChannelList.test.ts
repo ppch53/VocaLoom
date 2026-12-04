@@ -37,7 +37,7 @@ const localProviders = [
 ] as const;
 
 const expectedByPlatform: Record<OS, readonly string[]> = {
-  mac: ['apple-speech'],
+  mac: [],
   win: ['foundry-local-whisper', 'sherpa-onnx-local'],
   // arm64 Android links sherpa-onnx; Foundry stays Windows-only.
   android: ['sherpa-onnx-local'],
@@ -130,8 +130,8 @@ if (
 const legacyQwenEditIds = new Set(
   asrPresets('mac', true, 'local-qwen3').map((preset) => preset.id),
 );
-if (!legacyQwenEditIds.has('local-qwen3')) {
-  throw new Error('editing a legacy local-qwen3 channel must keep its current option visible');
+if (legacyQwenEditIds.has('local-qwen3')) {
+  throw new Error('Mac settings must not expose a legacy local ASR option');
 }
 
 const legacyBailianEditIds = new Set(

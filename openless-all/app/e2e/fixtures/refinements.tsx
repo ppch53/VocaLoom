@@ -11,6 +11,8 @@ import { PresenceModal } from '../../src/components/ui/Modal';
 import { ChoiceChips } from '../../src/components/ui/ChoiceChips';
 import { DismissibleCard } from '../../src/components/ui/DismissibleCard';
 import { cardDeparture } from '../../src/lib/cardDeparture';
+import { ExperimentalAsrGuidance, ExperimentalAsrSection, useExperimentalAsr } from '../../src/pages/settings/ExperimentalAsrSection';
+import { GlobalDownloadProgress } from '../../src/components/GlobalDownloadProgress';
 import '../../src/styles/tokens.css';
 import '../../src/styles/global.css';
 import '../../src/styles/refinements.css';
@@ -184,11 +186,24 @@ function ModalFixture() {
     </>
   );
 }
+function ExperimentalAsrFixture() {
+  const controller = useExperimentalAsr(true);
+  const [open, setOpen] = useState(true);
+  return (
+    <main>
+      <button type="button" onClick={() => setOpen(!open)}>Toggle experimental settings</button>
+      {open && <ExperimentalAsrSection controller={controller} onOpenAsr={async () => setOpen(false)} />}
+      <ExperimentalAsrGuidance controller={controller} onOpenAsr={async () => setOpen(false)} />
+      <GlobalDownloadProgress />
+    </main>
+  );
+}
+
 initInteractionMode();
 void i18nReady.then(() =>
   createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <Fixture />
+      {new URLSearchParams(location.search).has('experimental-asr') ? <ExperimentalAsrFixture /> : <Fixture />}
     </React.StrictMode>,
   ),
 );

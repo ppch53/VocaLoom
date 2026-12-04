@@ -19,6 +19,8 @@ test('shortcut search and categories live in the flat settings pane; keyboard cl
   const search = dialog.getByRole('searchbox', { name: '搜索命令或按键' });
   await expect(search).toHaveCSS('opacity', '1');
   await search.fill('速记');
+  await expect(dialog.locator('.ol-shortcut-row')).toHaveCount(0);
+  await search.fill('开始 / 停止录音');
   await expect(dialog.locator('.ol-shortcut-row')).toHaveCount(1);
   await search.fill('NoSuchCommand');
   await expect(dialog.getByText('没有匹配的命令')).toBeVisible();
@@ -28,7 +30,7 @@ test('shortcut search and categories live in the flat settings pane; keyboard cl
     .getByRole('button', { name: '系统', exact: true })
     .click();
   await expect(dialog.locator('.ol-shortcut-row[role="group"]')).toHaveCount(1);
-  await expect(dialog.locator('.ol-shortcut-row[role="group"]')).toContainText('打开 OpenLess');
+  await expect(dialog.locator('.ol-shortcut-row[role="group"]')).toContainText('打开 VocaLoom');
   await expect(dialog.getByText('Less Computer', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: '返回应用', exact: true }).press('Enter');
   await expect(dialog).toHaveCount(0);
@@ -168,7 +170,8 @@ test('every main destination and settings category stays readable on desktop and
     await expect(page.locator('main [data-transition-phase="settled"] h1')).toBeVisible();
   }
   await page.getByRole('button', { name: '工具', exact: true }).click();
-  for (const name of ['翻译', '问任何问题', '速记', '纠正规则']) {
+  await expect(page.getByRole('button', { name: '速记', exact: true })).toHaveCount(0);
+  for (const name of ['翻译', '问任何问题', '纠正规则']) {
     await page.getByRole('button', { name, exact: true }).click();
     await settleNavigation(page);
     await expect(page.locator('main [data-transition-phase="settled"] h1')).toBeVisible();
@@ -180,7 +183,7 @@ test('every main destination and settings category stays readable on desktop and
     'AI 服务与模型',
     '外观与语言',
     '权限与数据',
-    '实验与扩展',
+    '手改学词',
     '关于与更新',
   ]) {
     await page

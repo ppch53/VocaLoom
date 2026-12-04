@@ -31,10 +31,12 @@ import {
   visibleSettingsSections,
   visibleAdvancedPages,
   isTestingFeaturePage,
+  isMacDesktop,
   type AdvancedPageId,
   type ServiceViewId,
   type SettingsSectionId,
 } from '../pages/settings/navigation';
+import { macSettingsCopy } from '../pages/settings/macSettingsCopy';
 import { ChannelEditorHostContext } from '../pages/settings/ChannelEditorHostContext';
 import { useHotkeySettings } from '../state/HotkeySettingsContext';
 import {
@@ -79,7 +81,7 @@ export function SettingsModal({
   const [requestedServiceView, setRequestedServiceView] = useState<ServiceViewId | undefined>();
   const [query, setQuery] = useState('');
   const [platformCaps, setPlatformCaps] = useState(getCachedPlatformCapabilities);
-  const experimentalAsr = useExperimentalAsr(platformCaps?.platform === 'desktop' && os === 'mac');
+  const experimentalAsr = useExperimentalAsr(false);
   const { prefs, updatePrefs } = useHotkeySettings();
   const [asrNavigation, setAsrNavigation] = useState(0);
   const openExperimentalAsrChannels = async () => {
@@ -120,18 +122,21 @@ export function SettingsModal({
   };
   const platform = platformCaps?.platform ?? (os === 'android' ? 'android' : undefined);
   const android = platform === 'android';
+  const mac = isMacDesktop(os, platform);
   const androidCopy = android ? androidSettingsCopy(i18n.resolvedLanguage) : undefined;
   const title = (id: SettingsSectionId) =>
-    id === 'advanced' && androidCopy ? androidCopy.advancedTitle : t(`modal.sections.${id}`);
+    mac ? macSettingsCopy(t, id).title
+      : id === 'advanced' && androidCopy ? androidCopy.advancedTitle : t(`modal.sections.${id}`);
   const description = (id: SettingsSectionId) =>
-    androidCopy && id !== 'shortcuts' ? androidCopy.androidDescriptions[id] : t(`modal.descriptions.${id}`);
+    mac ? macSettingsCopy(t, id).description
+      : androidCopy && id !== 'shortcuts' ? androidCopy.androidDescriptions[id] : t(`modal.descriptions.${id}`);
   const supportsShortcuts = platformCaps?.supportsDesktopHotkey ?? os !== 'android';
   const sections = visibleSettingsSections(supportsShortcuts, platform).map(
     (item) => ({
       ...item,
       title: title(item.id),
       description: description(item.id),
-      keywords: androidCopy && item.id !== 'shortcuts'
+      keywords: mac ? macSettingsCopy(t, item.id).keywords : androidCopy && item.id !== 'shortcuts'
         ? androidCopy.androidSearchKeywords[item.id]
         : t(`modal.searchKeywords.${item.id}`),
     }),
@@ -197,7 +202,7 @@ export function SettingsModal({
 
   useEffect(() => {
     if (advancedPage && !advancedPages.some((page) => page.id === advancedPage))
-      setAdvancedPage(isTestingFeaturePage(advancedPage) ? 'testingFeatures' : null);
+      setAdvancedPage(!mac && isTestingFeaturePage(advancedPage) ? 'testingFeatures' : null);
   }, [advancedPage, platformCaps, os, testingFeaturesEnabled]);
 
   const openAdvancedPage = (page: AdvancedPageId) => {
@@ -470,7 +475,7 @@ export function SettingsModal({
                   );
                 })}
               </nav>
-              {!mobile && <HelpLinks android={android} />}
+              {!mobile && <HelpLinks vocaloom={android || mac} />}
             </aside>
             <div
               ref={setChannelContainer}
@@ -551,9 +556,10 @@ export function SettingsModal({
                           fontWeight: 650,
                           letterSpacing: '-0.025em',
                           outline: 'none',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                          overflow: mac ? undefined : 'hidden',
+                          overflowWrap: mac ? 'anywhere' : undefined,
+                          textOverflow: mac ? undefined : 'ellipsis',
+                          whiteSpace: mac ? 'normal' : 'nowrap',
                         }}
                       >
                         {contentTitle}
@@ -692,10 +698,10 @@ export function SettingsModal({
                       }}
                     >
                       {section === 'general' && (
-                        <GeneralTab os={os} onOpenLocalModels={openLocalModels} />
+                        <GeneralTab os={os} onOpenLocalModels={mac ? undefined : openLocalModels} />
                       )}
                       {section === 'inputMethod' && <InputMethodTab />}
-                      {section === 'shortcuts' && <ShortcutsTab />}
+                      {section === 'shortcuts' && <ShortcutsTab hideQuickNote={mac} />}
                       {section === 'appearance' && <AppearanceTab />}
                       {section === 'services' && (
                         <ServicesTab
@@ -713,9 +719,9 @@ export function SettingsModal({
                           onOpenAsr={openExperimentalAsrChannels}
                         />
                       )}
-                      {section === 'about' && <AboutTab />}
+                      {section === 'about' && <AboutTab mac={mac} />}
                     </div>
-                    {mobile && !searching && <HelpLinks android={android} />}
+                    {mobile && !searching && <HelpLinks vocaloom={android || mac} />}
                   </TransitionViewport>
                 </div>
               </ChannelEditorHostContext.Provider>
@@ -723,17 +729,17 @@ export function SettingsModal({
           </div>
         </div>
       </div>
-      <ExperimentalAsrGuidance
+      {!mac && <ExperimentalAsrGuidance
         controller={experimentalAsr}
         onOpenAsr={openExperimentalAsrChannels}
-      />
+      />}
     </ProviderLeaveContext.Provider>
   );
 }
 
-function HelpLinks({ android }: { android: boolean }) {
+function HelpLinks({ vocaloom }: { vocaloom: boolean }) {
   const { t } = useTranslation();
-  const repo = android ? 'https://github.com/ppch53/VocaLoom' : 'https://github.com/Open-Less/openless';
+  const repo = vocaloom ? 'https://github.com/ppch53/VocaLoom' : 'https://github.com/Open-Less/openless';
   return (
     <div
       style={{

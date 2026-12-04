@@ -30,7 +30,7 @@ import { getStylePackPresentation } from '../../lib/stylePackPresentation';
 import type { ShortcutBinding, StylePack, StylePackHotkey } from '../../lib/types';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
 
-export function ShortcutsSection() {
+export function ShortcutsSection({ hideQuickNote = false }: { hideQuickNote?: boolean } = {}) {
   const { t } = useTranslation();
   const os = detectOS();
   const { prefs, hotkey, refresh, updatePrefs } = useHotkeySettings();
@@ -223,6 +223,7 @@ export function ShortcutsSection() {
     (status === 'all' || (status === 'assigned') === Boolean(binding?.primary.trim()));
   const visible = commands.filter(
     (command) =>
+      (!hideQuickNote || (command.id !== 'note' && command.id !== 'computer')) &&
       (category === 'all' || category === command.group) && matches(command.label, command.binding),
   );
   const packHotkeys = prefs.stylePackHotkeys ?? [];

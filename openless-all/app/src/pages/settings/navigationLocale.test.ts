@@ -9,6 +9,7 @@ import { de } from '../../i18n/de';
 import { fr } from '../../i18n/fr';
 import { es } from '../../i18n/es';
 import { ADVANCED_PAGES, SETTINGS_SECTIONS, searchSettingsSections, visibleSettingsSections } from './navigation';
+import { macSettingsCopy } from './macSettingsCopy';
 
 // Resources must resolve where the dialog actually reads them, not in a nested
 // feature's unrelated "modal" object. Type-shape parity alone cannot detect this.
@@ -63,6 +64,21 @@ for (const [locale, translation] of Object.entries({
     throw new Error(`${locale}: API search cannot reach service configuration`);
   if (!i18n.t('modal.searchCount', { count: 2 }).includes('2'))
     throw new Error(`${locale}: result count is not rendered`);
+  const macSections = visibleSettingsSections(true, 'desktop').map((item) => ({
+    ...item,
+    ...macSettingsCopy(i18n.t, item.id),
+  }));
+  for (const term of ['local', 'offline', 'remote', 'Less Computer', 'Claude', 'debug', 'Quick Note', 'Beta']) {
+    if (searchSettingsSections(macSections, term).length)
+      throw new Error(`${locale}: Mac search exposes ${term}`);
+  }
+  for (const [term, id] of [
+    ['划词', 'general'], ['翻译', 'services'], ['市场', 'services'], ['同步', 'privacy'],
+    ['Decision', 'advanced'], ['openai_chat', 'advanced'],
+  ]) {
+    if (searchSettingsSections(macSections, term)[0]?.id !== id)
+      throw new Error(`${locale}: Mac search cannot reach ${term}`);
+  }
 }
 console.log('settings localization and search routing passed in eight languages');
 

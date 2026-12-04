@@ -46,11 +46,13 @@ type SourceFilter = 'all' | 'auto' | 'manual';
 
 export function Vocab({
   platform,
+  scrollWithPage = false,
   onOpenCorrections,
-}: { platform?: PlatformKind; onOpenCorrections?: () => void } = {}) {
+}: { platform?: PlatformKind; scrollWithPage?: boolean; onOpenCorrections?: () => void } = {}) {
   const { t } = useTranslation();
   const mobile = useMobileLayout();
   const android = platform === 'android';
+  const flow = android || scrollWithPage;
   const supportsMaintenance = android || detectOS() === 'mac';
   const [entries, setEntries] = useState<DictionaryEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -516,7 +518,7 @@ export function Vocab({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        flex: android ? '0 0 auto' : 1,
+        flex: flow ? '0 0 auto' : 1,
         minHeight: 0,
       }}
     >
@@ -731,15 +733,15 @@ export function Vocab({
         </div>
       )}
 
-      {android && quickAdd}
+      {flow && quickAdd}
 
       {/* Android scrolls the whole page; desktop pins the add/preset panel below the list. */}
       <div
         className="ol-thinscroll"
         style={{
-          flex: android ? '0 0 auto' : 1,
+          flex: flow ? '0 0 auto' : 1,
           minHeight: 0,
-          overflowY: android ? undefined : 'auto',
+          overflowY: flow ? undefined : 'auto',
           paddingRight: 2,
           paddingBottom: 12,
         }}
@@ -788,12 +790,12 @@ export function Vocab({
       <div
         style={{
           flexShrink: 0,
-          paddingTop: android ? undefined : 14,
+          paddingTop: flow ? undefined : 14,
           background: 'var(--ol-surface)',
-          boxShadow: android ? undefined : '0 -18px 22px -18px rgba(15,17,22,0.14)',
+          boxShadow: flow ? undefined : '0 -18px 22px -18px rgba(15,17,22,0.14)',
         }}
       >
-        {!android && quickAdd}
+        {!flow && quickAdd}
         <div style={{ marginTop: 8, fontSize: 12, color: 'var(--ol-ink-4)' }}>{t('vocab.tip')}</div>
 
         {/* Scene presets: card section (shares the same template data as the "new word"

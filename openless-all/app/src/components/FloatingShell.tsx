@@ -147,6 +147,7 @@ function FloatingShellBody({
   const { t } = useTranslation();
   const mobileLayout = useMobileLayout();
   const android = platform === 'android';
+  const mac = platform === 'desktop' && os === 'mac';
   const mobile = android || mobileLayout;
   const conservative = useConservativeLayout();
   const { prefs } = useHotkeySettings();
@@ -172,7 +173,7 @@ function FloatingShellBody({
   }, [settingsMount.mounted]);
 
   const pageRef = useRef<HTMLDivElement>(null);
-  const displayTab = visibleShellTab(currentTab, platform);
+  const displayTab = visibleShellTab(currentTab, platform, os);
 
   // Already applied before React mounts; no first-frame scale jump.
   useEffect(() => {
@@ -195,15 +196,15 @@ function FloatingShellBody({
     return null;
   };
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    const active = groupOfTab(currentTab);
+    const active = groupOfTab(displayTab);
     return active ? { [active]: true } : {};
   });
   // Auto-expand the group when landing on one of its pages (e.g. jumping straight to
   // marketplace from the capsule).
   useEffect(() => {
-    const active = groupOfTab(currentTab);
+    const active = groupOfTab(displayTab);
     if (active) setOpenGroups((prev) => (prev[active] ? prev : { ...prev, [active]: true }));
-  }, [currentTab]);
+  }, [displayTab]);
   const toggleGroup = (key: string) => setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   useEffect(() => {
@@ -290,6 +291,8 @@ function FloatingShellBody({
     pageContent = (
       <Vocab platform={platform} onOpenCorrections={() => setCurrentTab('corrections')} />
     );
+  } else if (mac && displayTab === 'vocab') {
+    pageContent = <Vocab platform={platform} scrollWithPage />;
   } else if (android && displayTab === 'corrections') {
     pageContent = (
       <Corrections platform={platform} onBackToVocabulary={() => setCurrentTab('vocab')} />
@@ -376,7 +379,7 @@ function FloatingShellBody({
               <strong style={{ fontSize: 15, color: 'var(--ol-ink)', letterSpacing: '-0.02em' }}>
                 VocaLoom
               </strong>
-              {IS_BETA_BUILD && (
+              {IS_BETA_BUILD && !mac && (
                 <span
                   style={{
                     display: 'inline-flex',
@@ -473,7 +476,7 @@ function FloatingShellBody({
                             padding: '1px 0 2px',
                           }}
                         >
-                          {node.children.map((child) => {
+                          {node.children.filter((child) => !mac || child.id !== 'quickNote').map((child) => {
                             const active = !settingsOpen && currentTab === child.id;
                             return (
                               <button
@@ -658,6 +661,7 @@ function FloatingShellBody({
           {!android && (
             <MobileMoreSheet
               open={moreOpen}
+              hideQuickNote={mac}
               currentTab={currentTab}
               onClose={() => setMoreOpen(false)}
               onSelectTab={setCurrentTab}

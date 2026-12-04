@@ -23,14 +23,9 @@ async function settings(page: Page, os: 'mac' | 'win' = 'mac') {
   await page.goto('/');
   await page.getByRole('button', { name: '设置', exact: true }).click();
 }
-async function experiments(page: Page) {
-  await page.getByRole('button', { name: '实验与扩展', exact: true }).click();
-  const entries = page.locator('[data-ol-advanced-entry]');
-  await expect(entries.first()).toHaveAttribute('data-ol-advanced-entry', 'localModels');
-  await entries.first().click();
-}
+const experimentalFixture = 'http://127.0.0.1:5326/e2e/fixtures/refinements.html?experimental-asr';
 
-test('Mac removes legacy manager and exposes lazy experiments first with memory warning', async ({
+test('Mac hides the local models entry and the compatibility fixture retains lazy experiments', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -40,10 +35,10 @@ test('Mac removes legacy manager and exposes lazy experiments first with memory 
   const retired = page
     .locator('.ol-service-views')
     .getByRole('button', { name: '本地模型', exact: true });
-  await expect(retired).toBeDisabled();
-  await retired.locator('..').hover();
-  await expect(page.getByRole('tooltip')).toHaveText('该功能已下架，请去实验性与扩展里面');
-  await experiments(page);
+  await expect(retired).toHaveCount(0);
+  await page.getByRole('button', { name: '手改学词', exact: true }).click();
+  await expect(page.locator('[data-ol-advanced-entry="localModels"]')).toHaveCount(0);
+  await page.goto(experimentalFixture);
   const stream = page.locator('[data-experimental-model="text-stream"]');
   await expect(page.locator('[data-experimental-model]').first()).toHaveAttribute(
     'data-experimental-model',
@@ -73,14 +68,8 @@ test('Mac removes legacy manager and exposes lazy experiments first with memory 
   }
   await guide.getByRole('button', { name: '确定，前往语音渠道' }).click();
   await expect(guide).toBeHidden();
-  await expect(page.getByRole('heading', { name: '语音识别渠道', exact: true })).toBeVisible();
-  await expect(page.locator('[data-channel-provider="experimental-sensevoice"]')).toHaveCount(1);
-  await expect(page.locator('[data-channel-provider="experimental-textstream"]')).toHaveCount(1);
-  await expect(page.locator('[data-channel-provider="volcengine"]').first()).toHaveAttribute(
-    'data-channel-active',
-    'true',
-  );
-  await experiments(page);
+  await expect(sense).toHaveCount(0);
+  await page.getByRole('button', { name: 'Toggle experimental settings' }).click();
   await sense.getByRole('switch').click();
   await expect(sense.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await expect(sense.getByRole('button', { name: '删除', exact: true })).toBeVisible();
@@ -88,7 +77,7 @@ test('Mac removes legacy manager and exposes lazy experiments first with memory 
   expect(errors).toEqual([]);
 });
 
-test('Apple system recognition remains selectable without local-model controls', async ({
+test('Mac does not offer Apple system recognition in the cloud provider editor', async ({
   page,
 }) => {
   await settings(page);
@@ -97,43 +86,22 @@ test('Apple system recognition remains selectable without local-model controls',
   await page.getByRole('button', { name: '添加渠道', exact: true }).click();
   const form = page.getByRole('dialog', { name: '添加渠道', exact: true });
   await form.getByRole('combobox', { name: '供应商', exact: true }).click();
-  await page.getByRole('option', { name: '苹果识别（macOS）', exact: true }).click();
-  await expect(form).toContainText('Apple 语音识别使用系统内置引擎，无需选择模型。');
+  await expect(page.getByRole('option', { name: '苹果识别（macOS）', exact: true })).toHaveCount(0);
   await expect(form.locator('.ol-channel-local-hint')).toHaveCount(0);
   await expect(form.locator('.ol-local-model-picker')).toHaveCount(0);
-  await expect(form.getByRole('textbox', { name: /API Key|Base URL/ })).toHaveCount(0);
-  await form
-    .locator('.ol-channel-dialog-footer')
-    .getByRole('button', { name: '关闭', exact: true })
-    .click();
-  const card = page.locator('[data-channel-provider="apple-speech"]');
-  await expect(card).toHaveCount(1);
-  await expect(card).not.toHaveAttribute('data-retired-local-asr', 'true');
-  const toggle = card.getByRole('switch');
-  await expect(toggle).toBeEnabled();
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('[data-channel-provider="apple-speech"]')).toHaveCount(0);
 });
 
 test('closing settings does not auto-enable a channel or lose completion guidance', async ({
   page,
 }) => {
-  await settings(page);
-  await experiments(page);
+  await page.goto(experimentalFixture);
   await page.getByRole('switch', { name: 'SenseVoice Small', exact: true }).click();
-  await page
-    .getByRole('dialog', { name: '设置', exact: true })
-    .getByRole('button', { name: '返回应用', exact: true })
-    .click();
-  await page.waitForTimeout(2100);
-  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: 'Toggle experimental settings' }).click();
   const guide = page.getByRole('dialog', { name: '下载完成，还需选择语音渠道' });
   await expect(guide).toBeVisible();
   await guide.getByRole('button', { name: '稍后再说' }).click();
-  await experiments(page);
+  await page.getByRole('button', { name: 'Toggle experimental settings' }).click();
   await expect(page.getByRole('switch', { name: 'SenseVoice Small', exact: true })).toHaveAttribute(
     'aria-checked',
     'true',

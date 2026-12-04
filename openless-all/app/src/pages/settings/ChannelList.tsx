@@ -65,6 +65,7 @@ import {
 import { ProviderFormContext, useProviderForm } from './ProviderForm';
 import { ASR_LABELS, inputStyle } from './shared';
 import { ChannelEditorHostContext } from './ChannelEditorHostContext';
+import { isMacDesktop } from './navigation';
 
 type ChannelKind = 'llm' | 'asr';
 
@@ -72,8 +73,9 @@ export function isVisibleChannelProvider(
   kind: ChannelKind,
   providerType: string,
   platform?: PlatformKind,
+  os?: OS,
 ): boolean {
-  if (platform !== 'android' || kind !== 'asr') return true;
+  if (kind !== 'asr' || (platform !== 'android' && !isMacDesktop(os, platform))) return true;
   return (
     !LOCAL_MODEL_CHANNEL_PROVIDERS.has(providerType) &&
     !isExperimentalAsrProvider(providerType) &&
@@ -106,7 +108,7 @@ export function presetsFor(
   platform?: PlatformKind,
 ): PresetOption[] {
   const descriptorPresets = descriptors
-    .filter((descriptor) => isVisibleChannelProvider(kind, descriptor.providerType, platform))
+    .filter((descriptor) => isVisibleChannelProvider(kind, descriptor.providerType, platform, os))
     .map((descriptor) => ({
       id: descriptor.providerType,
       nameKey: descriptor.labelKey,
@@ -354,7 +356,7 @@ export function ChannelList({
   const refresh = useCallback(async () => {
     try {
       const list = (await listChannels(kind)).filter((channel) =>
-        isVisibleChannelProvider(kind, channel.providerType, platform),
+        isVisibleChannelProvider(kind, channel.providerType, platform, os),
       );
       setChannels(list);
       setLoaded(true);
@@ -378,7 +380,7 @@ export function ChannelList({
       console.error('[channels] failed to load', error);
       setLoaded(true);
     }
-  }, [kind, platform]);
+  }, [kind, os, platform]);
 
   useEffect(() => {
     void refresh();

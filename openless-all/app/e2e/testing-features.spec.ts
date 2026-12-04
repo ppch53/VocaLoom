@@ -5,7 +5,12 @@ test('testing features require opt-in and retain their settings across revocatio
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/');
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Windows NT 10.0)' });
+    Object.defineProperty(navigator, 'platform', { get: () => 'Win32' });
+    Object.defineProperty(navigator, 'userAgentData', { get: () => ({ platform: 'Windows' }) });
+  });
+  await page.goto('/?os=win');
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '设置', exact: true });
   await dialog.getByRole('button', { name: '实验与扩展', exact: true }).click();
@@ -22,7 +27,7 @@ test('testing features require opt-in and retain their settings across revocatio
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await toggle.click();
   await expect(lessEntry).toBeVisible();
-  await expect(consoleEntry).toBeVisible();
+  await expect(consoleEntry).toHaveCount(0);
   await lessEntry.click();
   await expect(lessDetail).toBeVisible();
   await lessDetail.getByRole('switch').first().click();
