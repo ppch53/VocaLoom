@@ -35,8 +35,12 @@ const presets = {
     baseUrl: 'https://api.openai.com',
     model: 'gpt-6-luna',
   },
+  openai_chat: {
+    label: 'OpenAI-compatible Chat Completions',
+    baseUrl: 'https://api.openai.com/v1',
+    model: '',
+  },
 };
-const protocolOptions = Object.entries(presets).map(([value, { label }]) => ({ value, label }));
 const defaults: DecisionSettings = {
   protocol: 'gemini',
   baseUrl: '',
@@ -44,8 +48,12 @@ const defaults: DecisionSettings = {
   supportsAudio: null,
 };
 
+function isTextOnly(protocol: DecisionProtocol) {
+  return protocol === 'openai' || protocol === 'openai_chat';
+}
+
 function supportsAudio(protocol: DecisionProtocol, id: string, capability: boolean | null) {
-  if (protocol === 'openai') return false;
+  if (isTextOnly(protocol)) return false;
   const model = id.trim() || presets[protocol].model;
   return (
     capability ??
@@ -63,6 +71,10 @@ interface ToolStatus {
 
 export function DecisionProviderSettings() {
   const { t } = useTranslation();
+  const protocolOptions = Object.entries(presets).map(([value, { label }]) => ({
+    value,
+    label: value === 'openai_chat' ? t('settings.vocabularyLearning.decisionOpenaiChat') : label,
+  }));
   const { prefs, updatePrefs } = useHotkeySettings();
   const decision = prefs?.decisionSettings ?? defaults;
   const { protocol } = decision;
@@ -259,7 +271,7 @@ export function DecisionProviderSettings() {
       <CredentialField
         label={t('settings.vocabularyLearning.decisionModelId')}
         account="decision.model"
-        placeholder={preset.model}
+        placeholder={preset.model || t('settings.vocabularyLearning.decisionModelId')}
         preference={{
           value: decision.model,
           save: (value) =>
@@ -277,7 +289,7 @@ export function DecisionProviderSettings() {
           <button
             type="button"
             aria-pressed={audio}
-            disabled={form.leaving || protocol === 'openai'}
+            disabled={form.leaving || isTextOnly(protocol)}
             style={{
               ...miniBtnStyle,
               height: 28,

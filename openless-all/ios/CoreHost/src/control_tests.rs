@@ -151,6 +151,14 @@ fn normal_mode_saves_cloud_channels_and_decision_without_disclosing_credentials(
     let response = snapshot.to_string();
     assert!(!response.contains("model-secret"));
     assert!(!response.contains("decision-secret"));
+    result(control(handle, context, json!({
+        "action":"saveDecision",
+        "settings":{"protocol":"openai_chat","baseUrl":"https://invalid.example/api/v3","model":"chat-fixture"}
+    })));
+    let chat = result(control(handle, context, json!({"action":"snapshot"})));
+    assert_eq!(chat["preferences"]["decisionSettings"]["protocol"], "openai_chat");
+    assert_eq!(chat["preferences"]["decisionSettings"]["model"], "chat-fixture");
+    assert_eq!(chat["decisionKeyConfigured"], true);
     ol_ios_destroy(handle);
 }
 

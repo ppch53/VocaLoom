@@ -157,6 +157,18 @@ fn testing_features_opt_in_is_never_exported_or_accepted_from_another_device() {
 }
 
 #[test]
+fn chat_decision_preferences_stay_local_to_the_device() {
+    let mut data = snapshot();
+    data.preferences = SecretJson::new(json!({"decisionSettings": {
+        "protocol": "openai_chat", "baseUrl": "https://api.example.test/v3", "model": "chat-model"
+    }}));
+    let exported = export_snapshot(data).unwrap();
+    let wire = serde_json::to_string(exported.documents.documents()).unwrap();
+    assert!(!wire.contains("decisionSettings"));
+    assert!(!wire.contains("openai_chat"));
+}
+
+#[test]
 fn controlled_export_keeps_real_service_keys_but_excludes_local_secrets_and_grants() {
     let mut data = channel_snapshot();
     data.preferences = SecretJson::new(

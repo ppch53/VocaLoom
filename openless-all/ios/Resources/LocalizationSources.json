@@ -6863,7 +6863,19 @@
       "callsites": [
         "App/DeveloperSettingsView.swift:37",
         "App/DeveloperSettingsView.swift:221",
-        "App/DeveloperSettingsView.swift:256"
+        "App/DeveloperSettingsView.swift:263"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "通用 OpenAI Chat 兼容": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:227"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "纯文本。可填豆包、百炼、DeepSeek 等兼容服务的 API 地址和模型 ID。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:230"
       ],
       "translationSource": "Native iOS translation"
     },

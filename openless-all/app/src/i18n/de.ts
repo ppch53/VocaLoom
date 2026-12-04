@@ -1381,6 +1381,7 @@ export const de: typeof zhCN = {
     vocabularyLearning: {
       autoLearn: 'Automatisch lernen',
       decisionProvider: 'Entscheidungsanbieter',
+      decisionOpenaiChat: 'OpenAI-kompatible Chat Completions (nur Text)',
       decisionModelId: 'Modell-ID',
       decisionAudio: 'Audio unterstützt',
       decisionText: 'Nur Text',

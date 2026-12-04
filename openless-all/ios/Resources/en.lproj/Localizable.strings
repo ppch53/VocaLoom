@@ -1039,6 +1039,8 @@
 "请先配置云端语音服务。" = "Configure a cloud voice provider first.";
 "自动学词模型" = "Vocabulary learning model";
 "Decision 模型" = "Decision model";
+"通用 OpenAI Chat 兼容" = "OpenAI-compatible Chat Completions";
+"纯文本。可填豆包、百炼、DeepSeek 等兼容服务的 API 地址和模型 ID。" = "Text only. Enter the API URL and model ID for a compatible service such as Doubao, DashScope, or DeepSeek.";
 "切换开发者模式时会重新加载应用及其独立设置。" = "Switching developer mode reloads the app with its separate settings.";
 "录音与请求处理的文字会发送给你在云端服务与模型中选择的提供商。历史保存在本机；点击“复制”才写入剪贴板。" = "Audio you record and text you submit go to the provider selected in Cloud Services and Models. History stays on this device. Tap Copy to write to the clipboard.";
 "先配置云端语音服务，再授权麦克风。" = "Set up a cloud voice provider, then grant microphone access.";

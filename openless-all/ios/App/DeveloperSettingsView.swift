@@ -223,7 +223,12 @@ private struct DecisionModelEditor: View {
           Text("Google Gemini").tag("gemini")
           Text("OpenRouter").tag("openrouter")
           Text("TypeSafe").tag("typesafe")
-          Text("OpenAI").tag("openai")
+          Text("OpenAI Decisions").tag("openai")
+          Text("通用 OpenAI Chat 兼容").tag("openai_chat")
+        }
+        if protocolID == "openai_chat" {
+          Text("纯文本。可填豆包、百炼、DeepSeek 等兼容服务的 API 地址和模型 ID。")
+            .font(.footnote).foregroundStyle(.secondary)
         }
         TextField("API 地址", text: $endpoint)
           .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -236,7 +241,8 @@ private struct DecisionModelEditor: View {
         Button("保存") {
           Task {
             var config: [String: Any] = ["protocol": protocolID, "baseUrl": endpoint, "model": model]
-            if protocolID == configuration.protocolID, let supportsAudio = configuration.supportsAudio {
+            if protocolID != "openai_chat", protocolID == configuration.protocolID,
+               let supportsAudio = configuration.supportsAudio {
               config["supportsAudio"] = supportsAudio
             }
             var action: [String: Any] = ["action": "saveDecision", "settings": config]
@@ -247,6 +253,7 @@ private struct DecisionModelEditor: View {
             }
           }
         }
+        .disabled(protocolID == "openai_chat" && model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         if let error = settings.error {
           Text(error).font(.footnote).foregroundStyle(.secondary)
         }
