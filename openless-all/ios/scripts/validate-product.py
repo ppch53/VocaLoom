@@ -154,11 +154,19 @@ if "NSSpeechRecognitionUsageDescription" in info:
 for path in app.rglob("*"):
     if path.suffix.lower() == ".onnx" or any(name in path.name.lower() for name in ("sensevoice", "onnxruntime", "localspeech")):
         parser.error(f"Local recognition content is bundled in the cloud-only product: {path}")
-main_executable = app / info["CFBundleExecutable"]
-for command in (["nm", "-g"], ["otool", "-L"]):
-    native = subprocess.check_output(["xcrun", *command, str(main_executable)], text=True)
-    if re.search(r"onnxruntime|sherpa_onnx|\b_?OrtGetApiBase\b", native, re.IGNORECASE):
-        parser.error("The app links a local recognition runtime")
+natives = [app / info["CFBundleExecutable"],
+           keyboard / keyboard_info["CFBundleExecutable"],
+           widget / widget_info["CFBundleExecutable"],
+           *app.rglob("*.dylib")]
+runtime_symbols = re.compile(r"\b_?(?:OrtGetApiBase|SherpaOnnx[A-Z][A-Za-z0-9_]*)\b")
+for native in natives:
+    symbols = subprocess.check_output(["xcrun", "nm", "-g", str(native)], text=True)
+    links = subprocess.check_output(["xcrun", "otool", "-L", str(native)], text=True)
+    # Rust preferences retain legacy schema names. Only link paths and real
+    # runtime exports indicate a linked recognizer.
+    linked_path = re.search(r"^\s+\S*(?:onnxruntime|sherpa[-_]onnx|localspeech)\S*", links, re.I | re.M)
+    if match := runtime_symbols.search(symbols) or linked_path:
+        parser.error(f"Local recognition runtime in {native}: {match.group().strip()}")
 subprocess.run([sys.executable, str(Path(__file__).with_name("validate-deployment.py")), "--app", str(app)], check=True)
 if args.unsigned_device:
     print(f"Unsigned device structure verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Declared App Groups, icon, Rime and cloud-only product checks passed.")

@@ -79,6 +79,10 @@ jobs:
           bash scripts/bootstrap.sh
           "$(bash scripts/resolve-xcodegen.sh)" --version
           rustup run 1.99.0 rustc --version
+      - name: Verify the checked-in XcodeGen output
+        run: |
+          "$(bash scripts/resolve-xcodegen.sh)" generate
+          git diff --exit-code -- OpenLess.xcodeproj
       - name: Build Rime and test composition
         run: |
           bash scripts/build-rime.sh host
