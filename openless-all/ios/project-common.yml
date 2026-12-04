@@ -1,0 +1,173 @@
+name: VocaLoom
+options:
+  bundleIdPrefix: com.vocaloom.ios
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "27.2"
+  createIntermediateGroups: true
+configs:
+  Debug: debug
+  Personal: debug
+  Release: release
+configFiles:
+  Debug: Config/Base.xcconfig
+  Personal: Config/Personal.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: NO
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    SWIFT_EMIT_LOC_STRINGS: YES
+    ARCHS: arm64
+    "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": "$(inherited) $(SRCROOT)/Frameworks/device"
+    "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": "$(inherited) $(SRCROOT)/Frameworks/simulator"
+packages:
+  OpenLessShared:
+    path: Packages/OpenLessShared
+targets:
+  VocaLoom:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - path: Resources
+        includes: ["en.lproj/**", "zh-Hans.lproj/**"]
+        buildPhase: resources
+      - path: PlatformShared
+        excludes: [RecordingActivityIntent.swift]
+      - path: Resources/Assets.xcassets
+      - path: Resources/Brand.xcassets
+      - path: Resources/Licenses
+        type: folder
+      - path: Resources/KeepAliveCompatibility.json
+      - path: Resources/PrivacyInfo.xcprivacy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(OL_BUNDLE_ID)"
+        PRODUCT_NAME: VocaLoom
+        SWIFT_OBJC_BRIDGING_HEADER: App/BridgingHeader.h
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) OPENLESS_HOST_APP"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        OTHER_LDFLAGS: "$(inherited) -lOpenLessCore -lc++ -lz -liconv -framework Security -framework SystemConfiguration"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Config/App-SideStore-Info.plist
+      properties:
+        CFBundleDisplayName: VocaLoom
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        OLAppGroupIdentifier: "$(OL_APP_GROUP)"
+        NSMicrophoneUsageDescription: "仅在你点按或按住录音时采集声音，结束后立即释放麦克风。"
+        UIBackgroundModes: [audio]
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.vocaloom.ios
+            CFBundleURLSchemes: [vocaloom-ios]
+    entitlements:
+      path: Config/App.entitlements
+      properties:
+        com.apple.security.application-groups: ["$(OL_APP_GROUP)"]
+    dependencies:
+      - package: OpenLessShared
+      - target: VocaLoomKeyboard
+        embed: true
+  VocaLoomKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Keyboard
+      - path: Resources
+        includes: ["en.lproj/**", "zh-Hans.lproj/**"]
+        buildPhase: resources
+      - path: PlatformShared
+        excludes: [RecordingActivityIntent.swift]
+      - path: Resources/Brand.xcassets
+      - path: Resources/PrivacyInfo.xcprivacy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(OL_BUNDLE_ID).keyboard"
+        PRODUCT_NAME: VocaLoomKeyboard
+        SWIFT_OBJC_BRIDGING_HEADER: Keyboard/BridgingHeader.h
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        OTHER_LDFLAGS: "$(inherited) -lsqlite3"
+    info:
+      path: Config/Keyboard-Info.plist
+      properties:
+        CFBundleDisplayName: VocaLoom
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        OLAppGroupIdentifier: "$(OL_APP_GROUP)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).KeyboardViewController"
+          NSExtensionAttributes:
+            IsASCIICapable: true
+            PrefersRightToLeft: false
+            PrimaryLanguage: zh-Hans
+            RequestsOpenAccess: true
+    entitlements:
+      path: Config/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: ["$(OL_APP_GROUP)"]
+    dependencies:
+      - package: OpenLessShared
+  VocaLoomAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - AppTests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: "$(OL_BUNDLE_ID).apptests"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    dependencies:
+      - target: VocaLoom
+  VocaLoomUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: UITests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: "$(OL_BUNDLE_ID).uitests"
+    entitlements:
+      path: Config/UITests.entitlements
+      properties:
+        com.apple.security.application-groups: ["$(OL_APP_GROUP)"]
+    dependencies:
+      - target: VocaLoom
+      - package: OpenLessShared
+schemes:
+  VocaLoom:
+    build:
+      targets:
+        VocaLoom: all
+        VocaLoomUITests: [test]
+        VocaLoomAppTests: [test]
+    test:
+      targets: [VocaLoomAppTests, VocaLoomUITests]
+    run:
+      config: Debug
+  VocaLoomPersonal:
+    build:
+      targets:
+        VocaLoom: all
+    run:
+      config: Personal
+    archive:
+      config: Personal

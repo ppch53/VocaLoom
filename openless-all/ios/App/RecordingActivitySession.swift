@@ -1,4 +1,6 @@
+#if VOCALOOM_RECORDING_WIDGET
 import ActivityKit
+#endif
 import Foundation
 
 @MainActor protocol RecordingActivitySession: AnyObject {
@@ -6,7 +8,7 @@ import Foundation
   func finish()
 }
 
-@available(iOS 18.0, *)
+#if VOCALOOM_RECORDING_WIDGET
 @MainActor final class SystemRecordingActivitySession: RecordingActivitySession {
   private var activityID: String?
   private var updates: Task<Void, Never>?
@@ -61,14 +63,16 @@ import Foundation
   }
 }
 
+#endif
+
 enum SystemRecordingError: Error, LocalizedError {
   case permissionRequired, activityDisabled, unavailable, startFailed
   var errorDescription: String? {
     switch self {
-    case .permissionRequired: "请先打开 OpenLess 授权并准备语音。"
-    case .activityDisabled: "请允许 OpenLess 实时活动后使用系统录音控制。"
-    case .unavailable: "OpenLess 语音服务尚未就绪。"
-    case .startFailed: "未能开始录音，请打开 OpenLess 检查。"
+    case .permissionRequired: "请先打开 VocaLoom 授权并准备语音。"
+    case .activityDisabled: "请允许 VocaLoom 实时活动后使用系统录音控制。"
+    case .unavailable: "VocaLoom 语音服务尚未就绪。"
+    case .startFailed: "未能开始录音，请打开 VocaLoom 检查。"
     }
   }
 }

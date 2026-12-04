@@ -1,6 +1,6 @@
 import UIKit
 import XCTest
-@testable import OpenLess
+@testable import VocaLoom
 
 nonisolated final class SpeakButtonVisualTests: XCTestCase {
   @MainActor

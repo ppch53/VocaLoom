@@ -14,7 +14,7 @@ nonisolated struct OpenLessRecordingAttributes: ActivityAttributes {
 /// keyboard Button(intent:) was measured executing locally and is NOT used.
 @available(iOS 18.0, *)
 struct OpenLessRecordingControlIntent: SetValueIntent, AudioRecordingIntent, LiveActivityIntent {
-  static let title: LocalizedStringResource = "OpenLess 录音开关"
+  static let title: LocalizedStringResource = "VocaLoom 录音开关"
   static var openAppWhenRun: Bool { false }
   @available(iOS 26.0, *) static var supportedModes: IntentModes { .background }
   @available(iOS 27.0, *) static var allowedExecutionTargets: IntentExecutionTargets { .main }

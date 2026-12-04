@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import OpenLessShared
 import XCTest
-@testable import OpenLess
+@testable import VocaLoom
 
 nonisolated final class InterfacePreferencesTests: XCTestCase {
   @MainActor func testLanguageAppliesImmediatelyAndPersistsWithoutChangingRecognition() throws {

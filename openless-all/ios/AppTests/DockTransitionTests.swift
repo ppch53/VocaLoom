@@ -1,6 +1,6 @@
 import XCTest
 import UIKit
-@testable import OpenLess
+@testable import VocaLoom
 
 nonisolated final class DockTransitionTests: XCTestCase {
   @MainActor private var primary: [DockItem] { [DockItem(id: 0, title: "概览", symbol: "chart.bar.xaxis"),

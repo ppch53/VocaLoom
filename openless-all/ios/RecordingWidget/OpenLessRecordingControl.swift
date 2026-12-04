@@ -6,7 +6,7 @@ import WidgetKit
 
 struct OpenLessRecordingControl: ControlWidget {
   /// The app can reload this exact kind after publishing a recording transition.
-  static let kind = "app.openless.recording"
+  static let kind = "com.vocaloom.ios.recording"
 
   var body: some ControlWidgetConfiguration {
     StaticControlConfiguration(kind: Self.kind, provider: RecordingValueProvider()) { recording in
@@ -21,7 +21,7 @@ struct OpenLessRecordingControl: ControlWidget {
       }
       .tint(.red)
     }
-    .displayName("OpenLess 录音")
+    .displayName("VocaLoom 录音")
     .description("开始或停止录音")
   }
 }

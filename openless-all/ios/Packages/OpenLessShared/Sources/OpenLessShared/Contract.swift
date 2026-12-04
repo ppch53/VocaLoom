@@ -1,39 +1,21 @@
 import Foundation
 
-public enum KeyboardAppearance: String, Codable, CaseIterable, Sendable {
-  case voiceFirst, typingFirst
-  public var title: String { self == .voiceFirst ? "语音优先" : "打字优先" }
-}
-public enum KeyboardExperience: String, Codable, CaseIterable, Sendable {
-  case voiceFocused, singleKeyboard
-  public var title: String { self == .voiceFocused ? "语音优先" : "单一键盘" }
-}
 public enum KeyboardLanguage: String, Codable, CaseIterable, Sendable {
   case chinese, english
   public var locale: String { self == .chinese ? "zh-CN" : "en-US" }
-  public var title: String { self == .chinese ? "中文全拼" : "English" }
 }
 public enum SpeechRecognitionDefaults {
   public static let automaticMixedLanguage = "auto"
   public static let appleLocale = "zh-CN"
 }
-public enum SpaceHoldAction: String, Codable, CaseIterable, Sendable {
-  case cursor, recording
-  public var title: String { self == .cursor ? "移动光标" : "按住录音" }
-}
 public struct KeyboardPreferences: Codable, Equatable, Sendable {
   public var version = 1
-  public var appearance: KeyboardAppearance = .voiceFirst
   public var language: KeyboardLanguage = .chinese
   public var backgroundKeepAlive = true
-  public var spaceHold: SpaceHoldAction = .cursor
+  public var automaticRecording = false
   public var haptics = true
-  public var keySound = true
   public var keyboardScale = 1.0
-  public var experience: KeyboardExperience = .voiceFocused
   public var translationOutputLanguage: String?
-  public var usesSpaceRecording: Bool { experience == .singleKeyboard || spaceHold == .recording }
-  public var opensVoicePage: Bool { experience == .voiceFocused && appearance == .voiceFirst }
 
   /// A removed or unavailable choice never falls back to a different language.
   public func translationOutput(in capabilities: KeyboardVoiceCapabilities?) -> KeyboardVoiceOption? {
@@ -45,14 +27,11 @@ public struct KeyboardPreferences: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     version = try values.decodeIfPresent(Int.self, forKey: .version) ?? 1
-    appearance = try values.decodeIfPresent(KeyboardAppearance.self, forKey: .appearance) ?? .voiceFirst
     language = try values.decodeIfPresent(KeyboardLanguage.self, forKey: .language) ?? .chinese
     backgroundKeepAlive = try values.decodeIfPresent(Bool.self, forKey: .backgroundKeepAlive) ?? true
-    spaceHold = try values.decodeIfPresent(SpaceHoldAction.self, forKey: .spaceHold) ?? .cursor
+    automaticRecording = try values.decodeIfPresent(Bool.self, forKey: .automaticRecording) ?? false
     haptics = try values.decodeIfPresent(Bool.self, forKey: .haptics) ?? true
-    keySound = try values.decodeIfPresent(Bool.self, forKey: .keySound) ?? true
     keyboardScale = KeyboardSizing.validScale(try values.decodeIfPresent(Double.self, forKey: .keyboardScale) ?? 1)
-    experience = try values.decodeIfPresent(KeyboardExperience.self, forKey: .experience) ?? .voiceFocused
     translationOutputLanguage = try values.decodeIfPresent(String.self, forKey: .translationOutputLanguage)
   }
 }
@@ -96,6 +75,7 @@ public struct VoiceCommand: Codable, Equatable, Sendable {
   public var sourceLanguage: String?
   public var previewID: UUID?
   public var vocabularyDecision: VocabularyDecision?
+  public var automaticStart: Bool?
   public var deferredSpaceVoice: Bool?
   public var spaceVoiceFinish: SpaceVoiceFinish?
 

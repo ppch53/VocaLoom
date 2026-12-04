@@ -54,4 +54,18 @@ struct AppGroupResolutionTests {
     #expect(AppGroupResolution.candidates(configured: configured, bundleIdentifier: nil,
       extensionPoint: nil) == [configured])
   }
+  @Test func readsSignerHintsAndStillRequiresAnAuthorizedContainer() {
+    let injected = AppGroupResolution.injectedIdentifiers(info: [
+      "ALTAppGroups": ["group.vocaloom.signed", "not-a-group", "group.vocaloom.signed"],
+      "AppGroupIdentifier": "group.fallback"
+    ])
+    let resolved = AppGroupResolution.resolve(configured: "group.com.vocaloom.ios",
+      bundleIdentifier: "com.vocaloom.ios.renamedExtension", extensionPoint: "com.apple.keyboard-service",
+      injected: injected, containerURL: { id in
+        id == "group.vocaloom.signed" ? URL(fileURLWithPath: "/tmp/vocaloom-group") : nil
+      })
+    #expect(resolved?.identifier == "group.vocaloom.signed")
+    #expect(AppGroupResolution.resolve(configured: "group.com.vocaloom.ios", bundleIdentifier: nil,
+      extensionPoint: nil, injected: injected, containerURL: { _ in nil }) == nil)
+  }
 }

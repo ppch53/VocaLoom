@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
-   LastUpgradeVersion = "2700"
+   LastUpgradeVersion = "2720"
    version = "1.7">
    <BuildAction
       parallelizeBuildables = "YES"
@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "3609CC4C26E76E093BCA9B8B"
-               BuildableName = "OpenLess.app"
-               BlueprintName = "OpenLess"
-               ReferencedContainer = "container:OpenLess.xcodeproj">
+               BlueprintIdentifier = "A112FCB828869A368142F959"
+               BuildableName = "VocaLoom.app"
+               BlueprintName = "VocaLoom"
+               ReferencedContainer = "container:VocaLoom.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -32,10 +32,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "3609CC4C26E76E093BCA9B8B"
-            BuildableName = "OpenLess.app"
-            BlueprintName = "OpenLess"
-            ReferencedContainer = "container:OpenLess.xcodeproj">
+            BlueprintIdentifier = "A112FCB828869A368142F959"
+            BuildableName = "VocaLoom.app"
+            BlueprintName = "VocaLoom"
+            ReferencedContainer = "container:VocaLoom.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -55,10 +55,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "3609CC4C26E76E093BCA9B8B"
-            BuildableName = "OpenLess.app"
-            BlueprintName = "OpenLess"
-            ReferencedContainer = "container:OpenLess.xcodeproj">
+            BlueprintIdentifier = "A112FCB828869A368142F959"
+            BuildableName = "VocaLoom.app"
+            BlueprintName = "VocaLoom"
+            ReferencedContainer = "container:VocaLoom.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
@@ -74,10 +74,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "3609CC4C26E76E093BCA9B8B"
-            BuildableName = "OpenLess.app"
-            BlueprintName = "OpenLess"
-            ReferencedContainer = "container:OpenLess.xcodeproj">
+            BlueprintIdentifier = "A112FCB828869A368142F959"
+            BuildableName = "VocaLoom.app"
+            BlueprintName = "VocaLoom"
+            ReferencedContainer = "container:VocaLoom.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

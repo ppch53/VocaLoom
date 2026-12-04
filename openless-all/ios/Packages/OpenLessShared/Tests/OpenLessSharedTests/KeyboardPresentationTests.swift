@@ -3,32 +3,40 @@ import Testing
 @testable import OpenLessShared
 
 struct KeyboardPresentationTests {
-  @Test func experiencePreservesLegacyChoicesAndRestoresOnReopen() throws {
-    var preferences = try JSONDecoder().decode(KeyboardPreferences.self,
-      from: Data("{\"appearance\":\"typingFirst\",\"spaceHold\":\"cursor\"}".utf8))
-    #expect(preferences.experience == .voiceFocused)
-    #expect(!preferences.opensVoicePage)
-    #expect(!preferences.usesSpaceRecording)
-    preferences.experience = .singleKeyboard
-    preferences.translationOutputLanguage = "English"
+  @Test func ignoresRemovedPreferencesAndDefaultsAutomaticRecordingToOff() throws {
+    let old = Data(#"{"appearance":"typingFirst","spaceHold":"cursor","experience":"singleKeyboard","keySound":true}"#.utf8)
+    var preferences = try JSONDecoder().decode(KeyboardPreferences.self, from: old)
+    #expect(!preferences.automaticRecording)
+    preferences.automaticRecording = true
     let reopened = try JSONDecoder().decode(KeyboardPreferences.self, from: JSONEncoder().encode(preferences))
-    #expect(reopened.experience == .singleKeyboard)
-    #expect(reopened.translationOutputLanguage == "English")
-    #expect(reopened.usesSpaceRecording && !reopened.opensVoicePage)
-    preferences.experience = .voiceFocused
-    #expect(preferences.spaceHold == .cursor)
-    #expect(preferences.appearance == .typingFirst)
-    #expect(preferences.translationOutputLanguage == "English")
-    #expect(KeyboardSizing.bodyHeight(scale: 1, experience: .singleKeyboard) == 208)
-    #expect(KeyboardSizing.bodyHeight(scale: 0.9, landscape: true, experience: .singleKeyboard) == 144)
+    #expect(reopened.automaticRecording)
   }
+
+  @Test func automaticStartRequiresEveryAdmissionCondition() {
+    func permitted(enabled: Bool = true, access: Bool = true, container: Bool = true,
+      ready: Bool = true, focus: Bool = true, secure: Bool? = false, field: String? = nil) -> Bool {
+      KeyboardInputPrivacy.allowsAutomaticStart(enabled: enabled, hasFullAccess: access,
+        hasContainer: container, audioReady: ready, hasFocus: focus, secure: secure, contentType: field)
+    }
+    #expect(permitted())
+    #expect(!permitted(enabled: false))
+    #expect(!permitted(access: false))
+    #expect(!permitted(container: false))
+    #expect(!permitted(ready: false))
+    #expect(!permitted(focus: false))
+    #expect(!permitted(secure: nil))
+    #expect(!permitted(secure: true))
+    for type in ["password", "newPassword", "oneTimeCode", "creditCardNumber"] {
+      #expect(!permitted(field: type))
+    }
+  }
+
   @Test func singleOutputRequiresAvailableChoiceAndFreezesForRecording() throws {
     func capabilities(targets: [String], enabled: Bool = true) -> KeyboardVoiceCapabilities {
       .init(revision: UUID(), sourceLanguage: "auto", translationTargets: targets.map { .init(id: $0, title: $0) },
         styles: [], canTranslate: enabled, canHelpWrite: false)
     }
     var preferences = KeyboardPreferences()
-    preferences.experience = .singleKeyboard
     let available = capabilities(targets: ["English", "日本語"])
     #expect(preferences.translationOutput(in: available) == nil)
     preferences.translationOutputLanguage = "English"
@@ -49,13 +57,14 @@ struct KeyboardPresentationTests {
   @Test func oldPreferencesUseReferenceSizeAndScaleRoundTrips() throws {
     let old = try JSONDecoder().decode(KeyboardPreferences.self, from: Data("{\"version\":1}".utf8))
     #expect(old.keyboardScale == 1)
-    #expect(KeyboardSizing.bodyHeight(scale: old.keyboardScale) == 208)
+    #expect(KeyboardSizing.panelHeight(width: 320, scale: old.keyboardScale) == 184)
     var saved = old
     saved.keyboardScale = 1.15
     let reopened = try JSONDecoder().decode(KeyboardPreferences.self, from: JSONEncoder().encode(saved))
     #expect(reopened.keyboardScale == saved.keyboardScale)
-    #expect(KeyboardSizing.bodyHeight(scale: reopened.keyboardScale) > 208)
-    #expect(KeyboardSizing.bodyHeight(scale: 1, landscape: true) == 160)
+    #expect(KeyboardSizing.panelHeight(width: 430, scale: reopened.keyboardScale) > 184)
+    #expect(KeyboardSizing.panelHeight(width: 800, scale: 1) == 160
+    #expect(KeyboardSizing.maximumWidth == 520))
   }
   @Test func malformedHeightCannotCollapseOrExplodeKeyboard() throws {
     #expect(KeyboardSizing.validScale(.nan) == 1)

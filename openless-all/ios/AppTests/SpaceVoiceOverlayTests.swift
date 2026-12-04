@@ -1,7 +1,7 @@
 import OpenLessShared
 import UIKit
 import XCTest
-@testable import OpenLess
+@testable import VocaLoom
 
 nonisolated final class SpaceVoiceOverlayTests: XCTestCase {
   @MainActor func testRecordingStopsIntoOneCancellableProcessingSurface() throws {

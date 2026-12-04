@@ -1,5 +1,5 @@
 import Testing
-@testable import OpenLess
+@testable import VocaLoom
 
 @MainActor struct PreparationInvalidationTests {
   @Test func modelAndPolishChangesDoNotInvalidatePreparedMicrophoneOrASR() {

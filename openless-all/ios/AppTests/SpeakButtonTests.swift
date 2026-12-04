@@ -1,6 +1,6 @@
 import OpenLessShared
 import Testing
-@testable import OpenLess
+@testable import VocaLoom
 
 struct SpeakButtonTests {
   @Test @MainActor func unavailableVoiceExplainsWithoutRequestingCapture() {

@@ -16,48 +16,13 @@ struct SettingsView: View {
   @EnvironmentObject private var interfacePreferences: InterfacePreferences
   var body: some View {
     List {
-      if matches("键盘 高度 大小 添加 默认面板 默认打字布局 中英混合 自动识别 免跳转 后台保活 长按空格 轻触反馈 按键声音 单一 体验 输出语言 翻译 keyboard experience translation height size key sound keyboard typing layout mixed language automatic recognition no jump background keep alive haptics") {
+      if matches("键盘 高度 添加 全部访问 自动开录 免跳转 后台保活 轻触反馈 keyboard height full access automatic recording background keep alive haptics") {
       Section("键盘") {
         NavigationLink {
           KeyboardInstallationView(controller: controller)
         } label: {
-          SettingsLabel("添加 OpenLess 键盘", symbol: "keyboard.badge.ellipsis")
+          SettingsLabel("添加 VocaLoom 键盘", symbol: "keyboard.badge.ellipsis")
         }
-        Picker(selection: $controller.preferences.experience) {
-          ForEach(KeyboardExperience.allCases, id: \.self) {
-            Text(interfacePreferences.localizer.text($0.title)).tag($0)
-          }
-        } label: { SettingsLabel("键盘体验", symbol: "keyboard") }
-          .pickerStyle(.menu).accessibilityIdentifier("keyboardExperiencePicker")
-          .disabled(controller.styleLibraryActivityBusy)
-        if controller.preferences.experience == .voiceFocused {
-          Picker(selection: $controller.preferences.appearance) {
-            ForEach(KeyboardAppearance.allCases, id: \.self) { Text($0.title).tag($0) }
-          } label: { SettingsLabel("默认面板", symbol: "rectangle.grid.1x2") }.pickerStyle(.menu).accessibilityIdentifier("appearancePicker")
-        } else {
-          Text("中英打字共用一个键盘。按住空格说话，上滑选择撤回、翻译或发送。")
-            .font(.caption).foregroundStyle(.secondary)
-          Picker(selection: $controller.preferences.translationOutputLanguage) {
-            Text("选择目标语言").tag(String?.none)
-            if let selected = controller.preferences.translationOutputLanguage,
-              !translationTargets.contains(where: { $0.id == selected }) {
-              Text("目标语言已不可用").tag(Optional(selected))
-            }
-            ForEach(translationTargets, id: \.id) { Text(verbatim: $0.title).tag(Optional($0.id)) }
-          } label: { SettingsLabel("翻译输出语言", symbol: "character.bubble") }
-            .pickerStyle(.menu).accessibilityIdentifier("keyboardOutputLanguagePicker")
-            .disabled(controller.styleLibraryActivityBusy)
-          Text("一次只输出一种语言。录音时滑到中间翻译区，松手后直接翻译为所选语言。")
-            .font(.caption).foregroundStyle(.secondary)
-          if controller.snapshot.configuredVoiceCapabilities?.canTranslate != true || translationTargets.isEmpty {
-            Text("请先在风格与翻译中添加目标语言并配置翻译模型。")
-              .font(.caption).foregroundStyle(.secondary)
-            if let onOpenStyles { Button("配置翻译", action: onOpenStyles) }
-          }
-        }
-        Picker(selection: $controller.preferences.language) {
-          ForEach(KeyboardLanguage.allCases, id: \.self) { Text($0.title).tag($0) }
-        } label: { SettingsLabel("默认打字布局", symbol: "globe") }.pickerStyle(.menu).disabled(controller.snapshot.phase.isBusy || controller.preparing)
         VStack(alignment: .leading, spacing: 8) {
           HStack {
             SettingsLabel("键盘高度", symbol: "arrow.up.and.down")
@@ -70,13 +35,12 @@ struct SettingsView: View {
           Button("恢复推荐大小") { controller.preferences.keyboardScale = 1 }
             .font(.footnote).accessibilityIdentifier("resetKeyboardHeight")
         }
-        if controller.preferences.experience == .voiceFocused {
-          Picker(selection: $controller.preferences.spaceHold) {
-            ForEach(SpaceHoldAction.allCases, id: \.self) { Text($0.title).tag($0) }
-          } label: { SettingsLabel("长按空格", symbol: "space") }.pickerStyle(.menu).accessibilityIdentifier("spaceHoldPicker")
-        }
         Toggle(isOn: $controller.preferences.haptics) { SettingsLabel("轻触反馈", symbol: "hand.tap") }
-        Toggle(isOn: $controller.preferences.keySound) { SettingsLabel("按键声音", symbol: "speaker.wave.2") }
+        Toggle(isOn: $controller.preferences.automaticRecording) {
+          SettingsLabel("切到语音键盘时自动开录", symbol: "mic.badge.plus")
+        }.accessibilityIdentifier("automaticRecordingToggle")
+        Text("需开启完全访问及后台保活，并在普通输入框中切到 VocaLoom。")
+          .font(.caption).foregroundStyle(.secondary)
         Toggle(isOn: $controller.preferences.backgroundKeepAlive) {
           SettingsLabel("免跳转后台保活", symbol: "pip")
         }.accessibilityIdentifier("backgroundKeepAliveToggle")
@@ -145,7 +109,7 @@ struct SettingsView: View {
         }
       }
       }
-      if matches("版本 OpenLess version") {
+      if matches("版本 VocaLoom version") {
       Section {
         Button {
           if controller.registerVersionTap() { showDeveloperUnlock = true }
@@ -178,9 +142,6 @@ struct SettingsView: View {
   private func matches(_ keywords: String) -> Bool {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     return term.isEmpty || keywords.localizedStandardContains(term)
-  }
-  private var translationTargets: [KeyboardVoiceOption] {
-    controller.snapshot.configuredVoiceCapabilities?.translationTargets ?? []
   }
 }
 
@@ -394,8 +355,8 @@ struct KeyboardInstallationView: View {
     List {
       Section("添加步骤") {
         Label("打开系统设置 → 通用 → 键盘", systemImage: "1.circle")
-        Label("添加新键盘 → OpenLess", systemImage: "2.circle")
-        Label("输入时长按地球键，选择 OpenLess", systemImage: "3.circle")
+        Label("添加新键盘 → VocaLoom", systemImage: "2.circle")
+        Label("输入时长按地球键，选择 VocaLoom", systemImage: "3.circle")
         Button {
           UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
         } label: {
@@ -406,7 +367,7 @@ struct KeyboardInstallationView: View {
         SystemRecordingInstructions()
       }
       Section {
-        Label("基础打字无需完全访问", systemImage: "keyboard")
+        Label("用地球键切回系统键盘打字", systemImage: "globe")
         DisclosureGroup("完全访问的用途") {
           Text("语音控制与键盘偏好共享需要完全访问；中文和英文基础输入不需要。")
           Text("完全访问用于键盘与 App 共享录音状态和结果，不会自动开始录音。")
@@ -462,7 +423,7 @@ struct SystemRecordingInstructions: View {
     } else {
       Text("在 App 中录音后，可在历史中复制转写结果。")
     }
-    Text("首次启用或后台会话过期时，键盘会短暂打开 OpenLess 并自动返回；其余情况直接在键盘内录音。")
+    Text("首次启用或后台会话过期时，键盘会短暂打开 VocaLoom 并自动返回；其余情况直接在键盘内录音。")
       .font(.footnote).foregroundStyle(.secondary)
   }
 }
@@ -491,7 +452,7 @@ private struct PrivacyView: View {
 }
 
 private struct LicenseView: View {
-  let names = ["KeyboardKit", "librime", "rime-ice", "SymSpell", "prediction-data", "pinyin-simp", "boost", "marisa-trie", "yaml-cpp", "leveldb", "opencc", "rapidjson", "darts", "OpenLess"]
+  let names = ["VocaLoom"]
   var body: some View {
     List(names, id: \.self) { name in
       NavigationLink(name) {

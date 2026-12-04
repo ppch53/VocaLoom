@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/scripts/ios-variant.sh"
 PLATFORM="${1:-simulator}"
 CONFIG="${2:-Debug}"
 SIGNING="${3:-unsigned}"
@@ -9,14 +10,10 @@ case "$PLATFORM" in
   device) SDK=iphoneos; DESTINATION='generic/platform=iOS';;
   *) echo 'Usage: scripts/build.sh simulator|device Debug|Personal|Release [unsigned|signed]' >&2; exit 2;;
 esac
-for library in libOpenLessCore.a libOpenLessRime.a; do
-  [ -f "$ROOT/Frameworks/$PLATFORM/$library" ] || { echo "Missing $library: run scripts/build-core.sh and scripts/build-rime.sh." >&2; exit 1; }
-done
-python3 "$ROOT/scripts/validate-deployment.py" "$ROOT/Frameworks/$PLATFORM/libOpenLessCore.a" "$ROOT/Frameworks/$PLATFORM/libOpenLessRime.a"
-[ -f "$ROOT/Resources/Rime/build/pinyin_simp.table.bin" ] || { echo 'Build the Rime data with scripts/build-rime.sh host.' >&2; exit 1; }
-[ -f "$ROOT/Resources/Prediction/lexicon.sqlite3" ] || { echo 'Build offline predictions with scripts/build-predictions.py.' >&2; exit 1; }
-GENERATOR="$(bash "$ROOT/scripts/resolve-xcodegen.sh")"
-(cd "$ROOT"; "$GENERATOR" generate)
+LIBRARY="$ROOT/Frameworks/$PLATFORM/libOpenLessCore.a"
+[ -f "$LIBRARY" ] || { echo 'Missing libOpenLessCore.a; run scripts/build-core.sh.' >&2; exit 1; }
+python3 "$ROOT/scripts/validate-deployment.py" "$LIBRARY"
+bash "$ROOT/scripts/generate-project.sh"
 SIGN=(CODE_SIGNING_ALLOWED=NO)
 VALIDATE_UNSIGNED=0
 if [ "$SIGNING" = signed ]; then
@@ -34,14 +31,14 @@ elif [ "$PLATFORM" = simulator ]; then
 else
   VALIDATE_UNSIGNED=1
 fi
-DERIVED="${OPENLESS_DERIVED_DATA:-$ROOT/DerivedData}"
-xcodebuild -project "$ROOT/OpenLess.xcodeproj" -scheme OpenLess -configuration "$CONFIG" \
+DERIVED="${OPENLESS_DERIVED_DATA:-$ROOT/DerivedData-$VOCALOOM_IOS_VARIANT}"
+xcodebuild -project "$ROOT/$VOCALOOM_PROJECT.xcodeproj" -scheme VocaLoom -configuration "$CONFIG" \
   -sdk "$SDK" -destination "$DESTINATION" -derivedDataPath "$DERIVED" -jobs "${OPENLESS_BUILD_JOBS:-4}" \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=YES "${SIGN[@]}" build
 if [ "$VALIDATE_UNSIGNED" = 1 ]; then
-  python3 "$ROOT/scripts/validate-product.py" --unsigned-device "$DERIVED/Build/Products/$CONFIG-$SDK/OpenLess.app"
+  python3 "$ROOT/scripts/validate-product.py" --unsigned-device "$DERIVED/Build/Products/$CONFIG-$SDK/VocaLoom.app"
 else
-  python3 "$ROOT/scripts/validate-product.py" "$DERIVED/Build/Products/$CONFIG-$SDK/OpenLess.app"
+  python3 "$ROOT/scripts/validate-product.py" "$DERIVED/Build/Products/$CONFIG-$SDK/VocaLoom.app"
 fi
-echo "Product: $DERIVED/Build/Products/$CONFIG-$SDK/OpenLess.app"
+echo "Product: $DERIVED/Build/Products/$CONFIG-$SDK/VocaLoom.app"
 if [ "$PLATFORM" = device ] && [ "$SIGNING" = unsigned ]; then echo 'Unsigned build: NOT installable on an iPhone.'; fi

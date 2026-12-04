@@ -6,10 +6,13 @@ import re
 import subprocess
 from pathlib import Path
 
+from ios_variant import add_variant_argument, extension_names
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("files", nargs="*", type=Path)
 parser.add_argument("--app", type=Path)
 parser.add_argument("--max-ios", default="18.0")
+add_variant_argument(parser)
 args = parser.parse_args()
 
 
@@ -38,7 +41,10 @@ def add_frameworks(directory, ceiling):
 
 
 if args.app:
-    for bundle in [args.app, *sorted((args.app / "PlugIns").glob("*.appex"))]:
+    extensions = sorted((args.app / "PlugIns").glob("*.appex"))
+    if {extension.name for extension in extensions} != extension_names(args.variant):
+        parser.error(f"Incorrect extensions for {args.variant} in {args.app}")
+    for bundle in [args.app, *extensions]:
         with (bundle / "Info.plist").open("rb") as stream:
             info = plistlib.load(stream)
         minimum = info.get("MinimumOSVersion")

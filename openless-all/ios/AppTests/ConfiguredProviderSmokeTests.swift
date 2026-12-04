@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import OpenLess
+@testable import VocaLoom
 
 /// Opt-in service smoke only: synthetic text -> configured LLM -> preview.
 /// It does not exercise microphone, ASR, translation_requested or insertion.

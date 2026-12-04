@@ -1,21 +1,22 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/scripts/ios-variant.sh"
+DERIVED="${OPENLESS_DERIVED_DATA:-$ROOT/DerivedData-$VOCALOOM_IOS_VARIANT}"
 DEVICE="${IOS_SIMULATOR_ID:?Set IOS_SIMULATOR_ID to the simulator used for preview}"
 mkdir -p "$ROOT/Artifacts"
-for library in libOpenLessCore.a libOpenLessRime.a; do
-  [ -f "$ROOT/Frameworks/simulator/$library" ] || { echo "Missing $library; build native dependencies first." >&2; exit 1; }
-done
-[ -f "$ROOT/Resources/Rime/build/pinyin_simp.table.bin" ] || { echo 'Run scripts/build-rime.sh host first.' >&2; exit 1; }
+[ -f "$ROOT/Frameworks/simulator/libOpenLessCore.a" ] || {
+  echo 'Missing libOpenLessCore.a; run scripts/build-core.sh simulator.' >&2
+  exit 1
+}
 python3 "$ROOT/scripts/validate-project.py"
-GENERATOR="$(bash "$ROOT/scripts/resolve-xcodegen.sh")"
-(cd "$ROOT"; "$GENERATOR" generate)
+bash "$ROOT/scripts/generate-project.sh"
 xcrun simctl bootstatus "$DEVICE" -b
 # This is a product build, never a test run. No XCTest runner is installed.
-xcodebuild -project "$ROOT/OpenLess.xcodeproj" -scheme OpenLess -configuration Personal \
-  -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$ROOT/DerivedData" \
+xcodebuild -project "$ROOT/$VOCALOOM_PROJECT.xcodeproj" -scheme VocaLoom -configuration Personal \
+  -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$DERIVED" \
   CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
-APP="$ROOT/DerivedData/Build/Products/Personal-iphonesimulator/OpenLess.app"
+APP="$DERIVED/Build/Products/Personal-iphonesimulator/VocaLoom.app"
 python3 "$ROOT/scripts/validate-product.py" "$APP"
 BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
 xcrun simctl uninstall "$DEVICE" "$BUNDLE.uitests.xctrunner" >/dev/null 2>&1 || true

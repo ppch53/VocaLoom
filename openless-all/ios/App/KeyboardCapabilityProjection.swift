@@ -23,13 +23,12 @@ struct KeyboardCapabilityProjection: Decodable {
     let targets = translation.effectiveTargetLanguages.map { KeyboardVoiceOption(id: $0, title: $0) }
     let choices = styles.packs.filter { $0.enabled && ($0.id == "builtin.raw" || canProcess) }
       .map { KeyboardVoiceOption(id: $0.id, title: $0.name) }
-    var value = KeyboardVoiceCapabilities(revision: revision,
+    let value = KeyboardVoiceCapabilities(revision: revision,
       sourceLanguage: SpeechRecognitionDefaults.automaticMixedLanguage,
       translationTargets: targets, styles: choices,
       canTranslate: llm.canAttemptTranslation && !targets.isEmpty,
       canHelpWrite: llm.canAttemptHelpWrite,
       styleCatalog: styles.packs.filter(\.enabled).map { KeyboardVoiceOption(id: $0.id, title: $0.name) })
-    value.supportsSpaceVoice = true
     return value.isValid ? value : nil
   }
 }

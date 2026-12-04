@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 import Testing
-@testable import OpenLess
+@testable import VocaLoom
 
 @MainActor
 struct StyleArchiveImportTests {

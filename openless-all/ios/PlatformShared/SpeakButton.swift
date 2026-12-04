@@ -6,6 +6,7 @@ import UIKit
 final class SpeakButton: UIControl {
   var onAction: ((VoiceGesture.Action) -> Void)?
   var onUnavailable: (() -> Void)?
+  var swipeUpToCancel = false
   enum TranslationTouch { case began, moved, ended, cancelled }
   /// Points are in this control's coordinates. The owner keeps the control
   /// attached while the arc takes over drawing and resolves the terminal hit.
@@ -346,6 +347,14 @@ final class SpeakButton: UIControl {
   }
   override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
     pressLocation = touch.location(in: self)
+    if swipeUpToCancel, pressLocation.y - pressOrigin.y < -36,
+      phase == .starting || phase == .recording {
+      holdTimer?.invalidate()
+      holdTimer = nil
+      _ = gesture.cancel()
+      onAction?(.cancel)
+      return false
+    }
     if isSelectingTranslation || beginTranslationIfNeeded() {
       _ = onTranslationTouch?(.moved, pressLocation)
       return true

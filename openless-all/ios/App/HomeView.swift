@@ -129,7 +129,7 @@ struct HomeView: View {
       VStack(alignment: .leading, spacing: AppDesign.Space.section) {
         HStack(spacing: 10) {
           OpenLessMark(size: 34)
-          Text("OpenLess").font(.system(size: 22, weight: .semibold)).tracking(-0.6)
+          Text("VocaLoom").font(.system(size: 22, weight: .semibold)).tracking(-0.6)
           Spacer()
           NavigationLink(value: HomeRoute.installation) {
             Image(systemName: "keyboard.badge.ellipsis")

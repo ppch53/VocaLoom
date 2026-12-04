@@ -1,17 +1,34 @@
 import Foundation
 
 public enum KeyboardSizing {
-  // Key rows and toolbar dimensions are independent of the system safe area.
-  public static let defaultBodyHeight = 208.0
-  public static let singleKeyboardBodyHeight = 208.0
+  public static let maximumWidth = 520.0
   public static let scaleRange = 0.9...1.2
+
   public static func validScale(_ value: Double) -> Double {
     value.isFinite ? min(scaleRange.upperBound, max(scaleRange.lowerBound, value)) : 1
   }
-  public static func bodyHeight(scale: Double, landscape: Bool = false,
-    experience: KeyboardExperience = .voiceFocused) -> Double {
-    let portrait = experience == .singleKeyboard ? singleKeyboardBodyHeight : defaultBodyHeight
-    return (landscape ? 160 : portrait) * validScale(scale)
+
+  public static func panelHeight(width: Double, scale: Double) -> Double {
+    let wide = width >= 600
+    return (wide ? 160 : 184) * validScale(scale)
+  }
+}
+
+public enum KeyboardInputPrivacy {
+  private static let sensitiveContentTypes: Set<String> = [
+    "password", "newPassword", "oneTimeCode", "creditCardNumber",
+    "creditCardSecurityCode", "creditCardExpiration", "creditCardExpirationMonth",
+    "creditCardExpirationYear", "birthdate", "birthdateDay", "birthdateMonth", "birthdateYear"
+  ]
+
+  public static func isSensitive(secure: Bool?, contentType: String?) -> Bool {
+    secure == true || contentType.map(sensitiveContentTypes.contains) == true
+  }
+
+  public static func allowsAutomaticStart(enabled: Bool, hasFullAccess: Bool, hasContainer: Bool,
+    audioReady: Bool, hasFocus: Bool, secure: Bool?, contentType: String?) -> Bool {
+    enabled && hasFullAccess && hasContainer && audioReady && hasFocus && secure == false
+      && !isSensitive(secure: secure, contentType: contentType)
   }
 }
 

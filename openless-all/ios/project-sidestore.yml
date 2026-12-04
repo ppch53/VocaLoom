@@ -1,0 +1,3 @@
+include:
+  - project-common.yml
+name: VocaLoomSideStore

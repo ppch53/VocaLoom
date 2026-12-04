@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Validate the built/installed app, not just its source asset catalog."""
 import argparse
-import hashlib
-import json
 import plistlib
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+from ios_variant import VARIANTS, add_variant_argument, extension_names
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("app", type=Path)
 parser.add_argument("--unsigned-device", action="store_true",
                     help="Inspect an actually unsigned iPhoneOS build; does not verify signed entitlements or installability")
+add_variant_argument(parser)
 args = parser.parse_args()
 app = args.app.resolve()
 
@@ -81,7 +82,16 @@ def app_groups(bundle, metadata):
         candidates.append("group." + bundle_id)
     elif point in suffixes and bundle_id.endswith(suffixes[point]):
         candidates.append("group." + bundle_id[:-len(suffixes[point])])
-    if not expected or "$" in expected or groups not in [[value] for value in candidates]:
+    for key in ("VocaLoomResignedAppGroups", "ALTAppGroups", "AppGroupIdentifiers",
+                "AppGroupIdentifier", "com.apple.security.application-groups"):
+        value = metadata.get(key)
+        if isinstance(value, str):
+            candidates.append(value)
+        elif isinstance(value, list):
+            candidates.extend(value)
+    if not expected or "$" in expected or not isinstance(groups, list) or not any(
+        isinstance(group, str) and group.startswith("group.") and group in candidates for group in groups
+    ):
         parser.error(f"Product has no matching declared or re-signed App Group entitlement: {bundle}")
     return groups
 
@@ -101,14 +111,19 @@ for name in icon_files:
     if not any(app.glob(f"{Path(name).stem}*.png")):
         parser.error(f"The compiled SpringBoard icon is missing: {name}")
 
+if info.get("CFBundleDisplayName") != "VocaLoom" or info.get("UIDeviceFamily") != [1, 2]:
+    parser.error("Expected the VocaLoom universal iPhone and iPad product")
+schemes = [scheme for item in info.get("CFBundleURLTypes", []) for scheme in item.get("CFBundleURLSchemes", [])]
+if "vocaloom-ios" not in schemes or "openless-ios" in schemes:
+    parser.error("Expected the VocaLoom URL scheme")
+if bool(info.get("NSSupportsLiveActivities", False)) != (args.variant == "full"):
+    parser.error("Live Activities are enabled only for Full")
+
 extensions = list((app / "PlugIns").glob("*.appex"))
-if len(extensions) != 2:
-    parser.error(f"Expected exactly one keyboard and one recording widget, found {len(extensions)} extensions")
+if {path.name for path in extensions} != extension_names(args.variant):
+    parser.error(f"Unexpected embedded extensions for {args.variant}: {', '.join(path.name for path in extensions)}")
 identified = {}
-expected_extensions = {
-    "com.apple.keyboard-service": ".keyboard",
-    "com.apple.widgetkit-extension": ".recording",
-}
+expected_extensions = VARIANTS[args.variant]
 for extension in extensions:
     metadata = bundle_info(extension, assets=False)
     for key in ["CFBundleShortVersionString", "CFBundleVersion"]:
@@ -120,55 +135,43 @@ for extension in extensions:
     if metadata.get("CFBundleIdentifier") != info["CFBundleIdentifier"] + expected_extensions[point]:
         parser.error(f"Unexpected extension bundle identifier: {extension}")
     identified[point] = (extension, metadata)
-keyboard, keyboard_info = identified["com.apple.keyboard-service"]
-widget, widget_info = identified["com.apple.widgetkit-extension"]
+keyboard, _ = identified["com.apple.keyboard-service"]
 require_file(keyboard / "Assets.car")
-if "NSMicrophoneUsageDescription" in widget_info or "NSSpeechRecognitionUsageDescription" in widget_info:
-    parser.error("The recording widget must not own microphone or speech permissions")
-groups = app_groups(app, info)
-for extension, metadata in [(keyboard, keyboard_info), (widget, widget_info)]:
-    if app_groups(extension, metadata) != groups:
-        parser.error(f"Embedded extension App Group differs from the app: {extension}")
-for path in widget.rglob("*"):
-    if path.name == "SenseVoice" or path.suffix == ".onnx" or "openlesscore" in path.name.lower():
-        parser.error(f"Speech model or Core library must not be bundled in the recording widget: {path}")
-widget_natives = [widget / widget_info["CFBundleExecutable"], *widget.rglob("*.dylib")]
-for framework in widget.rglob("*.framework"):
-    metadata = bundle_info(framework, assets=False)
-    widget_natives.append(framework / metadata["CFBundleExecutable"])
-for native in widget_natives:
-    symbols = subprocess.run(["xcrun", "nm", "-g", str(native)], capture_output=True,
-                             text=True, check=True).stdout
-    links = subprocess.run(["xcrun", "otool", "-L", str(native)], capture_output=True,
-                           text=True, check=True).stdout
-    if re.search(r"\b_?ol_ios_|openless_core|OpenLessCore", symbols + links):
-        parser.error(f"The recording widget must not link the native speech Core: {native}")
-require_file(keyboard / "Rime/build/pinyin_simp.table.bin")
-require_file(keyboard / "Prediction/manifest.json")
-require_file(keyboard / "Prediction/lexicon.sqlite3")
-prediction_manifest = json.loads((keyboard / "Prediction/manifest.json").read_text())
-if hashlib.sha256((keyboard / "Prediction/lexicon.sqlite3").read_bytes()).hexdigest() != prediction_manifest["database_sha256"]:
-    parser.error("Packaged prediction dictionary does not match its source manifest")
+groups = set(app_groups(app, info))
+for extension, metadata in identified.values():
+    groups.intersection_update(app_groups(extension, metadata))
+    if "NSMicrophoneUsageDescription" in metadata or "NSSpeechRecognitionUsageDescription" in metadata:
+        parser.error(f"An extension declared microphone or speech permissions: {extension}")
+if not groups:
+    parser.error("App and embedded extensions have no common App Group")
+widget_data = identified.get("com.apple.widgetkit-extension")
+if widget_data:
+    widget, widget_info = widget_data
+    widget_natives = [widget / widget_info["CFBundleExecutable"], *widget.rglob("*.dylib")]
+    for framework in widget.rglob("*.framework"):
+        metadata = bundle_info(framework, assets=False)
+        widget_natives.append(framework / metadata["CFBundleExecutable"])
+    for native in widget_natives:
+        symbols = subprocess.check_output(["xcrun", "nm", "-g", str(native)], text=True)
+        links = subprocess.check_output(["xcrun", "otool", "-L", str(native)], text=True)
+        if re.search(r"\b_?ol_ios_|openless_core|OpenLessCore", symbols + links):
+            parser.error(f"The recording widget must not link the native speech Core: {native}")
 if "NSSpeechRecognitionUsageDescription" in info:
     parser.error("The cloud-only app must not request access to Apple Speech")
+retired_names = {"rime", "prediction"}
+retired_runtime = re.compile(r"librime|openlessrime|keyboardkit|onnxruntime|sherpa[-_]onnx|localspeech|sensevoice", re.I)
 for path in app.rglob("*"):
-    if path.suffix.lower() == ".onnx" or any(name in path.name.lower() for name in ("sensevoice", "onnxruntime", "localspeech")):
-        parser.error(f"Local recognition content is bundled in the cloud-only product: {path}")
+    if path.name.lower() in retired_names or retired_runtime.search(path.name) or path.suffix.lower() == ".onnx":
+        parser.error(f"Retired keyboard or speech resource in product: {path}")
 natives = [app / info["CFBundleExecutable"],
-           keyboard / keyboard_info["CFBundleExecutable"],
-           widget / widget_info["CFBundleExecutable"],
+           *(extension / metadata["CFBundleExecutable"] for extension, metadata in identified.values()),
            *app.rglob("*.dylib")]
-runtime_symbols = re.compile(r"\b_?(?:OrtGetApiBase|SherpaOnnx[A-Z][A-Za-z0-9_]*)\b")
+runtime_symbols = re.compile(r"\b_?(?:OrtGetApiBase|SherpaOnnx[A-Z][A-Za-z0-9_]*|Rime[A-Z][A-Za-z0-9_]*|OLRime[A-Z][A-Za-z0-9_]*|\$s11KeyboardKit\w+)\b")
 for native in natives:
     symbols = subprocess.check_output(["xcrun", "nm", "-g", str(native)], text=True)
     links = subprocess.check_output(["xcrun", "otool", "-L", str(native)], text=True)
-    # Rust preferences retain legacy schema names. Only link paths and real
-    # runtime exports indicate a linked recognizer.
-    linked_path = re.search(r"^\s+\S*(?:onnxruntime|sherpa[-_]onnx|localspeech)\S*", links, re.I | re.M)
-    if match := runtime_symbols.search(symbols) or linked_path:
-        parser.error(f"Local recognition runtime in {native}: {match.group().strip()}")
-subprocess.run([sys.executable, str(Path(__file__).with_name("validate-deployment.py")), "--app", str(app)], check=True)
-if args.unsigned_device:
-    print(f"Unsigned device structure verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Declared App Groups, icon, Rime and cloud-only product checks passed.")
-else:
-    print(f"Product verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Matching App Groups, icon, Rime and cloud-only product checks passed.")
+    if match := runtime_symbols.search(symbols) or retired_runtime.search(links):
+        parser.error(f"Retired keyboard or speech runtime in {native}: {match.group().strip()}")
+subprocess.run([sys.executable, str(Path(__file__).with_name("validate-deployment.py")),
+                "--variant", args.variant, "--app", str(app)], check=True)
+print(f"{args.variant} product verified: {info['CFBundleIdentifier']}; iOS 18.0, App Groups, icon and cloud-only runtime")

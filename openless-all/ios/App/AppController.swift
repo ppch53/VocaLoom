@@ -4,7 +4,9 @@ import Combine
 import OpenLessShared
 import SwiftUI
 import UIKit
+#if VOCALOOM_RECORDING_WIDGET
 import WidgetKit
+#endif
 
 final class AppController: ObservableObject {
   static let shared = AppController()
@@ -76,7 +78,9 @@ final class AppController: ObservableObject {
   private var systemRecordingAdmission: UUID?
   private var recordingActivity: (any RecordingActivitySession)?
   private var recordingActivityOwner: UUID?
+  #if VOCALOOM_RECORDING_WIDGET
   private var publishedControlRecording = false
+  #endif
   private var activeBackgroundAudio: Bool {
     active != nil && snapshot.phase == .recording && snapshot.captureReady
   }
@@ -189,16 +193,28 @@ final class AppController: ObservableObject {
     keyboardAudio.onInterruption = { [weak self] in
       guard let self else { return }
       self.cancelDeferredKeyboardStart()
-      if self.active?.stopping == false, self.active?.cancelled == false { self.stop() }
+      if self.active?.target != nil { self.cancel() }
+      else if self.active?.stopping == false, self.active?.cancelled == false { self.stop() }
       self.snapshot.message = "音频设备或系统会话发生变化，已停止录音，不会自动重开。"
       self.publish(force: true)
     }
+    notificationTokens.append(NotificationCenter.default.addObserver(
+      forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.cancelDeferredKeyboardStart()
+        if self.active?.target != nil { self.cancel() }
+      }
+    })
     startTask = Task { await loadCore() }
   }
 
   private func loadCore() async {
     do {
-      if #available(iOS 18.0, *) { await SystemRecordingActivitySession.finishOrphans() }
+      #if VOCALOOM_RECORDING_WIDGET
+      await SystemRecordingActivitySession.finishOrphans()
+      #endif
       let directory = try FileManager.default.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appendingPathComponent(developerMode ? "CoreDeveloper" : "Core", isDirectory: true)
@@ -405,6 +421,8 @@ final class AppController: ObservableObject {
   /// not evidence that iOS admitted microphone access.
   @available(iOS 18.0, *)
   func setSystemRecording(_ enabled: Bool, sessionID: UUID? = nil) async throws {
+    #if VOCALOOM_RECORDING_WIDGET
+    guard SystemRecordingInstructions.hasRecordingWidget else { throw SystemRecordingError.unavailable }
     if !enabled {
       if let sessionID, active?.client != sessionID, systemRecordingAdmission != sessionID { return }
       if active != nil { stop() }
@@ -480,6 +498,9 @@ final class AppController: ObservableObject {
       endRecordingActivity(ownedBy: request.id)
       throw error
     }
+    #else
+    throw SystemRecordingError.unavailable
+    #endif
   }
 
   private func endRecordingActivity(ownedBy owner: UUID? = nil) {
@@ -495,6 +516,11 @@ final class AppController: ObservableObject {
     command: VoiceCommand? = nil, activation: HostVoiceActivation? = nil) {
     guard active == nil, deferredKeyboardCommand == nil, coreReady, !restarting,
       systemRecordingAdmission == nil || systemRecordingAdmission == client, let core else { return }
+    if command?.automaticStart == true {
+      guard preferences.automaticRecording, speechPrepared, !preparing,
+        backgroundVoiceReady, UIApplication.shared.isProtectedDataAvailable,
+        core.hasPendingControls == false else { return }
+    }
     guard speechPrepared, !preparing else {
       if let command, preparing || keyboardPreparationPending { deferKeyboardStart(command) }
       return
@@ -517,7 +543,7 @@ final class AppController: ObservableObject {
     }
     guard inForeground || systemRecordingAdmission == client || backgroundVoiceReady else {
       snapshot.phase = .inactive
-      snapshot.message = "请打开 OpenLess，或使用控制中心的录音按钮。"
+      snapshot.message = "请打开 VocaLoom 录音。"
       publish(force: true)
       return
     }
@@ -550,7 +576,7 @@ final class AppController: ObservableObject {
             self.active?.stopping == false, self.active?.cancelled == false
           else { return }
           if self.keyboardLease?.expired() == true {
-            self.stop()
+            self.cancel()
             self.snapshot.message = "键盘连接已中断，录音已停止"
             self.publish(force: true)
             return
@@ -756,7 +782,7 @@ final class AppController: ObservableObject {
             }
           case .prepare:
             guard inForeground else {
-              snapshot.message = "请在 OpenLess 内完成首次语音准备。"; continue
+              snapshot.message = "请在 VocaLoom 内完成首次语音准备。"; continue
             }
             Task { await self.prepareSpeech() }
           case .start:
@@ -1122,7 +1148,7 @@ final class AppController: ObservableObject {
       automaticReturnStarted = false
       automaticReturnTask?.cancel(); automaticReturnTask = nil
       let source = request.sourceApplication ?? sourceApplication
-      let ownBundle = Bundle.main.bundleIdentifier ?? "app.openless.ios"
+      let ownBundle = Bundle.main.bundleIdentifier ?? "com.vocaloom.ios"
       let destination = source.flatMap {
         $0 == ownBundle || $0.hasPrefix(ownBundle + ".") ? nil : $0
       }
@@ -1424,11 +1450,13 @@ final class AppController: ObservableObject {
     do { try mailbox?.set(snapshot, for: SharedContract.snapshotKey) } catch {
       errorMessage = error.localizedDescription
     }
+    #if VOCALOOM_RECORDING_WIDGET
     let recording = snapshot.phase == .recording && snapshot.captureReady
-    if publishedControlRecording != recording {
+    if publishedControlRecording != recording && SystemRecordingInstructions.hasRecordingWidget {
       publishedControlRecording = recording
-      if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: "app.openless.recording") }
+      ControlCenter.shared.reloadControls(ofKind: "com.vocaloom.ios.recording")
     }
+    #endif
     SharedContainer.post(SharedContainer.stateNotification)
   }
 }

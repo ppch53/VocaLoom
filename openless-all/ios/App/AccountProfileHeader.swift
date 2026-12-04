@@ -34,7 +34,7 @@ struct AccountProfileHeader: View {
       HStack(spacing: 14) {
         avatar
         VStack(alignment: .leading, spacing: 2) {
-          Text(login ?? "登录 OpenLess")
+          Text(login ?? "登录 VocaLoom")
             .font(.headline).lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(.primary)
             .accessibilityIdentifier("profileName")
           Text(login == nil ? "使用 GitHub 登录；同步暂不可用" : "我的主页")
@@ -45,7 +45,7 @@ struct AccountProfileHeader: View {
     } else {
       VStack(spacing: 12) {
         avatar
-        Text(login ?? "欢迎使用 OpenLess")
+        Text(login ?? "欢迎使用 VocaLoom")
           .font(.title2.weight(.semibold))
           .lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(.primary)
           .accessibilityIdentifier("profileName")

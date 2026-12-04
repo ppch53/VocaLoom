@@ -1,6 +1,10 @@
 // Native UI resources. Runtime String values require InterfaceLocalizer lookup.
+// Additive main integration snapshot: video, writing preview and keyboard dictionary.
+// Recording controls and return-to-keyboard flow.
+// Recording widget and foreground handoff integration.
+// Consumer interface
+// Native audio settings
 " · 空格可按住录音" = " · Hold Space to record";
-" · 长按空格移动光标" = " · Hold Space to move the cursor";
 "0.1.0 · 原生预览" = "0.1.0 · Native preview";
 "API Key" = "API Key";
 "API Key（已保存，留空保留）" = "API key, saved; leave blank to keep";
@@ -50,12 +54,10 @@
 "不受信任的包内容 · 只读文本" = "Untrusted package content · Read-only text";
 "不支持的消息版本" = "Unsupported message version";
 "不自动读写剪贴板" = "No automatic clipboard access";
-"中文全拼" = "Chinese Pinyin";
 "中文全拼与英文，即刻输入" = "Chinese Pinyin and English, ready to type";
 "中文语音输入" = "Chinese dictation";
 "主动录音后，文字会保存在这里。\n历史保留在本机，不随词典同步上传。" = "Text is saved here after you start recording.\nHistory stays on this device and is not uploaded with dictionary sync.";
 "主应用会话已更新，请重新连接" = "The app session changed. Reconnect.";
-"云端风格市场、翻译与帮写手势、词条建议、账户与加密同步、Rime 用户词典桥接及隐藏式免跳转。" = "Cloud style marketplace, translation and writing gestures, term suggestions, accounts and encrypted sync, Rime user dictionary bridging and hidden, switch-free recording.";
 "什么时候需要完全访问？" = "When is Full Access needed?";
 "仅在你点击开始后，Core 才会请求 GitHub 设备登录并检查授权。浏览器中只输入下方代码；请勿将代码分享给他人。" = "Core requests GitHub device sign-in and checks authorization only after you tap Start. Enter only the code below in the browser; do not share it with anyone.";
 "仅在应用内查看；预览不是服务执行结果。不会发送到键盘。" = "View only in the app. The preview is not a service execution result and is not sent to the keyboard.";
@@ -102,7 +104,6 @@
 "准备中…" = "Preparing…";
 "准备识别后即可在应用内试用" = "Prepare recognition to try it in the app";
 "准备语音识别" = "Prepare speech recognition";
-"切换大小写" = "Switch letter case";
 "切换输入法" = "Switch keyboards";
 "删除" = "Delete";
 "删除提供商与密钥" = "Delete provider and key";
@@ -242,8 +243,6 @@
 "打开词条管理菜单" = "Open entry management menu";
 "把你想说的，变成文字。" = "Turn what you want to say into text.";
 "拼" = "Pinyin";
-"拼音引擎未就绪 · 可切换 EN" = "Pinyin engine is not ready · Switch to EN";
-"拼音引擎未能加载，仍可使用英文输入。" = "The Pinyin engine could not load. English typing is still available.";
 "按 Unicode 字符计数" = "Counted as Unicode characters";
 "按住录音" = "Hold to record";
 "换行" = "Return";
@@ -297,7 +296,6 @@
 "未登录" = "Not signed in";
 "未识别到文字" = "No text recognized";
 "本进程的设备登录已核实显示名；数字身份尚未解析，不能用作同步身份。远端凭据仍可能过期或撤销。" = "Device sign-in in this process verified the display name only. The numeric identity is unresolved and cannot be used for sync. Remote credentials may still expire or be revoked.";
-"来源按 Core 词典规则分类，不代表具体设备或添加者。词条保存在本机；Rime 学习词典与加密云同步尚不可用。" = "Sources follow Core dictionary classification, not a specific device or author. Entries stay on this device; Rime learning dictionary and encrypted cloud sync are not available yet.";
 "来源未知" = "Unknown source";
 "查看或完成语音准备，不会开始录音。" = "View or complete speech setup without starting recording.";
 "查看详情" = "View details";
@@ -351,7 +349,6 @@
 "测试连接" = "Test connection";
 "润色未完成，原文已保留" = "Polishing incomplete; original text kept";
 "深色" = "Dark";
-"添加 OpenLess 键盘" = "Add the OpenLess keyboard";
 "添加与切换键盘" = "Add and switch keyboards";
 "添加到词典" = "Add to dictionary";
 "添加单词" = "Add word";
@@ -377,7 +374,6 @@
 "状态" = "Status";
 "界面处理音频不及时，已停止本次录音，请重试。" = "The interface could not process audio in time. Recording stopped; try again.";
 "界面语言" = "Interface language";
-"界面语言、翻译目标和默认打字布局分开设置。目录中的语言不代表每个提供商都支持。" = "Interface language, translation targets and the default typing layout are separate. Not every provider supports every language in the catalog.";
 "界面语言与外观" = "Interface language and appearance";
 "登录不会授予未返回的权限或订阅权益，也不会启用同步。" = "Signing in does not grant unreported permissions or subscription benefits, or enable sync.";
 "登录代码已过期，请主动重新开始登录。" = "The sign-in code expired. Start sign-in again manually.";
@@ -420,7 +416,6 @@
 "记录详情" = "Record details";
 "设为当前" = "Set as current";
 "设置" = "Settings";
-"设置 → OpenLess 键盘 → 允许完全访问\n仅语音需要此权限" = "Settings → OpenLess keyboard → Allow Full Access\nOnly speech requires this permission";
 "设置步骤与完全访问说明" = "Setup and Full Access instructions";
 "识别中…" = "Recognizing…";
 "识别原文" = "Original recognition text";
@@ -433,7 +428,6 @@
 "词典" = "Dictionary";
 "词典与统计" = "Dictionary and statistics";
 "词典和独立活动统计不会被清空。此操作不可撤销。" = "The dictionary and separate activity statistics will not be cleared. This cannot be undone.";
-"词典支持新增、编辑、启用和删除常用词。共享 Core 会将启用词条纳入识别上下文，具体支持程度取决于提供商；Rime 学习词典和云同步还在接入。" = "Add, edit, enable and delete common terms in the dictionary. Shared Core includes enabled entries in recognition context where the provider supports it. Rime learning dictionary and cloud sync integration are still in progress.";
 "词条" = "Entry";
 "词条不能包含换行。" = "Entries cannot contain line breaks.";
 "词条不能超过 512 字节，请缩短后再试。" = "Entries must not exceed 512 bytes. Shorten the entry and try again.";
@@ -445,7 +439,6 @@
 "语音优先" = "Voice first";
 "语音在本应用内使用。跨应用免跳转录音还未实现，文字键盘不受影响。" = "Use speech inside this app. Switch-free recording across apps is not implemented; text typing is unaffected.";
 "语音或服务操作进行中，暂时不能管理风格。" = "A voice or service operation is in progress. Styles cannot be managed right now.";
-"语音控制与主应用的偏好同步需要共享容器。要体验基础中文全拼与英文键盘，可以保持“允许完全访问”关闭。" = "Voice control and preference sync with the app require the shared container. You can leave Allow Full Access off for basic Chinese Pinyin and English typing.";
 "语音提示词" = "Dictation prompt";
 "语音活动进行中，请稍后重试导入。" = "Voice activity is in progress. Try importing again later.";
 "语音编辑提示词" = "Voice editing prompt";
@@ -460,7 +453,6 @@
 "请先选择 ASR 提供商。" = "Select an ASR provider first.";
 "请先配置全模态提供商和模型。" = "Configure a multimodal provider and model first.";
 "请参阅工程中的许可文件。" = "See the license files in the project.";
-"请在 OpenLess 内完成首次语音准备。" = "Complete initial speech setup inside OpenLess.";
 "请在主应用确认语音授权；准备完成后可以开始。" = "Confirm speech permissions in the app; you can start after preparation finishes.";
 "请求已过期" = "Request expired";
 "请求最新详情" = "Request latest details";
@@ -481,9 +473,7 @@
 "轻点结束 · 按住时松手结束" = "Tap to finish · Release to finish when holding";
 "轻点结束；按住说话时，松手结束、移出取消。" = "Tap to finish. When holding to speak, release to finish or move away to cancel.";
 "轻触反馈" = "Haptic feedback";
-"按键声音" = "Key sounds";
 "输入与文字" = "Input and text";
-"默认打字布局" = "Default typing layout";
 "输入框已断开，请重新选择输入框。" = "The text field disconnected. Select the text field again.";
 "输入目标已改变，文字保留待确认" = "Input target changed; text kept for confirmation";
 "输入示例" = "Input example";
@@ -527,7 +517,6 @@
 "键盘语音尚未就绪\n可在 OpenLess 内体验识别" = "Keyboard speech is not ready\nTry recognition inside OpenLess";
 "键盘连接已中断，录音已停止" = "Keyboard disconnected; recording stopped";
 "长按地球键，选择 OpenLess。" = "Hold the globe key and select OpenLess.";
-"长按空格" = "Hold Space";
 "阿里云百炼" = "Alibaba Cloud Bailian";
 "隐私与数据" = "Privacy and data";
 "隐藏式免跳转 · 实验" = "Hidden, switch-free recording · Experimental";
@@ -547,11 +536,8 @@
 "验证未通过，请检查已保存的配置。" = "Verification failed. Check the saved configuration.";
 "验证通过" = "Check passed";
 "麦克风已释放，请稍候。" = "Microphone released. Please wait.";
-"默认面板" = "Default panel";
 "（留空保留）" = "Leave blank to keep";
 "（空）" = "(empty)";
-
-// Additive main integration snapshot: video, writing preview and keyboard dictionary.
 "‹ 上一组" = "‹ Previous group";
 "下一组 ›" = "Next group ›";
 "主应用会话已更新，录音已中断，请重新开始。" = "The app session changed and recording was interrupted. Start again.";
@@ -580,7 +566,6 @@
 "帮写预览已过期，文字保留在主应用。" = "The writing preview has expired. The text is kept in the app.";
 "帮我写" = "Help me write";
 "帮我写不可用，请在 OpenLess 中配置" = "Help me write is unavailable. Configure it in OpenLess";
-"当前无法开始录音，请手动打开 OpenLess。" = "Cannot start recording right now. Open OpenLess manually.";
 "忽略" = "Ignore";
 "所选模式已不可用，请重新选择。" = "The selected mode is no longer available. Select again.";
 "描述要写的内容\n再次点击以完成" = "Describe what you want to write\nTap again to finish";
@@ -591,7 +576,6 @@
 "无法保存纠正建议，请重试。" = "Cannot save the correction suggestion. Try again.";
 "无法发送录音请求，请重试。" = "Cannot send the recording request. Try again.";
 "无法确认词条，请重试。" = "Cannot confirm the entry. Try again.";
-"来源按 Core 词典规则分类，不代表具体设备或添加者。确认后的纯中文词条可用于本机全拼候选；其他文字仍保留在 Core。云同步尚不可用。" = "Sources follow Core dictionary classification, not a specific device or author. Confirmed entries containing only Chinese characters can be used as on-device Pinyin candidates; other text remains in Core. Cloud sync is not available yet.";
 "松开以取消" = "Release to cancel";
 "模式不可用" = "Mode unavailable";
 "正在提交帮写结果" = "Submitting the writing result";
@@ -612,7 +596,6 @@
 "词典确认状态不可用，请刷新后重试。" = "Dictionary confirmation status is unavailable. Refresh and try again.";
 "词条可能已保存，请刷新后确认键盘词典状态。" = "The entry may have been saved. Refresh to confirm the keyboard dictionary status.";
 "语音未就绪" = "Speech is not ready";
-"语音连接已中断，请在 OpenLess 中检查。" = "The speech connection was interrupted. Check in OpenLess.";
 "语音配置已变更，请重新选择。" = "Speech configuration has changed. Select again.";
 "请确认帮写结果后插入" = "Confirm the writing result before inserting it";
 "输入 @" = "Type @";
@@ -647,7 +630,6 @@
 "翻译使用模型后处理。录音结束后，会将识别文字翻译为你选择的目标语言。" = "Translation uses model postprocessing. After recording, the recognized text is translated into your chosen language.";
 "在键盘中翻译" = "Translate from the Keyboard";
 "在键盘上长按“点击说话”（或翻译按钮）并向上滑动选择语言，松手后只翻译这一次录音；点按或不滑动的长按都是普通听写。" = "On the keyboard, long-press Tap to Speak (or the translate button) and slide up to choose a language. Release to translate that one recording only. A tap, or a long-press without sliding, is normal dictation.";
-"界面语言、默认打字布局和翻译目标分别设置。" = "Interface language, default typing layout, and translation targets are separate.";
 "正在准备翻译配置…" = "Preparing translation settings…";
 "刷新配置" = "Refresh Settings";
 "没有匹配的语言" = "No matching languages";
@@ -713,13 +695,11 @@
 "帮助与关于" = "Help and About";
 "录音保存在本机。识别成功后清理；未完成的录音可播放、导出或随历史删除，不参与词典同步。" = "Recordings are stored on this device and removed after successful recognition. Unfinished recordings can be played, exported, or deleted with their history. They are not included in dictionary sync.";
 "打开系统设置 → 通用 → 键盘" = "Open Settings → General → Keyboard";
-"添加新键盘 → OpenLess" = "Add New Keyboard → OpenLess";
 "添加步骤" = "Setup steps";
 "识别已就绪" = "Speech recognition is ready";
 "识别方式" = "Speech recognition method";
 "语音控制与键盘偏好共享需要完全访问；中文和英文基础输入不需要。" = "Voice controls and shared keyboard preferences require Full Access. Basic Chinese and English typing does not.";
 "跨应用后台录音尚未开放。开启完全访问不会自动启用这项能力。" = "Background recording across apps is not available yet. Enabling Full Access does not enable this feature.";
-"输入时长按地球键，选择 OpenLess" = "While typing, hold the globe key and choose OpenLess";
 "连接状态" = "Connection status";
 "完整名称" = "Full name";
 "示例标题" = "Example title";
@@ -728,7 +708,6 @@
 "第 %lld 项 / %lld" = "Item %lld of %lld";
 "暂无标签" = "No tags";
 "已登录 · %@" = "Signed in · %@";
-// Recording controls and return-to-keyboard flow.
 "系统录音" = "System recording";
 "录音与插入" = "Recording and insertion";
 "在控制中心添加录音控件。" = "Add the recording control in Control Center.";
@@ -743,7 +722,6 @@
 "正在处理…" = "Processing…";
 "正在准备…" = "Preparing…";
 "先在 App 中完成麦克风授权和语音准备，再主动开始录音。轻点开始，再次轻点结束。" = "Allow microphone access and prepare speech in the app first. Tap to start recording and tap again to finish.";
-"系统密码框和不支持第三方键盘的应用无法使用 OpenLess。" = "OpenLess cannot be used in system password fields or apps that do not allow third-party keyboards.";
 "风格、翻译与帮写" = "Styles, translation and writing";
 "在风格库查看、导入或安装市场风格，从详情选择使用。翻译和帮写需要先配置支持的文字模型；帮写结果预览后确认插入。" = "Browse, import or install marketplace styles in the style library, then select one from its details. Translation and writing require a supported text model. Preview writing results and confirm insertion.";
 "历史可查看、复制原文和处理结果；配置文字模型后可重新润色预览。未完成识别的录音可恢复、播放或导出。" = "View and copy original transcripts and processed results in history. Configure a text model to preview refinements. Unfinished recordings can be recovered, played or exported.";
@@ -757,26 +735,17 @@
 "控制中心也可开始录音" = "You can also record from Control Center";
 "打开 OpenLess 开始录音" = "Open OpenLess to record";
 "请先打开 OpenLess 完成语音准备。" = "Open OpenLess to prepare voice first.";
-"请打开 OpenLess 继续录音。" = "Open OpenLess to continue.";
 "请打开 OpenLess，或使用控制中心的录音按钮。" = "Open OpenLess or use the recording control in Control Center.";
 "语音已就绪" = "Voice is ready";
 "键盘连接已断开，请在主应用或系统录音控制中检查。" = "Keyboard disconnected. Check OpenLess or the recording control.";
 "输入框已断开，文字未写入；请在主应用复制结果。" = "Input disconnected; text was not inserted. Copy the result in OpenLess.";
 "本次未再次写入；请核对输入框，结果保留在主应用供复制。" = "No new insertion was attempted. Check the input field or copy the result in OpenLess.";
 "无法读取键盘录音请求，请稍后重试。" = "Unable to read the keyboard recording request. Try again.";
-"OpenLess 录音" = "OpenLess Recording";
 "开始或停止录音" = "Start or stop recording";
 "连接已暂停" = "Connection paused";
 "打开录音" = "Open recorder";
 "录音会话" = "Recording session";
-"OpenLess 录音开关" = "OpenLess Recording";
-"请先打开 OpenLess 授权并准备语音。" = "Open OpenLess to allow microphone access and prepare voice.";
-"请允许 OpenLess 实时活动后使用系统录音控制。" = "Allow Live Activities for OpenLess to use the recording control.";
-"OpenLess 语音服务尚未就绪。" = "OpenLess voice is not ready.";
-"未能开始录音，请打开 OpenLess 检查。" = "Recording could not start. Open OpenLess to check.";
 "在其他 App 中录音" = "Record in other apps";
-
-// Recording widget and foreground handoff integration.
 "系统后台处理时间已结束，请在主应用继续。" = "Background processing time has ended. Continue in OpenLess.";
 "所选语音能力尚未配置，请先设置模型与目标语言。" = "This voice mode is not configured. Set up a model and target language first.";
 "无法保存返回键盘的结果，文字仍保留在主应用。" = "Unable to save the result for the keyboard. The text remains in OpenLess.";
@@ -803,8 +772,6 @@
 "已停止" = "Stopped";
 "停止" = "Stop";
 "打开设置" = "Open settings";
-
-// Consumer interface
 "导入风格" = "Import style";
 "当前使用" = "In use";
 "重新载入" = "Reload";
@@ -815,7 +782,6 @@
 "启用此风格" = "Enable style";
 "移除此风格" = "Remove style";
 "我的主页" = "My profile";
-"欢迎使用 OpenLess" = "Welcome to OpenLess";
 "登录 GitHub，开启你的主页" = "Sign in with GitHub";
 "GitHub 账户" = "GitHub account";
 "账户暂时无法载入。" = "Account could not be loaded.";
@@ -874,8 +840,6 @@
 "在 OpenLess 中添加翻译目标。" = "Add translation targets in OpenLess.";
 "暂时无法连接语音，请重试。" = "Could not connect to voice. Try again.";
 "本次语音未完成，请重试。" = "Voice did not finish. Try again.";
-"请先在 OpenLess 中完成设置。" = "Finish setup in OpenLess first.";
-
 "切换" = "Switch";
 "继续" = "Continue";
 "尚未开启" = "Not enabled";
@@ -890,15 +854,12 @@
 "尚未添加" = "Not added";
 "词条来源" = "Vocabulary source";
 "同步暂不可用" = "Sync is unavailable";
-
 "开发者模式可配置语音、文字模型与 API；切换时会重新加载应用。" = "Developer mode configures voice, text models, and APIs. Switching reloads the app.";
 "账户 账号 登录 GitHub 同步 account profile" = "account profile sign in GitHub sync";
-"键盘 添加 默认面板 默认打字布局 中英混合 自动识别 免跳转 后台保活 长按空格 轻触反馈 按键声音 key sound keyboard typing layout mixed language automatic recognition no jump background keep alive haptics" = "keyboard add default panel default typing layout mixed language automatic recognition no-jump background keep-alive space hold haptics key sound";
 "风格 翻译 界面语言 外观 主题 深色 style translation appearance language" = "style translation interface language appearance theme dark";
 "系统录音 其他 App 控制中心 recording" = "system recording other apps Control Center";
 "语音识别 准备 识别方式 speech recognition" = "speech recognition prepare recognition method";
 "帮助 关于 版本说明 隐私 数据 开源许可 开发者模式 help privacy license developer" = "help about release notes privacy data open source licenses developer mode";
-"版本 OpenLess version" = "OpenLess version";
 "搜索设置" = "Search settings";
 "搜索暂时无法完成，请重试。" = "Search is unavailable. Please try again.";
 "没有匹配的记录" = "No matching records";
@@ -912,14 +873,9 @@
 "可直接在其他应用录音，闲置 10 分钟后结束会话。" = "Record directly in other apps. The session ends after 10 minutes of inactivity.";
 "启用键盘语音后，可在其他应用中录音" = "Enable keyboard voice to record in other apps.";
 "语音已就绪；请重新启用键盘语音。" = "Voice is ready. Please enable keyboard voice again.";
-
 "完全访问已开启，但暂时无法连接 OpenLess。请打开主应用后重试。" = "Full Access is enabled, but OpenLess cannot connect. Open the app and try again.";
 "选择风格" = "Choose style";
-
-"此风格需要文字模型，请在 OpenLess 中配置。" = "Set up a text model in OpenLess to use this style.";
-
 "需设置文字模型" = "Text model setup required";
-
 "管理风格与模型" = "Manage styles and models";
 "正在准备录音，随后返回原应用。" = "Preparing to record, then returning to your app.";
 "录音准备完成后将返回原应用。" = "You will return to your app once recording is ready.";
@@ -931,11 +887,9 @@
 "正在等待上一段语音完成…" = "Waiting for the previous dictation to finish…";
 "语音仍在处理中，请稍后再试。" = "Dictation is still processing. Try again shortly.";
 "主应用会话已更新，请重新开始。" = "The app session changed. Please start again.";
-"登录 OpenLess" = "Sign in to OpenLess";
 "使用 GitHub 登录；同步暂不可用" = "Sign in with GitHub; sync is not available yet";
 "停止录音后，文字会自动输入到当前输入框。" = "After you stop, the text is typed into the current field automatically.";
 "在 App 中录音后，可在历史中复制转写结果。" = "Record in the app, then copy the transcript from History.";
-"首次启用或后台会话过期时，键盘会短暂打开 OpenLess 并自动返回；其余情况直接在键盘内录音。" = "On first use, or when the background session has expired, the keyboard briefly opens OpenLess and returns automatically. Otherwise you record right in the keyboard.";
 "开始录音后，这里会显示趋势" = "Your trend appears here after you record";
 "使用中" = "Active";
 "正在连接 OpenLess…" = "Connecting to OpenLess…";
@@ -963,8 +917,6 @@
 "当前系统的隐藏画中画接口不兼容；请使用返回主应用录音" = "Hidden PiP is incompatible with this system. Return to OpenLess to record.";
 "系统未完成 PiP 启动；返回主应用可重试" = "PiP did not finish starting. Return to OpenLess to retry.";
 "画中画已结束；返回主应用可恢复免跳转" = "PiP has ended. Return to OpenLess to restore background dictation.";
-"键盘 添加 默认面板 默认打字布局 中英混合 自动识别 免跳转 后台保活 长按空格 轻触反馈 按键声音 keyboard height size key sound keyboard typing layout mixed language automatic recognition no jump background keep alive haptics" = "keyboard height size settings typing layout mixed language recognition no jump background keep alive key sound haptics";
-"键盘 高度 大小 添加 默认面板 默认打字布局 中英混合 自动识别 免跳转 后台保活 长按空格 轻触反馈 按键声音 keyboard height size key sound keyboard typing layout mixed language automatic recognition no jump background keep alive haptics" = "keyboard height size settings typing layout mixed language recognition no jump background keep alive key sound haptics";
 "没有识别到可输入的内容" = "No text was recognized.";
 "本次处理未完成，未输入文字；原文保留在主应用。" = "Processing failed. Nothing was inserted; the original text remains in OpenLess.";
 "空格，按住说话" = "Space, hold to speak";
@@ -979,7 +931,6 @@
 "松手选择翻译语言" = "Release to choose a language";
 "松手发送" = "Release to send";
 "松手完成输入" = "Release to finish input";
-"单一键盘" = "Single keyboard";
 "键盘体验" = "Keyboard experience";
 "中英打字共用一个键盘。按住空格说话，上滑选择撤回、翻译或发送。" = "Type Chinese and English on one keyboard. Hold space to speak, then slide up to cancel, translate, or send.";
 "选择目标语言" = "Choose a language";
@@ -991,13 +942,9 @@
 "切换中英文" = "Switch Chinese and English";
 "未选择语言" = "No language selected";
 "松手翻译" = "Release to translate";
-"键盘 高度 大小 添加 默认面板 默认打字布局 中英混合 自动识别 免跳转 后台保活 长按空格 轻触反馈 按键声音 单一 体验 输出语言 翻译 keyboard experience translation height size key sound keyboard typing layout mixed language automatic recognition no jump background keep alive haptics" = "Keyboard height size add default panel typing layout mixed language automatic recognition background keep alive space hold haptics key sound experience single translation output language";
-"处理等待超时，请重试；已有结果可在 OpenLess 中查看。" = "Processing timed out. Try again or check OpenLess for any saved result.";
 "中" = "ZH";
 "展开候选" = "Expand candidates";
 "收起候选" = "Collapse candidates";
-
-// Native audio settings
 "低沉人声" = "Deep voice";
 "保存中…" = "Saving...";
 "保存失败，当前修改尚未应用。" = "Save failed. Your changes have not been applied.";
@@ -1045,3 +992,40 @@
 "录音与请求处理的文字会发送给你在云端服务与模型中选择的提供商。历史保存在本机；点击“复制”才写入剪贴板。" = "Audio you record and text you submit go to the provider selected in Cloud Services and Models. History stays on this device. Tap Copy to write to the clipboard.";
 "先配置云端语音服务，再授权麦克风。" = "Set up a cloud voice provider, then grant microphone access.";
 "清空本机识别历史及其录音？" = "Clear local recognition history and its recordings?";
+"登录 VocaLoom" = "Sign in to VocaLoom";
+"欢迎使用 VocaLoom" = "Welcome to VocaLoom";
+"请打开 VocaLoom 录音。" = "Open VocaLoom to record.";
+"请在 VocaLoom 内完成首次语音准备。" = "Complete initial speech setup inside VocaLoom.";
+"在系统设置中添加 VocaLoom。需要输入文字时，用地球键切回系统键盘。完全访问用于语音与共享设置。" = "Add VocaLoom in Settings. Use the Globe key to return to the system keyboard for typing. Full Access enables voice input and shared settings.";
+"系统密码框和不支持第三方键盘的应用无法使用 VocaLoom。" = "VocaLoom cannot be used in system password fields or apps that do not allow third-party keyboards.";
+"使用地球键在 VocaLoom 与系统键盘之间切换。" = "Use the Globe key to switch between VocaLoom and the system keyboard.";
+"请先打开 VocaLoom 授权并准备语音。" = "Open VocaLoom to allow microphone access and prepare voice.";
+"请允许 VocaLoom 实时活动后使用系统录音控制。" = "Allow Live Activities for VocaLoom to use the recording control.";
+"VocaLoom 语音服务尚未就绪。" = "VocaLoom voice is not ready.";
+"未能开始录音，请打开 VocaLoom 检查。" = "Recording could not start. Open VocaLoom to check.";
+"键盘 高度 添加 全部访问 自动开录 免跳转 后台保活 轻触反馈 keyboard height full access automatic recording background keep alive haptics" = "keyboard height setup full access automatic recording background keep-alive haptics";
+"添加 VocaLoom 键盘" = "Add the VocaLoom keyboard";
+"切到语音键盘时自动开录" = "Record automatically when switching to the voice keyboard";
+"需开启完全访问及后台保活，并在普通输入框中切到 VocaLoom。" = "Allow Full Access and enable background availability, then switch to VocaLoom in a standard text field.";
+"版本 VocaLoom version" = "VocaLoom version";
+"添加新键盘 → VocaLoom" = "Add New Keyboard → VocaLoom";
+"输入时长按地球键，选择 VocaLoom" = "While typing, hold the globe key and choose VocaLoom";
+"首次启用或后台会话过期时，键盘会短暂打开 VocaLoom 并自动返回；其余情况直接在键盘内录音。" = "On first use, or when the background session has expired, the keyboard briefly opens VocaLoom and returns automatically. Otherwise you record right in the keyboard.";
+"语音需要“允许完全访问”" = "Allow Full Access to use voice input.";
+"共享容器不可用。请打开 VocaLoom 录音并复制结果。" = "The shared container is unavailable. Open VocaLoom to record and copy the result.";
+"敏感输入框已停用语音。" = "Voice input is unavailable in sensitive fields.";
+"再次点击以完成 · 上滑取消" = "Tap to finish · Swipe up to cancel";
+"切换键盘" = "Switch keyboard";
+"语音选项" = "Voice options";
+"打开 VocaLoom" = "Open VocaLoom";
+"此风格需要文字模型，请在 VocaLoom 中配置。" = "Set up a text model in VocaLoom to use this style.";
+"请先在 VocaLoom 中完成设置。" = "Finish setup in VocaLoom first.";
+"录音保活已断开，请点击开始录音。" = "Background recording is unavailable. Tap to start recording.";
+"当前无法开始录音，请手动打开 VocaLoom。" = "Cannot start recording right now. Open VocaLoom manually.";
+"处理等待超时，请重试；已有结果可在 VocaLoom 中查看。" = "Processing timed out. Try again or check VocaLoom for any saved result.";
+"语音连接已中断，请在 VocaLoom 中检查。" = "The speech connection was interrupted. Check in VocaLoom.";
+"设置 → VocaLoom 键盘 → 允许完全访问\n仅语音需要此权限" = "Settings → VocaLoom keyboard → Allow Full Access\nOnly speech requires this permission";
+"请打开 VocaLoom 继续录音。" = "Open VocaLoom to continue.";
+"VocaLoom 录音开关" = "VocaLoom Recording";
+"VocaLoom 录音" = "VocaLoom Recording";
+"用地球键切回系统键盘打字" = "Use the Globe key to switch to the system keyboard for typing.";

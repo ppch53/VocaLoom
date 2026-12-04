@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import Testing
 import UIKit
-@testable import OpenLess
+@testable import VocaLoom
 
 @MainActor private final class AudioDriverProbe: KeyboardAudioSessionDriver {
   enum Failure: Error { case rejected }

@@ -1,6 +1,6 @@
 import AVKit
 import XCTest
-@testable import OpenLess
+@testable import VocaLoom
 
 nonisolated final class PiPConstructionTests: XCTestCase {
   @MainActor

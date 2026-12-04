@@ -6,16 +6,17 @@ import OSLog
 enum SharedContainer {
   private static var configuredIdentifier: String {
     Bundle.main.object(forInfoDictionaryKey: "OLAppGroupIdentifier") as? String
-      ?? "group.app.openless.ios"
+      ?? "group.com.vocaloom.ios"
   }
   private static let locationCache = SharedContainerLocationCache()
-  private static let logger = Logger(subsystem: "app.openless.ios", category: "shared-container")
+  private static let logger = Logger(subsystem: "com.vocaloom.ios", category: "shared-container")
 
   private static func location() -> AppGroupResolution.Location? {
     locationCache.resolve {
       let point = (Bundle.main.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])?["NSExtensionPointIdentifier"] as? String
       let result = AppGroupResolution.resolve(configured: configuredIdentifier,
         bundleIdentifier: Bundle.main.bundleIdentifier, extensionPoint: point,
+        injected: AppGroupResolution.injectedIdentifiers(info: Bundle.main.infoDictionary ?? [:]),
         containerURL: { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) })
       if let result {
         logger.info("Shared container resolved: \(result.identifier, privacy: .public)")

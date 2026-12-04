@@ -1,7 +1,7 @@
 import Foundation
 import OpenLessShared
 import Testing
-@testable import OpenLess
+@testable import VocaLoom
 
 @MainActor struct KeyboardCapabilityProjectionTests {
   @Test func onlyImplementedConfiguredChoicesReachKeyboardAndSourceIsNotUILocale() throws {

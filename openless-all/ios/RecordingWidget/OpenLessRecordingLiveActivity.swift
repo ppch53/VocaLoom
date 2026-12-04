@@ -9,7 +9,7 @@ struct OpenLessRecordingLiveActivity: Widget {
     ActivityConfiguration(for: OpenLessRecordingAttributes.self) { context in
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 10) {
-          Label("OpenLess", systemImage: "mic.fill").font(.headline)
+          Label("VocaLoom", systemImage: "mic.fill").font(.headline)
           Spacer(minLength: 8)
           RecordingElapsedTime(context: context)
         }
@@ -27,7 +27,7 @@ struct OpenLessRecordingLiveActivity: Widget {
     } dynamicIsland: { context in
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          Label("OpenLess", systemImage: "mic.fill").font(.headline)
+          Label("VocaLoom", systemImage: "mic.fill").font(.headline)
         }
         DynamicIslandExpandedRegion(.trailing) {
           RecordingElapsedTime(context: context)
@@ -43,7 +43,7 @@ struct OpenLessRecordingLiveActivity: Widget {
       } compactLeading: {
         Image(systemName: "mic.fill")
           .foregroundStyle(context.state.recording && !context.isStale ? .red : .secondary)
-          .accessibilityLabel("OpenLess")
+          .accessibilityLabel("VocaLoom")
       } compactTrailing: {
         RecordingElapsedTime(context: context)
           .font(.caption2)
@@ -53,7 +53,7 @@ struct OpenLessRecordingLiveActivity: Widget {
       } minimal: {
         Image(systemName: "mic.fill")
           .foregroundStyle(context.state.recording && !context.isStale ? .red : .secondary)
-          .accessibilityLabel("OpenLess")
+          .accessibilityLabel("VocaLoom")
       }
       .keylineTint(.red)
     }
@@ -104,7 +104,7 @@ private struct RecordingStopButton: View {
 private struct RecordingSettingsLink: View {
   var body: some View {
     // Fixed app-owned URL. A Link explicitly brings the app to the foreground.
-    if let settingsURL = URL(string: "openless-ios://settings") {
+    if let settingsURL = URL(string: "vocaloom-ios://settings") {
       Link(destination: settingsURL) {
         Image(systemName: "gearshape")
           .frame(minWidth: 44, minHeight: 44)

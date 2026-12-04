@@ -75,8 +75,7 @@ struct ContractTests {
   }
   @Test func preferenceRoundTrip() throws {
     var prefs = KeyboardPreferences()
-    prefs.appearance = .typingFirst
-    prefs.spaceHold = .recording
+    prefs.automaticRecording = true
     #expect(
       try SharedContract.decode(KeyboardPreferences.self, from: SharedContract.encode(prefs))
         == prefs)
@@ -170,7 +169,7 @@ struct MailboxTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let other = try Mailbox(url: directory.appendingPathComponent("mailbox.sqlite"))
     var prefs = KeyboardPreferences()
-    prefs.spaceHold = .recording
+    prefs.automaticRecording = true
     try mailbox.set(prefs, for: SharedContract.preferencesKey)
     #expect(try other.value(KeyboardPreferences.self, for: SharedContract.preferencesKey) == prefs)
   }

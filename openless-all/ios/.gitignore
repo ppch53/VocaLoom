@@ -1,6 +1,5 @@
 .build*/
 .build-tools/
-.vendor/
 DerivedData*/
 Artifacts/
 *.ipa
@@ -15,12 +14,9 @@ CoreHost/target/
 Packages/OpenLessShared/.build/
 Packages/OpenLessShared/.swiftpm/
 Frameworks/
-Resources/Rime/build/
-Resources/Rime/user.yaml
-Resources/Prediction/*.sqlite3
-Resources/Prediction/*.building.sqlite3
-!OpenLess.xcodeproj/
-!OpenLess.xcodeproj/project.pbxproj
-!OpenLess.xcodeproj/xcshareddata/
-!OpenLess.xcodeproj/xcshareddata/xcschemes/
-!OpenLess.xcodeproj/xcshareddata/xcschemes/*.xcscheme
+VocaLoomSideStore.xcodeproj/
+!VocaLoom.xcodeproj/
+!VocaLoom.xcodeproj/project.pbxproj
+!VocaLoom.xcodeproj/xcshareddata/
+!VocaLoom.xcodeproj/xcshareddata/xcschemes/
+!VocaLoom.xcodeproj/xcshareddata/xcschemes/*.xcscheme

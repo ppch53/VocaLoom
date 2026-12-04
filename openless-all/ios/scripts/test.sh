@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/scripts/ios-variant.sh"
+DERIVED="${OPENLESS_DERIVED_DATA:-$ROOT/DerivedData-$VOCALOOM_IOS_VARIANT}"
 SUITE="${1:-unit}"
 case "$SUITE" in
   unit|ui|all) ;;
@@ -12,8 +14,6 @@ if [ "$SUITE" = unit ] || [ "$SUITE" = all ]; then
   export RUSTDOC="$(rustup which --toolchain 1.99.0 rustdoc)"
   swift test --package-path "$ROOT/Packages/OpenLessShared"
   rustup run 1.99.0 cargo test --manifest-path "$ROOT/CoreHost/Cargo.toml" --workspace --lib --locked
-  "$ROOT/scripts/test-rime.sh"
-  bash "$ROOT/scripts/test-predictions.sh"
   "$ROOT/scripts/test-audio.sh"
 fi
 if [ "$SUITE" = ui ] || [ "$SUITE" = all ]; then
@@ -23,7 +23,7 @@ if [ "$SUITE" = ui ] || [ "$SUITE" = all ]; then
   # XCTest needs a second launcher while running. Keep it out of the product
   # preview afterwards, without uninstalling OpenLess or deleting its data.
   cleanup_ui_runner() {
-    local info="$ROOT/DerivedData/Build/Products/Personal-iphonesimulator/OpenLess.app/Info.plist"
+    local info="$DERIVED/Build/Products/Personal-iphonesimulator/VocaLoom.app/Info.plist"
     if [ -f "$info" ]; then
       local bundle
       bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")
@@ -31,14 +31,13 @@ if [ "$SUITE" = ui ] || [ "$SUITE" = all ]; then
     fi
   }
   trap cleanup_ui_runner EXIT
-  GENERATOR="$(bash "$ROOT/scripts/resolve-xcodegen.sh")"
-  (cd "$ROOT"; "$GENERATOR" generate)
-  xcodebuild -project "$ROOT/OpenLess.xcodeproj" -scheme OpenLess -configuration Personal \
+  bash "$ROOT/scripts/generate-project.sh"
+  xcodebuild -project "$ROOT/$VOCALOOM_PROJECT.xcodeproj" -scheme VocaLoom -configuration Personal \
     -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_ID" \
     -resultBundlePath "$RESULT" -collect-test-diagnostics never \
     -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
-    -derivedDataPath "$ROOT/DerivedData" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
+    -derivedDataPath "$DERIVED" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= test
   python3 "$ROOT/scripts/validate-product.py" \
     "$(xcrun simctl get_app_container "$IOS_SIMULATOR_ID" \
-      "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$ROOT/DerivedData/Build/Products/Personal-iphonesimulator/OpenLess.app/Info.plist")" app)"
+      "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DERIVED/Build/Products/Personal-iphonesimulator/VocaLoom.app/Info.plist")" app)"
 fi

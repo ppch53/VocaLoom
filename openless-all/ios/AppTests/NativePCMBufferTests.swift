@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import OpenLess
+@testable import VocaLoom
 
 nonisolated struct NativePCMBufferTests {
   @Test func backgroundBurstAndDrainedTailAreAvailableWithoutMainQueueDelivery() throws {

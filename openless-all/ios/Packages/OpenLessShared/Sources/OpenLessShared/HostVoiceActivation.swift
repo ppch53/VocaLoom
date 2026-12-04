@@ -38,6 +38,6 @@ public struct HostVoiceActivation: Codable, Equatable, Identifiable, Sendable {
   }
   public var activationURL: URL {
     // UUID is generated locally; no transcript or app identity enters the URL.
-    URL(string: "openless-ios://activate?request=" + id.uuidString.lowercased())!
+    URL(string: "vocaloom-ios://activate?request=" + id.uuidString.lowercased())!
   }
 }

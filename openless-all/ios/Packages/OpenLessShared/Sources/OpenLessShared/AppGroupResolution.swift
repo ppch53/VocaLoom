@@ -3,31 +3,42 @@ import Foundation
 /// A re-signer can change the containing app ID and grant group.<new app ID>
 /// without rewriting custom Info.plist keys. Only the OS may authorize a candidate.
 public enum AppGroupResolution {
-  public static func candidates(configured: String, bundleIdentifier: String?,
-                                extensionPoint: String?) -> [String] {
-    guard let bundleIdentifier, !bundleIdentifier.isEmpty else { return [configured] }
-    let hostIdentifier: String
-    switch extensionPoint {
-    case nil:
-      hostIdentifier = bundleIdentifier
-    case "com.apple.keyboard-service":
-      guard bundleIdentifier.hasSuffix(".keyboard") else { return [configured] }
-      hostIdentifier = String(bundleIdentifier.dropLast(".keyboard".count))
-    case "com.apple.widgetkit-extension":
-      guard bundleIdentifier.hasSuffix(".recording") else { return [configured] }
-      hostIdentifier = String(bundleIdentifier.dropLast(".recording".count))
-    default:
-      return [configured]
+  public static func injectedIdentifiers(info: [String: Any]) -> [String] {
+    let keys = ["VocaLoomResignedAppGroups", "ALTAppGroups", "AppGroupIdentifiers",
+      "AppGroupIdentifier", "com.apple.security.application-groups"]
+    return keys.flatMap { key -> [String] in
+      if let list = info[key] as? [String] { return list }
+      if let identifier = info[key] as? String { return [identifier] }
+      return []
     }
-    guard !hostIdentifier.isEmpty else { return [configured] }
-    let resigned = "group." + hostIdentifier
-    return resigned == configured ? [configured] : [configured, resigned]
+  }
+
+  public static func candidates(configured: String, bundleIdentifier: String?,
+    extensionPoint: String?, injected: [String] = []) -> [String] {
+    var values = [configured]
+    if let bundleIdentifier, !bundleIdentifier.isEmpty {
+      switch extensionPoint {
+      case nil:
+        values.append("group." + bundleIdentifier)
+      case "com.apple.keyboard-service" where bundleIdentifier.hasSuffix(".keyboard"):
+        values.append("group." + bundleIdentifier.dropLast(".keyboard".count))
+      case "com.apple.widgetkit-extension" where bundleIdentifier.hasSuffix(".recording"):
+        values.append("group." + bundleIdentifier.dropLast(".recording".count))
+      default:
+        break
+      }
+    }
+    var seen = Set<String>()
+    return (values + injected).filter { identifier in
+      !identifier.contains("$") && identifier.count > "group.".count
+        && identifier.hasPrefix("group.") && seen.insert(identifier).inserted
+    }
   }
 
   public static func resolve(configured: String, bundleIdentifier: String?, extensionPoint: String?,
-                             containerURL: (String) -> URL?) -> Location? {
+    injected: [String] = [], containerURL: (String) -> URL?) -> Location? {
     for identifier in candidates(configured: configured, bundleIdentifier: bundleIdentifier,
-                                 extensionPoint: extensionPoint) {
+                                 extensionPoint: extensionPoint, injected: injected) {
       if let directory = containerURL(identifier) { return Location(identifier: identifier, directory: directory) }
     }
     return nil

@@ -12,6 +12,8 @@ import sys
 import tempfile
 import zipfile
 
+from ios_variant import add_variant_argument
+
 
 def digest(stream):
     result = hashlib.sha256()
@@ -22,8 +24,9 @@ def digest(stream):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", type=Path, help="Release-iphoneos/OpenLess.app")
+    parser.add_argument("app", type=Path, help="Release-iphoneos/VocaLoom.app")
     parser.add_argument("output", type=Path, help="Destination .ipa; must not exist")
+    add_variant_argument(parser)
     args = parser.parse_args()
     app, output = args.app.resolve(), args.output.absolute()
     if app.suffix != ".app" or not app.is_dir():
@@ -33,11 +36,11 @@ def main():
     if app in output.resolve().parents:
         parser.error("Destination must be outside the app bundle")
     subprocess.run([sys.executable, str(Path(__file__).with_name("validate-product.py")),
-                    "--unsigned-device", str(app)], check=True)
+                    "--variant", args.variant, "--unsigned-device", str(app)], check=True)
     with (app / "Info.plist").open("rb") as stream:
         metadata = plistlib.load(stream)
     output.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=".openless-ipa-", dir=output.parent)
+    descriptor, temporary = tempfile.mkstemp(prefix=".vocaloom-ipa-", dir=output.parent)
     os.close(descriptor)
     temporary = Path(temporary)
     try:
@@ -69,7 +72,7 @@ def main():
         temporary.unlink(missing_ok=True)
     with output.open("rb") as stream:
         checksum = digest(stream)
-    print(json.dumps({"ipa": str(output), "version": metadata["CFBundleShortVersionString"],
+    print(json.dumps({"ipa": str(output), "variant": args.variant, "version": metadata["CFBundleShortVersionString"],
                       "build": metadata["CFBundleVersion"], "bytes": output.stat().st_size,
                       "sha256": checksum, "files": len(expected)}, indent=2))
 

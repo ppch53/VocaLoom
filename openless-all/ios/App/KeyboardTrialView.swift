@@ -14,7 +14,7 @@ struct KeyboardTrialView: View {
       if verticalSizeClass != .compact {
         HStack(spacing: 10) {
           OpenLessMark(size: 28)
-          Text("长按地球键，选择 OpenLess。")
+          Text("使用地球键在 VocaLoom 与系统键盘之间切换。")
             .font(.footnote).foregroundStyle(.secondary)
         }
       }
