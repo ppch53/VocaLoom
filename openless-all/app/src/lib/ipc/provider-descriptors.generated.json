@@ -37,12 +37,15 @@
       "providerType": "bailian",
       "staticModels": [
         "fun-asr-realtime",
+        "fun-asr-realtime-2026-02-28",
         "fun-asr-flash-8k-realtime",
+        "fun-asr-flash-8k-realtime-2026-01-28",
         "qwen3-asr-flash-realtime",
         "qwen3-asr-flash-realtime-2026-02-10",
         "qwen3-asr-flash-realtime-2025-10-27",
         "qwen-audio-3.0-asr-flash",
         "fun-asr-flash-2026-06-15",
+        "fun-asr-flash",
         "qwen3-asr-flash",
         "fun-asr",
         "fun-asr-2025-11-07",
@@ -80,7 +83,8 @@
       "providerType": "bailian-fun-asr-flash",
       "staticModels": [
         "qwen-audio-3.0-asr-flash",
-        "fun-asr-flash-2026-06-15"
+        "fun-asr-flash-2026-06-15",
+        "fun-asr-flash"
       ],
       "supportedRequestFormats": [],
       "validationProbe": "asr_non_silent"
@@ -150,12 +154,18 @@
     {
       "authRequirement": "api_key",
       "defaultEndpoint": "https://api.openai.com/v1",
-      "defaultModel": "whisper-1",
+      "defaultModel": "gpt-transcribe",
       "defaultRequestFormat": null,
       "kind": "asr",
       "labelKey": "asrWhisper",
       "providerType": "whisper",
-      "staticModels": [],
+      "staticModels": [
+        "gpt-transcribe",
+        "gpt-live-transcribe",
+        "whisper-1",
+        "gpt-4o-transcribe",
+        "gpt-4o-mini-transcribe"
+      ],
       "supportedRequestFormats": [],
       "validationProbe": "asr_silence"
     },
@@ -255,7 +265,10 @@
       "providerType": "gemini",
       "staticModels": [
         "gemini-3.5-transcribe",
-        "gemini-3.5-transcribe-live"
+        "gemini-3.5-transcribe-live",
+        "gemini-3.8-live",
+        "gemini-3.8-live-extended-thinking",
+        "gemini-3.1-flash-live-preview"
       ],
       "supportedRequestFormats": [],
       "validationProbe": "asr_silence"
@@ -328,6 +341,18 @@
       "kind": "asr",
       "labelKey": "asrExperimentalGemma",
       "providerType": "experimental-embedding-gemma",
+      "staticModels": [],
+      "supportedRequestFormats": [],
+      "validationProbe": "unsupported"
+    },
+    {
+      "authRequirement": "none",
+      "defaultEndpoint": null,
+      "defaultModel": "experimental-qwen3-asr-1.7b-gguf",
+      "defaultRequestFormat": null,
+      "kind": "asr",
+      "labelKey": "asrExperimentalQwen3Gguf",
+      "providerType": "experimental-qwen3-gguf",
       "staticModels": [],
       "supportedRequestFormats": [],
       "validationProbe": "unsupported"
@@ -500,6 +525,18 @@
         "gpt-5.4",
         "gpt-5.5"
       ],
+      "supportedRequestFormats": [],
+      "validationProbe": "llm_text"
+    },
+    {
+      "authRequirement": "siwc",
+      "defaultEndpoint": "https://api.openai.com/v1",
+      "defaultModel": null,
+      "defaultRequestFormat": null,
+      "kind": "llm",
+      "labelKey": "chatgptSiwc",
+      "providerType": "chatgpt_siwc",
+      "staticModels": [],
       "supportedRequestFormats": [],
       "validationProbe": "llm_text"
     },

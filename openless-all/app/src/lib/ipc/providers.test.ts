@@ -36,4 +36,16 @@ for (const kind of ['asr', 'llm', 'omni'] as ProviderKind[]) {
     ids.add(descriptor.providerType);
   }
 }
+
+const asr = await listProviderDescriptors('asr');
+for (const [provider, models] of [
+  ['whisper', ['gpt-transcribe', 'gpt-live-transcribe', 'whisper-1', 'gpt-4o-transcribe']],
+  ['gemini', ['gemini-3.5-transcribe', 'gemini-3.5-transcribe-live', 'gemini-3.8-live']],
+  ['bailian', ['fun-asr-realtime-2026-02-28', 'qwen3-asr-flash-realtime', 'fun-asr-flash']],
+] as const) {
+  const descriptor = asr.find((entry) => entry.providerType === provider);
+  if (!descriptor || !models.every((model) => descriptor.staticModels.includes(model))) {
+    throw new Error(`${provider}: missing current or backward-compatible ASR models`);
+  }
+}
 console.log('browser provider catalog exposes ASR, LLM and Omni editors');
