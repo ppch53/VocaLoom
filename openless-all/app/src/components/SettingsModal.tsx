@@ -436,8 +436,9 @@ export function SettingsModal({
                 style={{
                   display: 'flex',
                   flexDirection: mobile ? 'row' : 'column',
+                  flexWrap: android && mobile ? 'wrap' : undefined,
                   gap: 4,
-                  overflowX: mobile ? 'auto' : undefined,
+                  overflowX: mobile && !android ? 'auto' : undefined,
                 }}
               >
                 {/* States (idle / hover / selected) come from .ol-settings-rail-btn, the
@@ -454,11 +455,15 @@ export function SettingsModal({
                       style={{
                         ...railButtonStyle,
                         padding: mobile ? '8px 10px' : '10px',
-                        whiteSpace: mobile ? 'nowrap' : 'normal',
+                        whiteSpace: mobile && !android ? 'nowrap' : 'normal',
+                        minHeight: android && mobile ? 44 : undefined,
+                        maxWidth: android && mobile ? '100%' : undefined,
                       }}
                     >
                       {!mobile && <Icon name={item.icon} size={16} />}
-                      <span style={{ minWidth: 0, overflowWrap: mobile ? undefined : 'anywhere' }}>
+                      <span
+                        style={{ minWidth: 0, overflowWrap: mobile && !android ? undefined : 'anywhere' }}
+                      >
                         {item.title}
                       </span>
                     </button>

@@ -22,6 +22,21 @@
   padding-inline: 8px;
 }
 
+[data-ol-android-vocab] .ol-seg {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  border-radius: 20px;
+}
+
+[data-ol-android-vocab] .ol-seg-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: center;
+  overflow-wrap: anywhere;
+}
+
 .ol-android-setup h1:focus {
   outline: none;
 }
