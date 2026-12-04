@@ -489,6 +489,16 @@ fn validate_configuration(
 ) -> Result<(), BackendError> {
     let descriptor = provider_descriptor(resolved.kind, &resolved.provider_type)
         .ok_or_else(|| provider_error("provider descriptor is not configured"))?;
+    if resolved.kind == ProviderKind::Asr
+        && crate::provider_rules::is_openai_transcription_provider(&resolved.provider_type)
+    {
+        crate::provider_rules::whisper_asr_route(
+            &resolved.provider_type,
+            resolved.model.as_deref().unwrap_or_default(),
+            resolved.endpoint.as_deref().unwrap_or_default(),
+        )
+        .map_err(invalid_request)?;
+    }
     let api_key = resolved.api_key.as_deref().unwrap_or_default();
     if api_key_required(
         resolved.kind,
