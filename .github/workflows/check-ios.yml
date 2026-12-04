@@ -94,6 +94,7 @@ jobs:
           bash scripts/build-core.sh all
           python3 scripts/collect-rust-licenses.py
       - name: Build and validate the device and simulator apps
+        id: build_apps
         run: |
           bash scripts/build.sh simulator Debug unsigned
           bash scripts/build.sh device Release unsigned
@@ -117,8 +118,10 @@ jobs:
       - name: Run AppTests on an isolated iPhone simulator
         run: bash scripts/ci-simulator.sh iPhone app
       - name: Smoke-test compact iPhone navigation
+        if: ${{ !cancelled() && steps.build_apps.outcome == 'success' }}
         run: bash scripts/ci-simulator.sh iPhone smoke
       - name: Smoke-test regular-width iPad navigation
+        if: ${{ !cancelled() && steps.build_apps.outcome == 'success' }}
         run: bash scripts/ci-simulator.sh iPad smoke
       - name: Verify shared sources were not modified
         run: git diff --exit-code -- ../app

@@ -13,6 +13,7 @@ struct StyleLibraryTests {
     var directory = "/tmp/unused-style-staging"
     var inspectImport: ((String) throws -> Void)?
     var developerMode = false
+    var llmConfigured = true
     func data(_ value: Any) throws -> Data { try JSONSerialization.data(withJSONObject: value) }
     func style(_ id: String = "builtin.raw", kind: String = "builtin") -> [String: Any] {
       ["id": id, "name": "<untrusted **name**>", "description": "pack text", "version": "1", "kind": kind,
@@ -38,7 +39,7 @@ struct StyleLibraryTests {
                          "editorSupported": false, "updateSupported": false, "repeatImportBehavior": "uniqueId"])
       case "capabilitySnapshot":
         return try data(["developerMode": developerMode, "pipelineMode": "traditional", "llm": [
-          "enabled": developerMode, "configured": true, "providerSupported": true,
+          "enabled": developerMode, "configured": llmConfigured, "providerSupported": true,
           "providerType": "openai", "model": "", "availability": developerMode ? "configuredNotVerified" : "disabled",
           "canAttemptPolish": developerMode, "canAttemptTranslation": developerMode && !target.isEmpty,
           "verification": "notRecorded", "modelAvailability": "unknown", "entitlement": "unknown"]])
@@ -73,8 +74,9 @@ struct StyleLibraryTests {
     #expect(library.operation == nil)
   }
 
-  @Test func ordinaryModeCanManageButCannotActivateNonrawOrDisableRaw() async throws {
+  @Test func ordinaryModeWithoutTextModelCanManageButCannotActivateNonrawOrDisableRaw() async throws {
     let fixture = Fixture(), library: StyleLibrary
+    fixture.llmConfigured = false
     library = fixture.library(); await library.load()
     let raw = try #require(library.snapshot?.packs.first)
     let imported = try #require(library.snapshot?.packs.last)
