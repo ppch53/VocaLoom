@@ -46,7 +46,7 @@ jobs:
           run-id: ${{ inputs.ipa_run_id }}
           name: ${{ inputs.ipa_artifact }}
           path: ${{ runner.temp }}/vocaloom-ipa
-      - name: Validate IPA and write its variant's source
+      - name: Validate the deployed IPA and write its variant's source
         shell: bash
         env:
           IPA_DIR: ${{ runner.temp }}/vocaloom-ipa
@@ -63,6 +63,7 @@ jobs:
           python3 openless-all/ios/scripts/generate-feather-source.py \
             --ipa "${ipas[0]}" --variant "$VARIANT" --download-url "$DOWNLOAD_URL" \
             --icon-url "$ICON_URL" --notes "$NOTES" \
+            --verify-download \
             --output "$RUNNER_TEMP/vocaloom-ios-$VARIANT-source.json"
       - uses: actions/upload-artifact@v4
         with:

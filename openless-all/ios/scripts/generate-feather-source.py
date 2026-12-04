@@ -10,6 +10,7 @@ from pathlib import Path
 import plistlib
 import re
 from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
 
@@ -77,6 +78,41 @@ def read_ipa(ipa, variant):
     return version, build
 
 
+def ipa_sha256(stream, expected_size):
+    digest = hashlib.sha256()
+    size = 0
+    while chunk := stream.read(1024 * 1024):
+        size += len(chunk)
+        if size > expected_size:
+            raise ValueError("IPA bytes exceed the expected length")
+        digest.update(chunk)
+    if size != expected_size:
+        raise ValueError("IPA bytes do not match the expected length")
+    return digest.hexdigest()
+
+
+class HttpsRedirects(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, new_url):
+        https_url(new_url)
+        return super().redirect_request(request, fp, code, msg, headers, new_url)
+
+
+def verify_download_response(response, entry):
+    size = entry["size"]
+    if (response.status != 200
+            or response.headers.get_all("Content-Length") != [str(size)]
+            or response.headers.get("Content-Encoding", "identity").lower() != "identity"):
+        raise ValueError("Deployed IPA response must provide its full, uncompressed Content-Length")
+    if ipa_sha256(response, size) != entry["sha256"]:
+        raise ValueError("Deployed IPA does not match the local IPA SHA-256")
+
+
+def verify_download(entry):
+    request = Request(https_url(entry["downloadURL"]), headers={"Accept-Encoding": "identity"})
+    with build_opener(HttpsRedirects()).open(request, timeout=30) as response:
+        verify_download_response(response, entry)
+
+
 def make_source(ipa, variant, download_url, icon_url, release_date, notes, version=None, build=None):
     download_url = https_url(download_url)
     icon_url = https_url(icon_url)
@@ -84,8 +120,8 @@ def make_source(ipa, variant, download_url, icon_url, release_date, notes, versi
     if (version is not None and version != actual_version) or (build is not None and build != actual_build):
         raise ValueError("Requested version or build does not match the IPA")
     with ipa.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
         size = os.fstat(stream.fileno()).st_size
+        digest = ipa_sha256(stream, size)
     label = "Full" if variant == "full" else "SideStore"
     return {
         "name": f"VocaLoom {label}",
@@ -122,11 +158,15 @@ def main():
     parser.add_argument("--version")
     parser.add_argument("--build")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--verify-download", action="store_true",
+                        help="Require the deployed URL to serve the same IPA bytes")
     args = parser.parse_args()
     output = args.output or Path(f"vocaloom-ios-{args.variant}-source.json")
     try:
         source = make_source(args.ipa, args.variant, args.download_url, args.icon_url,
                              args.date, args.notes, args.version, args.build)
+        if args.verify_download:
+            verify_download(source["apps"][0]["versions"][0])
         output.write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (OSError, BadZipFile, plistlib.InvalidFileException, ValueError, TypeError) as error:
         parser.exit(1, f"Cannot generate VocaLoom source: {error}\n")

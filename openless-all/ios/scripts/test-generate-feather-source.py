@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import hashlib
+from email.message import Message
+from io import BytesIO
 from pathlib import Path
 import plistlib
 import runpy
@@ -61,6 +63,28 @@ class SourceTests(unittest.TestCase):
         for url in ("http://example.test/app.ipa", "https://user:pass@example.test/app.ipa"):
             with self.assertRaises(ValueError):
                 SCRIPT["https_url"](url)
+
+    def test_deployed_ipa_must_match_content_length_and_sha256(self):
+        def response(data, length):
+            stream = BytesIO(data)
+            stream.status = 200
+            stream.headers = Message()
+            if length is not None:
+                stream.headers["Content-Length"] = str(length)
+            return stream
+
+        data = b"IPA fixture"
+        entry = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        verify = SCRIPT["verify_download_response"]
+        verify(response(data, len(data)), entry)
+        with self.assertRaisesRegex(ValueError, "Content-Length"):
+            verify(response(data, None), entry)
+        with self.assertRaisesRegex(ValueError, "Content-Length"):
+            verify(response(data, len(data) + 1), entry)
+        with self.assertRaisesRegex(ValueError, "expected length"):
+            verify(response(data[1:], len(data)), entry)
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            verify(response(data[::-1], len(data)), entry)
 
 
 if __name__ == "__main__":
