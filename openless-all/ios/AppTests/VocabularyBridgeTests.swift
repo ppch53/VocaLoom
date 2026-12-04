@@ -1,7 +1,7 @@
 import Foundation
 import OpenLessShared
 import XCTest
-#if canImport(OpenLess)
+#if canImport(VocaLoom)
 @testable import VocaLoom
 #elseif canImport(VocabularyBridgeHarness)
 @testable import VocabularyBridgeHarness
