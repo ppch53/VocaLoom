@@ -2168,7 +2168,7 @@ export const ja: typeof zhCN = {
       androidShizukuRequestPermission: '権限をリクエスト',
       androidShizukuRecover: 'アクセシビリティを復旧',
       androidShizukuRecoverConfirm:
-        'Shizuku で OpenLess のアクセシビリティサービスを再有効化しますか？書き込み時点で有効なサービスはマージされます。グローバルスイッチがオフの場合、有効化すると登録済みの他サービスも起動する可能性があります。',
+        'Shizuku で VocaLoom のアクセシビリティサービスを再有効化しますか？書き込み時点で有効なサービスはマージされます。グローバルスイッチがオフの場合、有効化すると登録済みの他サービスも起動する可能性があります。',
       androidShizukuYes: 'はい',
       androidShizukuNo: 'いいえ',
       androidShizukuAccessibilityOperational: 'アクセシビリティは登録済みで稼働中です。',
@@ -2187,7 +2187,7 @@ export const ja: typeof zhCN = {
         unsupported_backend:
           'この Shizuku バックエンドは古すぎます。Shizuku または Sui を v11 以降に更新してください。',
         not_running: 'Shizuku が起動していません。先に Shizuku または Sui を起動してください。',
-        not_authorized: 'Shizuku が未承認です。OpenLess に権限を付与してください。',
+        not_authorized: 'Shizuku が未承認です。VocaLoom に権限を付与してください。',
         binder_dead: 'Shizuku 接続が切断されました。Shizuku を再起動してください。',
         authorized_operational: 'Shizuku 承認済み。アクセシビリティは稼働中です。',
         authorized_registered_stale:
@@ -2202,7 +2202,7 @@ export const ja: typeof zhCN = {
         granted: 'Shizuku 権限が付与されました。',
         denied: 'Shizuku 権限が拒否されました。',
         permission_permanently_denied:
-          'Shizuku 権限がブロックされました。Shizuku を開いて OpenLess を手動で許可してください。',
+          'Shizuku 権限がブロックされました。Shizuku を開いて VocaLoom を手動で許可してください。',
         launched: 'Shizuku 承認画面を開きました。',
         launch_failed: 'Shizuku 承認画面を開けませんでした。',
         open_shizuku: 'Shizuku マネージャーを開きました。',
@@ -2294,10 +2294,10 @@ export const ja: typeof zhCN = {
         qa: '質問',
       },
       windowsIme: {
-        installed: 'インストール済み。音声入力時に OpenLess IME へ一時的に切り替えます。',
+        installed: 'インストール済み。音声入力時に VocaLoom IME へ一時的に切り替えます。',
         notInstalled:
           '未インストール。VocaLoom は現在クリップボード / WM_PASTE フォールバックを使用しています。',
-        registrationBroken: '登録が破損しています。OpenLess IME を再インストールしてください。',
+        registrationBroken: '登録が破損しています。VocaLoom IME を再インストールしてください。',
         notWindows: 'Windows のみ利用可能。',
       },
     },

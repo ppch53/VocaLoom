@@ -432,7 +432,7 @@ export function Overview({ platform, onOpenHistory, onOpenSettings }: OverviewPr
           display: 'grid',
           gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1.4fr)',
           gap: 12,
-          flex: 1,
+          flex: platform === 'android' ? '0 0 auto' : 1,
           // Keep the chart readable; when the window is too short the page scrolls instead.
           minHeight: mobile ? 0 : 260,
         }}

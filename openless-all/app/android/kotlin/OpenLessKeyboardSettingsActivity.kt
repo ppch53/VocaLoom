@@ -34,6 +34,9 @@ class OpenLessKeyboardSettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "VocaLoom"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+        }
     }
 
     override fun onResume() {
@@ -68,18 +71,18 @@ class OpenLessKeyboardSettingsActivity : Activity() {
                 }
             }
         }, cardParams())
-        layout.addView(card(voiceUi("键盘切换", "Keyboard switching")) {
+        layout.addView(card(voiceUi("键盘切换体验", "Keyboard switching")) {
             toggle(voiceUi("切回后自动开录", "Record when switching back"),
                 "vocaloom_auto_record_on_switch", VocaLoomSwitchBridge.isAutoRecordOnSwitchEnabled(this@OpenLessKeyboardSettingsActivity)) {
                 if (!it) VocaLoomSwitchBridge.clearAutoRecordArm()
             }
             toggle(voiceUi("选词栏切换格", "Candidate strip switch"),
                 "vocaloom_candidate_tile_enabled", VocaLoomSwitchBridge.isCandidateTileEnabled(this@OpenLessKeyboardSettingsActivity))
+        }, cardParams())
+        layout.addView(card(voiceUi("尺寸、位置与触感", "Size, position and haptics")) {
             slider(voiceUi("切换格纵向偏移", "Switch position"),
                 "vocaloom_candidate_tile_y_offset_dp", -16, 28,
                 VocaLoomSwitchBridge.candidateTileYOffsetDp(this@OpenLessKeyboardSettingsActivity))
-        }, cardParams())
-        layout.addView(card(voiceUi("面板与触感", "Panel and haptics")) {
             slider(voiceUi("语音面板高度", "Voice panel height"), OpenLessImeService.PREF_KEYBOARD_HEIGHT_DP,
                 OpenLessImeService.MIN_KEYBOARD_HEIGHT_DP, OpenLessImeService.MAX_KEYBOARD_HEIGHT_DP,
                 OpenLessImeService.panelHeightDp(this@OpenLessKeyboardSettingsActivity))
@@ -88,8 +91,9 @@ class OpenLessKeyboardSettingsActivity : Activity() {
                 OpenLessImeService.raiseHeightDp(this@OpenLessKeyboardSettingsActivity))
             toggle(voiceUi("按键震动", "Key vibration"), "key_haptic_enabled", prefs.getBoolean("key_haptic_enabled", true))
         }, cardParams())
-        layout.addView(card(voiceUi("权限与诊断", "Permissions and diagnostics")) {
-            val shizuku = when (OpenLessShizukuBridge.detectState(this@OpenLessKeyboardSettingsActivity)) {
+        layout.addView(card(voiceUi("无弹窗切换与权限", "Switching without a picker")) {
+            val state = OpenLessShizukuBridge.detectState(this@OpenLessKeyboardSettingsActivity)
+            val shizuku = when (state) {
                 OpenLessShizukuBridge.ShizukuState.Authorized -> voiceUi("已授权", "Authorized")
                 OpenLessShizukuBridge.ShizukuState.NotAuthorized -> voiceUi("未授权", "Permission required")
                 OpenLessShizukuBridge.ShizukuState.NotInstalled -> voiceUi("未安装", "Not installed")
@@ -97,11 +101,13 @@ class OpenLessKeyboardSettingsActivity : Activity() {
                 OpenLessShizukuBridge.ShizukuState.BinderDead -> voiceUi("连接已断开", "Disconnected")
             }
             addView(voiceLabel("Shizuku · " + shizuku, 15f, voiceInk).apply { setPadding(0, voiceDp(8), 0, voiceDp(5)) })
-            addView(voiceLabel(voiceUi("引擎状态", "Engine status"), 15f, voiceInk))
-            addView(voiceLabel(OpenLessImeService.backendDebugSnapshot(), 13f, voiceMuted).apply {
-                typeface = Typeface.MONOSPACE
-                setPadding(0, voiceDp(4), 0, voiceDp(8))
-            })
+            if (state == OpenLessShizukuBridge.ShizukuState.NotAuthorized) {
+                link(voiceUi("授权 Shizuku", "Authorize Shizuku")) {
+                    if (!OpenLessShizukuBridge.requestPermission(this@OpenLessKeyboardSettingsActivity)) {
+                        Toast.makeText(context, voiceUi("请在 Shizuku 中检查授权", "Check permissions in Shizuku"), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
             link(voiceUi("系统无障碍设置", "System accessibility settings")) {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
@@ -125,6 +131,7 @@ class OpenLessKeyboardSettingsActivity : Activity() {
                     }
                     insets
                 }
+                requestApplyInsets()
             }
         })
     }

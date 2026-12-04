@@ -1118,6 +1118,11 @@ pub mod android {
         start_settings_intent(env, context, &action_obj, None)
     }
 
+    pub fn launch_input_method_settings(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
+        let action = jobject_str(env, "android.settings.INPUT_METHOD_SETTINGS")?;
+        start_settings_intent(env, context, &action, None)
+    }
+
     pub fn shizuku_get_status_json<'local>(
         env: &mut JNIEnv<'local>,
         context: &JObject<'local>,

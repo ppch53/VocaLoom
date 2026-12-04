@@ -1,23 +1,27 @@
 // Onboarding.tsx — first-run permission and service setup.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AndroidPermissionsPanel } from '@android/components/AndroidPermissionsPanel';
 import { AndroidVoiceKeyboardSettings } from '@android/components/AndroidVoiceKeyboardSettings';
+import { openAndroidKeyboardSettings } from '@android/lib/androidIpc';
+import { androidSetupCopy } from '@android/lib/androidSetupCopy';
 import {
   checkAndroidMicrophoneAccess,
   requestAndroidMicrophoneAccess,
 } from '@android/lib/androidMicrophonePermission';
 import { getPlatformCapabilities, openSystemSettings } from '../lib/ipc';
 import type { PermissionStatus, PlatformCapabilities } from '../lib/types';
-import { ProvidersSection } from '../pages/settings/ChannelList';
+import { ChannelList } from '../pages/settings/ChannelList';
+import { OmniChannelSection } from '../pages/settings/ProvidersSection';
+import { useHotkeySettings } from '../state/HotkeySettingsContext';
 import { DesktopOnboarding } from './DesktopOnboarding';
 
 interface OnboardingProps {
   onComplete: () => void | Promise<void>;
 }
 
-type AndroidStepId = 'microphone' | 'accessibility' | 'inputMethod' | 'asr' | 'llm';
+type AndroidStepId = 'permissions' | 'inputMethod' | 'shizuku' | 'services';
 
 export function Onboarding({ onComplete }: OnboardingProps) {
   const { t } = useTranslation();
@@ -39,43 +43,43 @@ export function Onboarding({ onComplete }: OnboardingProps) {
 }
 
 function AndroidOnboarding({ onComplete }: OnboardingProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const copy = androidSetupCopy(i18n.resolvedLanguage);
   const [stepIndex, setStepIndex] = useState(0);
 
   const steps = useMemo<Array<{ id: AndroidStepId; title: string; desc: string }>>(
     () => [
       {
-        id: 'microphone',
-        title: t('onboarding.androidSteps.microphoneTitle'),
-        desc: t('onboarding.androidSteps.microphoneDesc'),
-      },
-      {
-        id: 'accessibility',
-        title: t('onboarding.androidSteps.accessibilityTitle'),
-        desc: t('onboarding.androidSteps.accessibilityDesc'),
+        id: 'permissions',
+        title: copy.permissions,
+        desc: copy.permissionsDetail,
       },
       {
         id: 'inputMethod',
-        title: t('settings.inputMethod.guidanceTitle'),
-        desc: t('settings.inputMethod.enableSystemIme'),
+        title: copy.keyboard,
+        desc: copy.keyboardDetail,
       },
       {
-        id: 'asr',
-        title: t('onboarding.androidSteps.asrTitle'),
-        desc: t('onboarding.androidSteps.asrDesc'),
+        id: 'shizuku',
+        title: copy.shizuku,
+        desc: copy.shizukuDetail,
       },
       {
-        id: 'llm',
-        title: t('onboarding.androidSteps.llmTitle'),
-        desc: t('onboarding.androidSteps.llmDesc'),
+        id: 'services',
+        title: copy.services,
+        desc: copy.servicesDetail,
       },
     ],
-    [t],
+    [copy],
   );
 
   const current = steps[stepIndex] ?? steps[0];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === steps.length - 1;
+  const focusStep = useCallback((heading: HTMLHeadingElement | null) => {
+    heading?.focus({ preventScroll: true });
+    heading?.closest('.ol-android-setup')?.parentElement?.scrollTo(0, 0);
+  }, []);
 
   const goNext = () => {
     if (isLast) {
@@ -88,6 +92,7 @@ function AndroidOnboarding({ onComplete }: OnboardingProps) {
   return (
     <OnboardingSurface>
       <div
+        className="ol-android-setup"
         style={{
           width: '100%',
           maxWidth: 560,
@@ -141,7 +146,10 @@ function AndroidOnboarding({ onComplete }: OnboardingProps) {
             <div style={{ fontSize: 12, color: 'var(--ol-ink-4)', marginBottom: 4 }}>
               {t('onboarding.androidStepCounter', { current: stepIndex + 1, total: steps.length })}
             </div>
-            <div style={{ fontSize: 17, fontWeight: 650 }}>{current.title}</div>
+            <h1 tabIndex={-1} ref={focusStep}
+              key={current.id} style={{ fontSize: 21, lineHeight: 1.25, margin: 0 }}>
+              {current.title}
+            </h1>
             <div
               style={{ fontSize: 12.5, color: 'var(--ol-ink-3)', lineHeight: 1.55, marginTop: 5 }}
             >
@@ -152,7 +160,7 @@ function AndroidOnboarding({ onComplete }: OnboardingProps) {
           <AndroidStepContent step={current.id} />
         </div>
 
-        <div style={{ display: 'flex', gap: 10, width: '100%' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
           <button
             type="button"
             onClick={() => setStepIndex((value) => Math.max(value - 1, 0))}
@@ -165,46 +173,109 @@ function AndroidOnboarding({ onComplete }: OnboardingProps) {
             {t('onboarding.androidBack')}
           </button>
           <button type="button" onClick={goNext} style={primaryButtonStyle}>
-            {isLast ? t('onboarding.androidFinish') : t('onboarding.androidNext')}
+            {isLast ? t('onboarding.androidFinish') : current.id === 'shizuku' ? copy.nextOptional : t('onboarding.androidNext')}
           </button>
         </div>
 
         <button type="button" onClick={onComplete} style={plainButtonStyle}>
-          {t('onboarding.androidContinue')}
+          {copy.exit}
         </button>
+        <p style={{ margin: 0, color: 'var(--ol-ink-3)', fontSize: 12, textAlign: 'center' }}>
+          {copy.resume}
+        </p>
       </div>
     </OnboardingSurface>
   );
 }
 
 function AndroidStepContent({ step }: { step: AndroidStepId }) {
-  if (step === 'microphone') {
-    return <AndroidMicrophoneStep />;
-  }
-  if (step === 'accessibility') {
+  if (step === 'permissions') {
     return (
-      <AndroidStepCard>
-        <AndroidPermissionsPanel mode="accessibility" />
-      </AndroidStepCard>
+      <>
+        <AndroidMicrophoneStep />
+        <AndroidStepCard>
+          <AndroidPermissionsPanel mode="accessibility" />
+        </AndroidStepCard>
+      </>
     );
   }
   if (step === 'inputMethod') {
-    return (
-      <AndroidStepCard>
-        <AndroidVoiceKeyboardSettings />
-      </AndroidStepCard>
-    );
+    return <AndroidKeyboardStep />;
   }
-  if (step === 'asr') {
-    return <ProvidersSection kind="asr" autoCreateWhenEmpty />;
+  if (step === 'shizuku') {
+    return <AndroidStepCard><AndroidPermissionsPanel mode="shizuku" /></AndroidStepCard>;
   }
-  return <ProvidersSection kind="llm" autoCreateWhenEmpty />;
+  return <AndroidServicesStep />;
+}
+
+function AndroidKeyboardStep() {
+  const { t, i18n } = useTranslation();
+  const [failed, setFailed] = useState(false);
+  return (
+    <AndroidStepCard>
+      <button type="button" style={primaryButtonStyle} onClick={() => {
+        setFailed(false);
+        void openAndroidKeyboardSettings(true).catch(() => setFailed(true));
+      }}>
+        {androidSetupCopy(i18n.resolvedLanguage).manageKeyboard}
+      </button>
+      <AndroidVoiceKeyboardSettings />
+      {failed && <span role="alert">{t('common.operationFailed')}</span>}
+    </AndroidStepCard>
+  );
+}
+
+function AndroidServicesStep() {
+  const { t, i18n } = useTranslation();
+  const copy = androidSetupCopy(i18n.resolvedLanguage);
+  const { prefs, updatePrefs } = useHotkeySettings();
+  const [view, setView] = useState<'asr' | 'llm' | 'omni'>('asr');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const select = async (next: typeof view) => {
+    setFailed(false);
+    setBusy(true);
+    try {
+      const mode = next === 'omni' ? 'multimodal' : 'traditional';
+      if (prefs?.pipelineMode !== mode || (mode === 'multimodal' && !prefs.multimodalPipelineEnabled)) {
+        await updatePrefs((current) => ({
+          ...current,
+          ...(mode === 'multimodal' ? { multimodalPipelineEnabled: true } : {}),
+          pipelineMode: mode,
+        }));
+      }
+      setView(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const [opened, setOpened] = useState(false);
+  return (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+        {(['asr', 'llm', 'omni'] as const).map((item) => (
+          <button key={item} type="button" disabled={busy || !prefs}
+            aria-pressed={opened && view === item}
+            style={opened && view === item ? primaryButtonStyle : secondaryButtonStyle}
+            onClick={() => { void select(item); setOpened(true); }}>
+            {item === 'omni' ? 'Omni' : item.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      {failed && <span role="alert">{t('common.operationFailed')}</span>}
+      {opened && !busy && !failed && (view === 'omni' ? <OmniChannelSection /> : <ChannelList key={view} kind={view} />)}
+      <p style={{ margin: 0, color: 'var(--ol-ink-3)', fontSize: 12, lineHeight: 1.55 }}>{copy.decision}</p>
+    </>
+  );
 }
 
 function AndroidMicrophoneStep() {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<PermissionStatus>('notDetermined');
+  const [status, setStatus] = useState<PermissionStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const refresh = async () => {
     setStatus(await checkAndroidMicrophoneAccess());
@@ -230,6 +301,7 @@ function AndroidMicrophoneStep() {
 
   const request = async () => {
     setBusy(true);
+    setFailed(false);
     try {
       if (status === 'denied' || status === 'restricted') {
         await openSystemSettings('microphone');
@@ -237,6 +309,8 @@ function AndroidMicrophoneStep() {
         setStatus(await requestAndroidMicrophoneAccess());
       }
       await refresh();
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -246,33 +320,33 @@ function AndroidMicrophoneStep() {
   return (
     <AndroidStepCard>
       <div
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+        style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
       >
         <div>
           <div style={{ fontSize: 13, fontWeight: 'var(--ol-font-weight-semibold)' }}>
             {t('onboarding.micTitle')}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--ol-ink-3)', lineHeight: 1.5, marginTop: 4 }}>
-            {t('onboarding.micDesc')}
-          </div>
         </div>
         <StatusBadge
           granted={granted}
-          label={granted ? t('settings.permissions.granted') : t('settings.permissions.denied')}
+          label={t(granted ? 'settings.permissions.granted' : status ? 'settings.permissions.denied' : 'settings.permissions.checking')}
         />
       </div>
-      <button
+      {!granted && <button
         type="button"
         onClick={request}
-        disabled={busy || granted}
+        disabled={busy || !status}
         style={{
           ...primaryButtonStyle,
           width: '100%',
-          opacity: busy || granted ? 0.55 : 1,
+          opacity: busy || !status ? 0.55 : 1,
         }}
       >
-        {granted ? t('onboarding.actionGranted') : t('onboarding.actionRequestMic')}
-      </button>
+        {status === 'denied' || status === 'restricted'
+          ? t('settings.permissions.openSystem')
+          : t('onboarding.actionRequestMic')}
+      </button>}
+      {failed && <span role="alert">{t('common.operationFailed')}</span>}
     </AndroidStepCard>
   );
 }

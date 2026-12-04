@@ -1,4 +1,5 @@
 import { createInstance } from 'i18next';
+import { androidSettingsCopy } from '../../../android/frontend/lib/androidSettingsCopy';
 import { zhCN } from '../../i18n/zh-CN';
 import { zhTW } from '../../i18n/zh-TW';
 import { en } from '../../i18n/en';
@@ -7,7 +8,7 @@ import { ko } from '../../i18n/ko';
 import { de } from '../../i18n/de';
 import { fr } from '../../i18n/fr';
 import { es } from '../../i18n/es';
-import { ADVANCED_PAGES, SETTINGS_SECTIONS, searchSettingsSections } from './navigation';
+import { ADVANCED_PAGES, SETTINGS_SECTIONS, searchSettingsSections, visibleSettingsSections } from './navigation';
 
 // Resources must resolve where the dialog actually reads them, not in a nested
 // feature's unrelated "modal" object. Type-shape parity alone cannot detect this.
@@ -64,3 +65,28 @@ for (const [locale, translation] of Object.entries({
     throw new Error(`${locale}: result count is not rendered`);
 }
 console.log('settings localization and search routing passed in eight languages');
+
+for (const [locale, translation] of [['en', en], ['zh-CN', zhCN]] as const) {
+  const i18n = createInstance();
+  await i18n.init({ lng: locale, fallbackLng: false, resources: { [locale]: { translation } } });
+  const copy = androidSettingsCopy(locale);
+  const sections = visibleSettingsSections(true, 'android').flatMap((item) => item.id === 'shortcuts' ? [] : [{
+    ...item,
+    title: item.id === 'advanced' ? copy.advancedTitle : i18n.t(`modal.sections.${item.id}`),
+    description: copy.androidDescriptions[item.id],
+    keywords: copy.androidSearchKeywords[item.id],
+  }]);
+  for (const term of [
+    'overlay', 'shortcut', 'offline', 'local models', 'Sherpa', 'Rime', 'remote input',
+    'selection', 'Less Computer', 'Claude Agent', '悬浮', '快捷键', '本地模型', '划词', '远程输入',
+  ]) {
+    if (searchSettingsSections(sections, term).length)
+      throw new Error(`${locale}: Android search exposes ${term}`);
+  }
+  for (const [term, id] of [
+    ['Shizuku', 'inputMethod'], ['API', 'services'], ['E2EE', 'privacy'], ['openai_chat', 'advanced'],
+  ]) {
+    if (searchSettingsSections(sections, term)[0]?.id !== id)
+      throw new Error(`${locale}: Android search cannot reach ${term}`);
+  }
+}

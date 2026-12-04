@@ -330,6 +330,7 @@ function FloatingShellBody({
       {/* Main shell — flush with the frosted backplate (no separate float). */}
       <div
         ref={shellRef}
+        data-ol-android-pages={android || undefined}
         data-ol-settings-open={settingsOpen ? 'true' : undefined}
         className="ol-app-shell-bg ol-shell-depth"
         style={{
@@ -575,7 +576,9 @@ function FloatingShellBody({
                 // fit one screen with heights distributed by Overview.tsx's internal
                 // flex; other pages keep the thin scrollbar.
                 overflow: 'auto',
-                padding: mobile
+                padding: android
+                  ? '14px 14px calc(24px + env(safe-area-inset-bottom, 0px) + 56px)'
+                  : mobile
                   ? '16px 16px calc(16px + env(safe-area-inset-bottom, 0px) + 56px)'
                   : displayTab === 'overview'
                     ? `${os === 'mac' ? 80 : 56}px 28px 24px`
@@ -907,7 +910,8 @@ function MobileBottomNav({
             type="button"
             onClick={() => onSelectTab(tab.id)}
             className={active ? 'ol-nav-btn ol-nav-btn-active' : 'ol-nav-btn'}
-            style={mobileNavBtnStyle}
+            aria-current={platform === 'android' && active ? 'page' : undefined}
+            style={platform === 'android' ? androidNavBtnStyle : mobileNavBtnStyle}
           >
             <Icon name={tab.icon} size={18} />
             <span
@@ -928,7 +932,7 @@ function MobileBottomNav({
           type="button"
           onClick={onOpenSettings}
           className="ol-nav-btn"
-          style={mobileNavBtnStyle}
+          style={androidNavBtnStyle}
         >
           <Icon name="settings" size={18} />
           <span style={{ fontSize: 10.5, fontWeight: 'var(--ol-font-weight-medium)' }}>
@@ -994,6 +998,8 @@ const mobileNavBtnStyle: CSSProperties = {
   fontFamily: 'inherit',
   cursor: 'default',
 };
+
+const androidNavBtnStyle: CSSProperties = { ...mobileNavBtnStyle, minHeight: 44, paddingInline: 2 };
 
 /** Base style for sidebar nav buttons (shared by flat items / group titles / children; children override paddingLeft).
  * Layout only: colour, background and cursor come from the .ol-sidebar-surface rules. */

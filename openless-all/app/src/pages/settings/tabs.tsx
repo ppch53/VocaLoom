@@ -76,7 +76,9 @@ export function GeneralTab({
   return (
     <>
       <RecordingInputSection forcedOs={os} onOpenLocalModels={onOpenLocalModels} />
-      {platformCaps?.platform !== 'android' && <SelectionWorkspaceSection showShortcut={false} />}
+      {os !== 'android' && platformCaps?.platform !== 'android' && (
+        <SelectionWorkspaceSection showShortcut={false} />
+      )}
       {showRemoteInput && <RemoteInputSection />}
     </>
   );
@@ -101,7 +103,7 @@ export function InputMethodTab() {
         </div>
       </Card>
       <Card>
-        <AndroidPermissionsPanel mode="permissionsOnly" />
+        <AndroidPermissionsPanel mode="shizuku" />
       </Card>
     </>
   );
@@ -131,7 +133,7 @@ export function ServicesTab({
   const { t } = useTranslation();
   const { prefs, updatePrefs } = useHotkeySettings();
   const platformCaps = usePlatformCaps();
-  const android = platformCaps?.platform === 'android';
+  const android = (platformCaps?.platform ?? detectOS()) === 'android';
   const showLocalModel =
     !android && detectOS() !== 'mac' && platformCaps?.supportsLocalAsr === true;
   const multimodal =
@@ -143,7 +145,7 @@ export function ServicesTab({
   }, [initialView, asrNavigation]);
   const voiceActivationModels =
     showLocalModel && detectOS() === 'win' && prefs?.voiceActivationEnabled === true;
-  const views = availableServiceViews(showLocalModel, detectOS(), platformCaps?.platform);
+  const views = availableServiceViews(showLocalModel, detectOS(), android ? 'android' : platformCaps?.platform);
   const requestedView = resolveServiceView(
     view,
     views,

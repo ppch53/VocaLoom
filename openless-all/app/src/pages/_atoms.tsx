@@ -31,6 +31,7 @@ export function PageHeader({
   const stackLayout = mobile || preferenceStack;
   return (
     <div
+      className="ol-page-header"
       style={{
         display: 'flex',
         alignItems: 'flex-start',

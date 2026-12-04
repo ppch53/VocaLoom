@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { androidSetupCopy } from '@android/lib/androidSetupCopy';
 import { Icon } from '../components/Icon';
 import { LearnVocabulary } from '../components/LearnVocabulary';
 import { Hint } from '../components/Tooltip';
@@ -562,7 +563,9 @@ export function History({ quickNotesOnly = false }: { quickNotesOnly?: boolean }
                   <div style={{ padding: 16, fontSize: 12, color: 'var(--ol-ink-4)' }}>
                     {debouncedQuery.trim()
                       ? t('history.searchNoMatch', { query: debouncedQuery.trim() })
-                      : t('history.empty', {
+                      : os === 'android'
+                        ? androidSetupCopy(locale).historyEmpty
+                        : t('history.empty', {
                           trigger: prefs
                             ? formatComboLabel(
                                 (quickNotesOnly

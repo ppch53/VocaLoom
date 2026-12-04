@@ -2233,7 +2233,7 @@ export const de: typeof zhCN = {
       androidShizukuRequestPermission: 'Freigabe anfordern',
       androidShizukuRecover: 'Bedienungshilfen wiederherstellen',
       androidShizukuRecoverConfirm:
-        'Den OpenLess-Bedienungshilfendienst mit Shizuku erneut aktivieren? OpenLess berücksichtigt dabei die beim Schreiben bereits aktivierten Dienste. Ist der globale Bedienungshilfenschalter aus, können beim Aktivieren auch andere registrierte Dienste starten.',
+        'Den VocaLoom-Bedienungshilfendienst mit Shizuku erneut aktivieren? VocaLoom berücksichtigt dabei die beim Schreiben bereits aktivierten Dienste. Ist der globale Bedienungshilfenschalter aus, können beim Aktivieren auch andere registrierte Dienste starten.',
       androidShizukuYes: 'ja',
       androidShizukuNo: 'nein',
       androidShizukuAccessibilityOperational: 'Bedienungshilfen sind registriert und laufen.',
@@ -2252,7 +2252,7 @@ export const de: typeof zhCN = {
         unsupported_backend:
           'Dieses Shizuku-Backend ist zu alt. Aktualisiere Shizuku oder Sui auf v11 oder neuer.',
         not_running: 'Shizuku läuft nicht. Starte zuerst Shizuku oder Sui.',
-        not_authorized: 'Shizuku ist nicht freigegeben. Erteile OpenLess die Berechtigung.',
+        not_authorized: 'Shizuku ist nicht freigegeben. Erteile VocaLoom die Berechtigung.',
         binder_dead: 'Verbindung zu Shizuku verloren. Starte Shizuku neu.',
         authorized_operational: 'Shizuku freigegeben. Bedienungshilfen laufen.',
         authorized_registered_stale:
@@ -2270,7 +2270,7 @@ export const de: typeof zhCN = {
         granted: 'Shizuku-Berechtigung erteilt.',
         denied: 'Shizuku-Berechtigung verweigert.',
         permission_permanently_denied:
-          'Die Shizuku-Freigabe wurde blockiert. Öffne Shizuku und erlaube OpenLess den Zugriff manuell.',
+          'Die Shizuku-Freigabe wurde blockiert. Öffne Shizuku und erlaube VocaLoom den Zugriff manuell.',
         launched: 'Shizuku-Freigabe geöffnet.',
         launch_failed: 'Shizuku-Freigabe konnte nicht geöffnet werden.',
         open_shizuku: 'Shizuku-Verwaltung geöffnet.',
