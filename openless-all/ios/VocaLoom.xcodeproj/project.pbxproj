@@ -88,6 +88,7 @@
 		C2242AC3F76715993614BFCA /* VocabularyModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60CFC29E94661F489B6215B /* VocabularyModels.swift */; };
 		C408E8DE698FCFB3EEC01866 /* SpeakButtonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E58E8AA03ADCD46A83446855 /* SpeakButtonTests.swift */; };
 		C6346C8EC370C7928D4784B3 /* SpeakButtonVisualTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A4BDAA771E164EE9C4B19C /* SpeakButtonVisualTests.swift */; };
+		C6D7E019BF0A7F97594C5F19 /* ScopedSyncSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BCEBD91F6FA8404679D18B /* ScopedSyncSettingsTests.swift */; };
 		C74EC5C587FB08663149C247 /* VolatileKeyboardContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9826C3CE98E4148183E42D00 /* VolatileKeyboardContext.swift */; };
 		C9607044F1B5B1724E335E33 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2A8D114D9D4587B9A56EBE6 /* KeyboardViewController.swift */; };
 		D02265090882B1CCA1AB821D /* KeyboardHostApplication.m in Sources */ = {isa = PBXBuildFile; fileRef = 0F72F0A97A408641E0975F1D /* KeyboardHostApplication.m */; };
@@ -218,6 +219,7 @@
 		8A2CB09C8F719578D2F11B1E /* VocaLoom.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = VocaLoom.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		92D2C9BA26F10AACA16DD25C /* NoJumpAudioSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoJumpAudioSessionTests.swift; sourceTree = "<group>"; };
 		941B7C0FFA3430BFBA9314DD /* HostApplicationReturn.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HostApplicationReturn.h; sourceTree = "<group>"; };
+		95BCEBD91F6FA8404679D18B /* ScopedSyncSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScopedSyncSettingsTests.swift; sourceTree = "<group>"; };
 		969659AE46F5E433CE758A22 /* OpenLessRecordingLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenLessRecordingLiveActivity.swift; sourceTree = "<group>"; };
 		9826C3CE98E4148183E42D00 /* VolatileKeyboardContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolatileKeyboardContext.swift; sourceTree = "<group>"; };
 		9941649984A97138B294C33D /* NativePCMBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePCMBuffer.swift; sourceTree = "<group>"; };
@@ -486,6 +488,7 @@
 				92D2C9BA26F10AACA16DD25C /* NoJumpAudioSessionTests.swift */,
 				80277E80D25C94EA46FFFD5B /* PiPConstructionTests.swift */,
 				DF2FC9987C28C78D40584747 /* PreparationInvalidationTests.swift */,
+				95BCEBD91F6FA8404679D18B /* ScopedSyncSettingsTests.swift */,
 				EC1B03C2F85D1DB1672DFE92 /* SharedContainerResolutionTests.swift */,
 				53BF08931FF9093A32FF5924 /* SpaceVoiceOverlayTests.swift */,
 				E58E8AA03ADCD46A83446855 /* SpeakButtonTests.swift */,
@@ -806,6 +809,7 @@
 				26E17E76664282FF429583A6 /* NoJumpAudioSessionTests.swift in Sources */,
 				C207E8919B4442FA7D8E9BD6 /* PiPConstructionTests.swift in Sources */,
 				6F2E51C7A29AA222541A3766 /* PreparationInvalidationTests.swift in Sources */,
+				C6D7E019BF0A7F97594C5F19 /* ScopedSyncSettingsTests.swift in Sources */,
 				77B8BA79EE9121F087DAF1E1 /* SharedContainerResolutionTests.swift in Sources */,
 				E12E5999F1833433329EFB46 /* SpaceVoiceOverlayTests.swift in Sources */,
 				C408E8DE698FCFB3EEC01866 /* SpeakButtonTests.swift in Sources */,

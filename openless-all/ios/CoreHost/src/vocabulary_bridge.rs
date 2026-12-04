@@ -170,6 +170,10 @@ impl Ledger {
     }
 }
 
+pub(crate) fn was_confirmed(directory: &Path, id: &str) -> Result<bool, BackendError> {
+    Ok(Ledger::load(directory)?.records.contains_key(id))
+}
+
 /// Parent must call this BEFORE every rename, enable/disable or removal. A failed
 /// invalidation aborts the Core mutation. Rename-back cannot revive old consent.
 /// Serialize with execute and Core mutations on Host's control admission gate.

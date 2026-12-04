@@ -220,7 +220,7 @@ fn style_library_staging_rejects_traversal_links_oversize_and_invalid_zip_withou
         json!({"action":"importStyleArchive","stagedFileName":"valid.zip"}),
     );
     assert_eq!(
-        owner.backend.get_preferences().active_style_pack_id,
+        owner.runtime_style_id(),
         "builtin.raw"
     );
     ol_ios_destroy(h);

@@ -95,7 +95,7 @@
     },
     "GitHub 登录代码：": {
       "callsites": [
-        "App/AccountSettingsView.swift:37"
+        "App/AccountSettingsView.swift:43"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -646,7 +646,8 @@
     },
     "取消": {
       "callsites": [
-        "App/AccountSettingsView.swift:125",
+        "App/AccountSettingsView.swift:157",
+        "App/AccountSettingsView.swift:163",
         "App/HistoryView.swift:91",
         "App/HistoryView.swift:211",
         "App/HomeView.swift:120",
@@ -687,7 +688,7 @@
     },
     "取消未确认，轮询保持暂停。请重试取消或刷新账户状态。": {
       "callsites": [
-        "App/AccountSettings.swift:203"
+        "App/AccountSettings.swift:257"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -865,7 +866,7 @@
     },
     "复制登录代码": {
       "callsites": [
-        "App/AccountSettingsView.swift:42"
+        "App/AccountSettingsView.swift:48"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1332,7 +1333,7 @@
     },
     "打开 GitHub 授权网页": {
       "callsites": [
-        "App/AccountSettingsView.swift:46"
+        "App/AccountSettingsView.swift:52"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1538,7 +1539,7 @@
     },
     "无法开始登录或 Core 返回了不受信任的登录信息。请刷新后重试。": {
       "callsites": [
-        "App/AccountSettings.swift:120"
+        "App/AccountSettings.swift:170"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1556,7 +1557,7 @@
     },
     "无法读取账户状态。请稍后刷新；未验证任何云服务。": {
       "callsites": [
-        "App/AccountSettings.swift:104"
+        "App/AccountSettings.swift:112"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1672,7 +1673,7 @@
     },
     "未登录": {
       "callsites": [
-        "App/AccountSettingsView.swift:131"
+        "App/AccountSettingsView.swift:239"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:marketplace.modal.notLoggedInLabel"
     },
@@ -1838,7 +1839,7 @@
     },
     "正在检查 GitHub 授权…": {
       "callsites": [
-        "App/AccountSettingsView.swift:147"
+        "App/AccountSettingsView.swift:255"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2189,7 +2190,7 @@
     },
     "登录检查失败，已暂停轮询。凭据是否保存尚未确认；请刷新状态后重试或取消。": {
       "callsites": [
-        "App/AccountSettings.swift:153"
+        "App/AccountSettings.swift:205"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2867,7 +2868,7 @@
     },
     "退出 GitHub 账户？": {
       "callsites": [
-        "App/AccountSettingsView.swift:123"
+        "App/AccountSettingsView.swift:161"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2885,19 +2886,19 @@
     },
     "退出未确认，可能未能保存凭据变更。请刷新状态后重试；本地数据未要求删除。": {
       "callsites": [
-        "App/AccountSettings.swift:189"
+        "App/AccountSettings.swift:243"
       ],
       "translationSource": "Native iOS translation"
     },
     "退出账户…": {
       "callsites": [
-        "App/AccountSettingsView.swift:93"
+        "App/AccountSettingsView.swift:95"
       ],
       "translationSource": "Native iOS translation"
     },
     "退出账户，保留本地数据": {
       "callsites": [
-        "App/AccountSettingsView.swift:124"
+        "App/AccountSettingsView.swift:162"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2977,7 +2978,7 @@
     },
     "重试登录检查": {
       "callsites": [
-        "App/AccountSettingsView.swift:57"
+        "App/AccountSettingsView.swift:63"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -4216,7 +4217,7 @@
     },
     "刷新账户状态": {
       "callsites": [
-        "App/AccountSettingsView.swift:105"
+        "App/AccountSettingsView.swift:107"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
@@ -4241,7 +4242,7 @@
     },
     "取消登录": {
       "callsites": [
-        "App/AccountSettingsView.swift:60"
+        "App/AccountSettingsView.swift:66"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
@@ -4273,7 +4274,7 @@
     },
     "当前任务完成后即可继续。": {
       "callsites": [
-        "App/AccountSettingsView.swift:77"
+        "App/AccountSettingsView.swift:79"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
@@ -4316,37 +4317,37 @@
     },
     "正在准备 GitHub 登录…": {
       "callsites": [
-        "App/AccountSettingsView.swift:146"
+        "App/AccountSettingsView.swift:254"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
     },
     "正在取消登录…": {
       "callsites": [
-        "App/AccountSettings.swift:167",
-        "App/AccountSettingsView.swift:148"
+        "App/AccountSettings.swift:219",
+        "App/AccountSettingsView.swift:256"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
     },
     "正在等待当前操作结束…": {
       "callsites": [
-        "App/AccountSettingsView.swift:79"
+        "App/AccountSettingsView.swift:81"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
     },
     "正在读取账户状态…": {
       "callsites": [
-        "App/AccountSettingsView.swift:145"
+        "App/AccountSettingsView.swift:253"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
     },
     "正在退出账户…": {
       "callsites": [
-        "App/AccountSettings.swift:174",
-        "App/AccountSettingsView.swift:149"
+        "App/AccountSettings.swift:226",
+        "App/AccountSettingsView.swift:257"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
@@ -4362,14 +4363,14 @@
     },
     "登录 GitHub": {
       "callsites": [
-        "App/AccountSettingsView.swift:63"
+        "App/AccountSettingsView.swift:69"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
     },
     "登录检查已暂停。": {
       "callsites": [
-        "App/AccountSettingsView.swift:53"
+        "App/AccountSettingsView.swift:59"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
@@ -5055,7 +5056,7 @@
     },
     "已退出，本地数据已保留。": {
       "callsites": [
-        "App/AccountSettings.swift:186"
+        "App/AccountSettings.swift:240"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5084,7 +5085,7 @@
     },
     "账户暂时不可用": {
       "callsites": [
-        "App/AccountSettingsView.swift:139"
+        "App/AccountSettingsView.swift:247"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5098,8 +5099,8 @@
     },
     "登录代码已过期，请重新登录。": {
       "callsites": [
-        "App/AccountSettings.swift:76",
-        "App/AccountSettings.swift:147"
+        "App/AccountSettings.swift:81",
+        "App/AccountSettings.swift:199"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5120,7 +5121,7 @@
     },
     "同步暂不可用": {
       "callsites": [
-        "App/AccountSettingsView.swift:68"
+        "App/AccountSettingsView.swift:169"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5261,7 +5262,7 @@
     },
     "正在载入…": {
       "callsites": [
-        "App/AccountSettingsView.swift:141",
+        "App/AccountSettingsView.swift:249",
         "App/StyleLibrary.swift:83",
         "App/StyleLibrary.swift:94",
         "App/StyleLibrary.swift:103",
@@ -5408,7 +5409,7 @@
     },
     "点击登录以继续": {
       "callsites": [
-        "App/AccountSettingsView.swift:133"
+        "App/AccountSettingsView.swift:241"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5487,7 +5488,7 @@
     },
     "已登录 GitHub": {
       "callsites": [
-        "App/AccountSettings.swift:146"
+        "App/AccountSettings.swift:198"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5543,8 +5544,8 @@
     },
     "本地词典、历史和设置会保留。": {
       "callsites": [
-        "App/AccountSettingsView.swift:97",
-        "App/AccountSettingsView.swift:126"
+        "App/AccountSettingsView.swift:99",
+        "App/AccountSettingsView.swift:164"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5599,7 +5600,7 @@
     },
     "已取消登录检查": {
       "callsites": [
-        "App/AccountSettings.swift:200"
+        "App/AccountSettings.swift:254"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5607,7 +5608,7 @@
     "我的主页": {
       "callsites": [
         "App/AccountProfileHeader.swift:40",
-        "App/AccountSettingsView.swift:101"
+        "App/AccountSettingsView.swift:103"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5635,14 +5636,14 @@
     },
     "账户暂时无法载入。": {
       "callsites": [
-        "App/AccountSettingsView.swift:27"
+        "App/AccountSettingsView.swift:33"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
     },
     "暂时未能完成，请稍后重试。": {
       "callsites": [
-        "App/AccountSettingsView.swift:82",
+        "App/AccountSettingsView.swift:84",
         "App/StyleLibraryView.swift:310"
       ],
       "translationSource": "Native iOS translation",
@@ -6955,6 +6956,192 @@
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
         "Keyboard/KeyboardViewController.swift:1261"
+      ]
+    },
+    "无法连接或完成同步操作，请检查服务器、令牌和同步状态。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettings.swift:152"
+      ]
+    },
+    "恢复范围": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:132"
+      ]
+    },
+    "已确认词条": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:133"
+      ]
+    },
+    "模式与风格引用": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:134"
+      ]
+    },
+    "冲突": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:137"
+      ]
+    },
+    "词条选择": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:139"
+      ]
+    },
+    "风格引用选择": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:139"
+      ]
+    },
+    "请选择": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:141"
+      ]
+    },
+    "保留本地": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:142"
+      ]
+    },
+    "使用云端": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:143"
+      ]
+    },
+    "合并并同步": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:148"
+      ]
+    },
+    "恢复未完成，请刷新后重试。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:154"
+      ]
+    },
+    "恢复预览": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:156"
+      ]
+    },
+    "同步范围仅包括已确认词条与模式、风格引用。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:172"
+      ]
+    },
+    "HTTPS 同步服务器": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:174"
+      ]
+    },
+    "验证服务器": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:177"
+      ]
+    },
+    "测试服务器令牌": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:184"
+      ]
+    },
+    "连接测试服务器": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:185"
+      ]
+    },
+    "已停用 Mac 的旧版 mac-sync": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:192"
+      ]
+    },
+    "准备加密同步": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:193"
+      ]
+    },
+    "加密口令": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:197"
+      ]
+    },
+    "确认加密口令": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:200"
+      ]
+    },
+    "创建测试保险库": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:201"
+      ]
+    },
+    "解锁加密同步": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:209"
+      ]
+    },
+    "锁定加密同步": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:215"
+      ]
+    },
+    "查看恢复预览": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:218"
+      ]
+    },
+    "开启加密同步": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:222"
+      ]
+    },
+    "立即同步": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:225"
+      ]
+    },
+    "加密同步": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:230"
+      ]
+    },
+    "开启前请停用 Mac 的旧版 mac-sync，避免两条同步路径同时写入。": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:232"
+      ]
+    },
+    "正在处理同步请求…": {
+      "translationSource": "ios: VocaLoom iOS",
+      "callsites": [
+        "App/AccountSettingsView.swift:258"
       ]
     }
   },

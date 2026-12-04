@@ -36,6 +36,14 @@ index 4a617a31..22d46d45 100644
  }
  
  struct VoiceActivationHandoffGuard {
+@@ -3442,6 +3452,7 @@ impl OpenLessBackend {
+                     Arc::clone(&deps.credential_store),
+                     Arc::clone(&marketplace),
+                     github_client_id,
++                    config.platform.platform == "ios",
+                     BackendEventPublisher::new(Arc::clone(&events)),
+                     Arc::clone(&deps.task_spawner),
+                 )?;
 @@ -8020,6 +8031,59 @@ impl OpenLessBackend {
          pending.clone()
      }
@@ -802,3 +810,292 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs b/crates/
  pub use export::{
      activity_record, export_provider_credentials_for_sync, export_snapshot, export_style_packs,
      export_sync_documents, secret_rows, ui_preferences, vocabulary_records,
+diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
+index ec0167d7..3bc150eb 100644
+--- a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
++++ b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
+@@ -7,7 +7,7 @@ use crate::cloud_sync_e2ee_documents::{
+     CryptoJournalProtector, DocumentError, DocumentResult, ExportedDocuments, JournalProtector,
+     RestoreContext, SecretJson, SyncScope, ValidatedSyncDocuments,
+ };
+-use crate::cloud_sync_e2ee_protocol::types::{DocumentSet, Revision, SourceDevice};
++use crate::cloud_sync_e2ee_protocol::types::{DocumentKind, DocumentSet, Revision, SourceDevice};
+ use crate::cloud_sync_e2ee_store::{
+     extensions::{DeviceExtensionKey, ProtectedExtensionStore},
+     gate::SyncChange,
+@@ -26,6 +26,7 @@ pub(crate) fn build(
+     credentials: Arc<dyn crate::CredentialStore>,
+     marketplace: Arc<crate::marketplace::MarketplaceService>,
+     github_client_id: String,
++    ios_scoped: bool,
+     events: crate::events::BackendEventPublisher,
+     tasks: Arc<dyn crate::TaskSpawner>,
+ ) -> SyncResult<(super::EncryptedSyncService, Arc<CoreSyncStore>)> {
+@@ -97,6 +98,11 @@ pub(crate) fn build(
+         })?,
+     );
+     log::debug!("[e2ee-adapter] stage=store_ok");
++    let data: Arc<dyn SyncServiceData> = if ios_scoped {
++        Arc::new(IosScopedStore { inner: store.clone(), directory: data_dir.into() })
++    } else {
++        store.clone()
++    };
+     let service = super::EncryptedSyncService::new(
+         super::SyncServiceConfig {
+             origin,
+@@ -104,7 +110,7 @@ pub(crate) fn build(
+         },
+         marketplace,
+         local,
+-        store.clone(),
++        data,
+         credential_store_for_service,
+         events,
+     );
+@@ -391,3 +397,123 @@ impl SyncServiceData for CoreSyncStore {
+         CoreSyncStore::changes(self)
+     }
+ }
++
++/// The build opt-in uses an isolated Core v1 test vault. The service refuses
++/// to operate on a complete desktop vault from this restricted client.
++struct IosScopedStore {
++    inner: Arc<CoreSyncStore>,
++    directory: std::path::PathBuf,
++}
++
++#[derive(Default, serde::Deserialize)]
++#[serde(default)]
++struct MobileIntent {
++    preferences: std::collections::BTreeSet<String>,
++    deleted: std::collections::BTreeSet<String>,
++}
++
++pub(super) fn ios_kind(kind: DocumentKind, id: &str) -> bool {
++    kind == DocumentKind::Dictionary
++        || (kind == DocumentKind::Preferences
++            && matches!(id, "defaultMode" | "enabledModes" | "activeStylePackId" | "selectionPolishStylePackId"))
++}
++
++pub(super) fn ios_vault_only(set: &DocumentSet) -> bool {
++    set.documents.iter().all(|doc| ios_kind(doc.kind, &doc.id))
++        && set.tombstones.iter().all(|doc| ios_kind(doc.kind, &doc.id))
++}
++
++impl IosScopedStore {
++    fn read_json<T: for<'de> serde::Deserialize<'de> + Default>(&self, filename: &str) -> SyncResult<T> {
++        let path = self.directory.join(filename);
++        let meta = match std::fs::metadata(&path) {
++            Ok(meta) => meta,
++            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
++            Err(_) => return Err(super::error("local_storage_unavailable")),
++        };
++        if meta.len() > 64 * 1024 { return Err(super::error("local_storage_unavailable")); }
++        let bytes = std::fs::read(path).map_err(|_| super::error("local_storage_unavailable"))?;
++        serde_json::from_slice(&bytes).map_err(|_| super::error("local_storage_unavailable"))
++    }
++}
++
++impl SyncServiceData for IosScopedStore {
++    fn ios_scoped(&self) -> bool { true }
++
++    fn export(&self, scope: SyncScope) -> BoxFuture<'_, SyncResult<ExportedDocuments>> {
++        Box::pin(async move {
++            let captured = self.inner.export_scope(scope).await.map_err(document_error)?;
++            let revision = captured.documents.observed_revision();
++            let mut set = captured.documents.documents().clone();
++            let ledger: serde_json::Value = self.read_json("ios-vocabulary-confirmations.json")?;
++            let intent: MobileIntent = self.read_json("ios-scoped-sync-intent.json")?;
++            set.documents.retain(|doc| {
++                if doc.kind == DocumentKind::Dictionary {
++                    let stored = ledger.get("records").and_then(|records| records.get(&doc.id))
++                        .and_then(|record| record.get("fingerprint")).and_then(serde_json::Value::as_str);
++                    let Some(stored) = stored else { return false };
++                    let row = &doc.value;
++                    let bytes = serde_json::to_vec(&(
++                        doc.id.as_str(), row["phrase"].as_str().unwrap_or_default(),
++                        row["createdAt"].as_str().unwrap_or_default(), row["enabled"].as_bool().unwrap_or(true)
++                    )).unwrap_or_default();
++                    stored == hex::encode(Sha256::digest(bytes))
++                } else {
++                    ios_kind(doc.kind, &doc.id) && intent.preferences.contains(&doc.id)
++                }
++            });
++            set.tombstones.retain(|row| row.kind == DocumentKind::Dictionary && intent.deleted.contains(&row.id));
++            Ok(ExportedDocuments {
++                generation: captured.generation,
++                documents: crate::cloud_sync_e2ee_documents::validate_sync_documents(set, revision)
++                    .map_err(document_error)?,
++            })
++        })
++    }
++
++    fn restore(&self, desired: ValidatedSyncDocuments, context: RestoreContext)
++        -> BoxFuture<'_, SyncResult<ExportedDocuments>>
++    {
++        Box::pin(async move {
++            if !ios_vault_only(desired.documents()) { return Err(super::error("sync_scope_unavailable")); }
++            let local = self.inner.export_scope(context.scope.clone()).await.map_err(document_error)?;
++            if local.generation != context.local_generation { return Err(super::error("stale_preview")); }
++            let mut preserved = local.documents.documents().clone();
++            for doc in &desired.documents().documents {
++                preserved.tombstones.retain(|row| row.kind != doc.kind || row.id != doc.id);
++                if let Some(current) = preserved.documents.iter_mut().find(|row| row.kind == doc.kind && row.id == doc.id) {
++                    *current = doc.clone();
++                } else {
++                    preserved.documents.push(doc.clone());
++                }
++            }
++            for tombstone in &desired.documents().tombstones {
++                preserved.documents.retain(|row| row.kind != tombstone.kind || row.id != tombstone.id);
++                preserved.tombstones.retain(|row| row.kind != tombstone.kind || row.id != tombstone.id);
++                preserved.tombstones.push(tombstone.clone());
++            }
++            let effective = crate::cloud_sync_e2ee_documents::validate_sync_documents(preserved, desired.observed_revision())
++                .map_err(document_error)?;
++            let restored = self.inner.restore_scope(effective, context).await.map_err(document_error)?;
++            Ok(ExportedDocuments { generation: restored.generation, documents: desired })
++        })
++    }
++
++    fn recover(&self) -> BoxFuture<'_, SyncResult<()>> { SyncServiceData::recover(self.inner.as_ref()) }
++
++    fn baseline(&self, scope: SyncScope, documents: DocumentSet, revision: Revision)
++        -> BoxFuture<'_, SyncResult<()>>
++    { SyncServiceData::baseline(self.inner.as_ref(), scope, documents, revision) }
++
++    fn generation(&self) -> SyncResult<Revision> { SyncServiceData::generation(self.inner.as_ref()) }
++    fn device(&self) -> SourceDevice { self.inner.device() }
++    fn custom_server_origin(&self) -> Option<String> { self.inner.custom_server_origin() }
++    fn set_custom_server_origin(&self, origin: Option<String>) -> SyncResult<()> {
++        SyncServiceData::set_custom_server_origin(self.inner.as_ref(), origin)
++    }
++    fn legacy_baseline_matches(&self, _: SyncScope, _: DocumentSet, _: Revision)
++        -> BoxFuture<'_, SyncResult<bool>>
++    { Box::pin(async { Ok(false) }) }
++
++    fn changes(&self) -> tokio::sync::watch::Receiver<SyncChange> { self.inner.changes() }
++}
+diff --git a/crates/openless-core/src/cloud_sync_e2ee/service.rs b/crates/openless-core/src/cloud_sync_e2ee/service.rs
+index 8945fb08..6cc0f334 100644
+--- a/crates/openless-core/src/cloud_sync_e2ee/service.rs
++++ b/crates/openless-core/src/cloud_sync_e2ee/service.rs
+@@ -40,6 +40,7 @@ use super::{
+ /// The repository adapter performs the protected, exclusive restore transaction
+ /// and verifies actual read-back before returning. It never runs UI callbacks.
+ pub(crate) trait SyncServiceData: Send + Sync {
++    fn ios_scoped(&self) -> bool { false }
+     fn export(&self, scope: SyncScope) -> BoxFuture<'_, SyncResult<ExportedDocuments>>;
+     fn restore(
+         &self,
+@@ -724,7 +725,7 @@ impl EncryptedSyncService {
+ 
+     async fn connect(&self, runtime: &mut Runtime) -> SyncResult<()> {
+         self.initialize(runtime).await?;
+-        self.connect_initialized(runtime, crate::net::use_system_proxy(), false)
++        self.connect_initialized(runtime, crate::net::use_system_proxy(), self.0.data.ios_scoped())
+             .await
+     }
+ 
+@@ -1034,9 +1035,13 @@ impl EncryptedSyncService {
+     ) -> SyncResult<ValidatedSyncDocuments> {
+         let metadata = self.metadata(runtime)?.value().clone();
+         let owner = GithubId::parse(self.owner(runtime)?).map_err(protocol_error)?;
++        let ios_scoped = self.0.data.ios_scoped();
+         tokio::task::spawn_blocking(move || {
+             let set = crypto::decrypt_snapshot(&snapshot, &metadata, &owner, &key)
+                 .map_err(protocol_error)?;
++            if ios_scoped && !super::adapter::ios_vault_only(&set) {
++                return Err(error("sync_scope_unavailable"));
++            }
+             documents::validate_sync_documents(set, metadata.revision).map_err(document_error)
+         })
+         .await
+@@ -1683,13 +1688,33 @@ impl EncryptedSyncService {
+             .transpose()
+     }
+ 
++    fn retain_ios_remote_entries(
++        &self, local: ExportedDocuments, remote: &ValidatedSyncDocuments,
++    ) -> SyncResult<ExportedDocuments> {
++        if !self.0.data.ios_scoped() { return Ok(local); }
++        let mut set = local.documents.documents().clone();
++        let local_keys: std::collections::BTreeSet<_> = set.documents.iter()
++            .map(|row| (row.kind, row.id.clone()))
++            .chain(set.tombstones.iter().map(|row| (row.kind, row.id.clone()))).collect();
++        set.documents.extend(remote.documents().documents.iter().filter(|row| {
++            !local_keys.contains(&(row.kind, row.id.clone()))
++        }).cloned());
++        set.tombstones.extend(remote.documents().tombstones.iter().filter(|row| {
++            !local_keys.contains(&(row.kind, row.id.clone()))
++        }).cloned());
++        Ok(ExportedDocuments {
++            generation: local.generation,
++            documents: documents::validate_sync_documents(set, remote.observed_revision()).map_err(document_error)?,
++        })
++    }
++
+     async fn make_preview(
+         &self,
+         runtime: &mut Runtime,
+         remote: ValidatedSyncDocuments,
+     ) -> SyncResult<RestorePreview> {
+         let scope = self.active_scope(runtime)?;
+-        let local = self.0.data.export(scope.clone()).await?;
++        let local = self.retain_ios_remote_entries(self.0.data.export(scope.clone()).await?, &remote)?;
+         let baseline = self.baseline_documents(runtime)?;
+         let merged = documents::diff_sync_documents(baseline.as_ref(), &local.documents, &remote)
+             .map_err(document_error)?;
+@@ -1934,7 +1959,7 @@ impl EncryptedSyncService {
+             return Err(error("restore_review_required"));
+         }
+         let scope = self.active_scope(runtime)?;
+-        let mut captured = self.0.data.export(scope.clone()).await?;
++        let mut captured = self.retain_ios_remote_entries(self.0.data.export(scope.clone()).await?, &remote)?;
+         let merge = documents::diff_sync_documents(baseline.as_ref(), &captured.documents, &remote)
+             .map_err(document_error)?;
+         if !merge.conflicts().is_empty() {
+@@ -2104,6 +2129,11 @@ impl EncryptedSyncService {
+             {
+                 return Err(error("revision_conflict"));
+             }
++            if self.0.data.ios_scoped() {
++                let key = self.unlocked(&runtime)?;
++                let snapshot = self.download(&mut runtime).await?;
++                self.decrypt(&runtime, snapshot, key).await?;
++            }
+             self.retire_reviewed_pending(&mut runtime, None).await?;
+             let metadata = self.metadata(&runtime)?;
+             let connection = runtime
+diff --git a/crates/openless-core/src/cloud_sync_e2ee/api.rs b/crates/openless-core/src/cloud_sync_e2ee/api.rs
+index ba1acdd8..6cc71334 100644
+--- a/crates/openless-core/src/cloud_sync_e2ee/api.rs
++++ b/crates/openless-core/src/cloud_sync_e2ee/api.rs
+@@ -226,6 +226,27 @@ impl OpenLessBackend {
+         self.encrypted_sync_service()?.sign_out().await
+     }
+ 
++    /// iOS validates the custom v1 endpoint and its authentication before
++    /// replacing the prior server configuration. No old token crosses origins.
++    pub async fn ios_probe_sync_server(origin: &str, github_client_id: &str,
++        token: Option<&str>,
++    ) -> Result<String, BackendError> {
++        use crate::cloud_sync_e2ee_protocol::transport::{canonical_origin, ProxyPolicy, Transport};
++        let origin = canonical_origin(origin).map_err(crate::cloud_sync_e2ee::protocol_error)?;
++        if origin == crate::cloud_sync_e2ee::DEFAULT_SYNC_SERVICE_ORIGIN {
++            return Err(crate::cloud_sync_e2ee::error("sync_scope_unavailable"));
++        }
++        let proxy = ProxyPolicy::for_origin(&origin, crate::net::use_system_proxy());
++        let transport = Transport::new(&origin, github_client_id, proxy)
++            .await.map_err(crate::cloud_sync_e2ee::protocol_error)?;
++        if let Some(token) = token {
++            let session = transport.exchange_with_token(token).await
++                .map_err(crate::cloud_sync_e2ee::protocol_error)?;
++            let _ = transport.revoke_session(session).await;
++        }
++        Ok(origin)
++    }
++
+     pub async fn cloud_sync_e2ee_configure_server(
+         &self,
+         origin: Option<String>,

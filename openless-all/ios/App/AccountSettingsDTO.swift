@@ -11,6 +11,9 @@ struct AccountStatus: Decodable {
     let available: Bool
     let reason: String?
     let allowedDocuments: [String]
+    let testBuild: Bool?
+    let origin: String?
+    let status: ScopedSyncStatus?
   }
   let schemaVersion: Int
   let authState: String
@@ -68,3 +71,34 @@ struct AccountPollResponse: Decodable {
 }
 
 struct AccountCancelResponse: Decodable { let cancelled: Bool }
+
+struct ScopedSyncStatus: Decodable, Equatable {
+  let enabled: Bool
+  let keyState: String
+  let syncState: String
+  let remoteRevision: String?
+  let hasCloudSnapshot: Bool?
+  let serviceOrigin: String
+}
+
+struct ScopedSyncPreparation: Decodable {
+  let nextStep: String
+  let status: ScopedSyncStatus
+}
+
+struct ScopedSyncPreview: Decodable, Identifiable {
+  struct Conflict: Decodable, Identifiable {
+    let id: String
+    let kind: String
+    let reason: String
+  }
+  let previewId: String
+  let counts: [String: Int]
+  let conflicts: [Conflict]
+  var id: String { previewId }
+}
+
+struct ScopedSyncOrigin: Decodable {
+  let origin: String
+  let verified: Bool
+}

@@ -5,7 +5,7 @@ import Foundation
 final class AccountSettings: ObservableObject {
   typealias Request = @MainActor ([String: Any]) async throws -> Data
   typealias StatusDecoder = @MainActor (Data) throws -> AccountStatus
-  enum Operation { case loading, starting, polling, cancelling, signingOut }
+  enum Operation { case loading, starting, polling, cancelling, signingOut, synchronizing }
   @Published private(set) var status: AccountStatus?
   @Published private(set) var operation: Operation?
   @Published private(set) var userCode: String?
@@ -16,6 +16,10 @@ final class AccountSettings: ObservableObject {
   @Published private(set) var error: String?
   @Published private(set) var cancelRequested = false
   @Published private(set) var signOutRequested = false
+  @Published private(set) var syncStatus: ScopedSyncStatus?
+  @Published private(set) var verifiedSyncOrigin: String?
+  @Published private(set) var syncStep: String?
+  @Published var syncPreview: ScopedSyncPreview?
   private struct Flow {
     let id: String
     let code: String
@@ -62,6 +66,7 @@ final class AccountSettings: ObservableObject {
     status = nil; operation = nil; flow = nil; userCode = nil
     secondsRemaining = 0; pollingInterval = 0; pollFailed = false
     cancelRequested = false; signOutRequested = false; notice = nil; error = nil
+    syncStatus = nil; verifiedSyncOrigin = nil; syncStep = nil; syncPreview = nil
   }
   func setActivityBusy(_ value: Bool) { activityBusy = value }
   func setLifecycle(visible: Bool, foreground: Bool) {
@@ -100,10 +105,55 @@ final class AccountSettings: ObservableObject {
   func load() async {
     guard !blocked else { return }
     let id = connectionID; operation = .loading; error = nil
-    do { status = try decodeStatus(await call("status", id: id)) }
+    do {
+      status = try decodeStatus(await call("status", id: id))
+      syncStatus = status?.sync.status
+    }
     catch { failure("无法读取账户状态。请稍后刷新；未验证任何云服务。", id: id) }
     await finish(id)
   }
+  func performSync(_ command: String, parameters: [String: Any] = [:]) async {
+    guard !blocked, let request else { return }
+    let id = connectionID
+    operation = .synchronizing
+    error = nil
+    if command == "probeServer" || command == "configureServer" {
+      verifiedSyncOrigin = nil
+      syncStep = nil
+      syncPreview = nil
+    }
+    var payload = parameters
+    payload["command"] = command
+    do {
+      let bytes = try await request(["action": "accountSync", "request": payload])
+      guard connectionID == id else { return }
+      let decoder = JSONDecoder()
+      switch command {
+      case "probeServer":
+        let endpoint = try decoder.decode(ScopedSyncOrigin.self, from: bytes)
+        guard endpoint.verified else { throw AccountResponseError.invalid }
+        verifiedSyncOrigin = endpoint.origin
+      case "prepareEnable":
+        let ready = try decoder.decode(ScopedSyncPreparation.self, from: bytes)
+        syncStep = ready.nextStep
+        syncStatus = ready.status
+      case "previewRestore":
+        syncPreview = try decoder.decode(ScopedSyncPreview.self, from: bytes)
+      default:
+        syncStatus = try decoder.decode(ScopedSyncStatus.self, from: bytes)
+        if command == "applyRestore" { syncPreview = nil }
+        syncStep = nil
+        if command == "configureServer" {
+          status = try decodeStatus(await call("status", id: id))
+          syncStatus = status?.sync.status
+        }
+      }
+    } catch {
+      failure("无法连接或完成同步操作，请检查服务器、令牌和同步状态。", id: id)
+    }
+    await finish(id)
+  }
+
   func beginSignIn() async {
     guard !blocked, !hasFlow, visible, foreground else { return }
     let id = connectionID; operation = .starting; error = nil; notice = nil
@@ -142,7 +192,9 @@ final class AccountSettings: ObservableObject {
         guard let object = root?["state"] as? [String: Any] else { throw AccountResponseError.invalid }
         let state = try decodeStatus(JSONSerialization.data(withJSONObject: object))
         guard case .verifiedLogin = state.authentication else { throw AccountResponseError.invalid }
-        status = state; clearFlow()
+        status = state
+        syncStatus = state.sync.status
+        clearFlow()
         notice = "已登录 GitHub"
       case "expired": clearFlow(); notice = "登录代码已过期，请重新登录。"
       default: throw AccountResponseError.invalid
@@ -182,7 +234,9 @@ final class AccountSettings: ObservableObject {
       do {
         let state = try decodeStatus(await call("signOut", id: id))
         guard state.authentication == .signedOut else { throw AccountResponseError.invalid }
-        status = state; clearFlow(); cancelRequested = false
+        status = state
+        syncStatus = state.sync.status
+        clearFlow(); cancelRequested = false
         notice = "已退出，本地数据已保留。"
       } catch {
         if connectionID == id { pollFailed = true; notice = nil }

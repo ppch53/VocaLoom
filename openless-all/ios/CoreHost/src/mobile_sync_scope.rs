@@ -210,11 +210,11 @@ mod tests {
                     "name":"Desktop channel","enabled":true,"order":0,"active":true,"configuration":{}
                 })),
                 document(DocumentKind::ProviderCredentials, "llm:desktop-channel", json!({
-                    "channelId":"desktop-channel","namespace":"llm","accounts":{"llm.api_key":"fixture-desktop-secret"}
+                    "channelId":"desktop-channel","namespace":"llm","accounts":{"ark.api_key":"fixture-desktop-secret"}
                 })),
                 document(DocumentKind::DeviceProfile, "android-other", json!({
                     "device":SourceDevice{id:"android-other".into(), os:"android".into(), arch:"aarch64".into(), app_version:"2.0.2".into()},
-                    "preferences":{"localAsrActiveModel":"android-offline"},"channels":[],"providerCredentials":[],"windowPositions":[]
+                    "preferences":{"microphoneDeviceName":"Android-only input"},"channels":[],"providerCredentials":[],"windowPositions":[]
                 }))
             ], "tombstones":[]
         })).unwrap()
@@ -323,4 +323,30 @@ mod tests {
             Ok(())
         );
     }
+}
+
+#[test]
+fn opening_ios_preserves_portable_values_and_uses_missing_style_fallback() {
+    use crate::control_tests::{open_at, MemoryVault};
+    use crate::{host, ol_ios_destroy};
+    use std::sync::Arc;
+
+    let directory = tempfile::tempdir().unwrap();
+    let preferences_path = directory.path().join("preferences.json");
+    let mut preserved =
+        serde_json::to_value(openless_core::types::UserPreferences::default()).unwrap();
+    preserved["activeStylePackId"] = serde_json::json!("desktop.not-installed-on-ios");
+    preserved["streamingInsert"] = serde_json::json!(true);
+    preserved["futurePortable"] = serde_json::json!({"keep": true});
+    let original = serde_json::to_vec_pretty(&preserved).unwrap();
+    std::fs::write(&preferences_path, &original).unwrap();
+    let (handle, _) = open_at(directory.path(), false, Arc::new(MemoryVault::default()));
+    let owner = host(handle).unwrap();
+    assert_eq!(owner.runtime_style_id(), "builtin.raw");
+    assert_eq!(
+        owner.backend.get_preferences().active_style_pack_id,
+        "desktop.not-installed-on-ios"
+    );
+    assert_eq!(std::fs::read(&preferences_path).unwrap(), original);
+    ol_ios_destroy(handle);
 }

@@ -394,6 +394,7 @@ impl Host {
             ControlAction::ActivateStyle { id } => {
                 let result = self.activate_style(&id).await?;
                 self.initial_raw_style.store(false, Ordering::Release);
+                crate::mobile_sync_intent::style_change(&self.translation_directory)?;
                 Ok(result)
             }
             ControlAction::RemoveStyle { id } => self.remove_style(&id),
@@ -496,8 +497,12 @@ impl Host {
                 Ok(json!({"entry":entry,"keyboardConfirmed":keyboard_confirmed}))
             }
             ControlAction::RemoveVocabulary { id } => {
-                vocabulary_bridge::invalidate_entry(self.vocabulary_metadata_directory()?, &id)?;
-                self.backend.remove_vocabulary(&id)?; Ok(json!({}))
+                let directory = self.vocabulary_metadata_directory()?;
+                let confirmed = vocabulary_bridge::was_confirmed(directory, &id)?;
+                vocabulary_bridge::invalidate_entry(directory, &id)?;
+                self.backend.remove_vocabulary(&id)?;
+                if confirmed { crate::mobile_sync_intent::dictionary_delete(directory, &id)?; }
+                Ok(json!({}))
             }
             ControlAction::UpdateVocabulary { id, phrase } => {
                 if phrase.len() > 512 || phrase.trim().is_empty() || phrase.contains(['\n', '\r']) {
@@ -618,7 +623,10 @@ impl Host {
                     SettingsUpdateOptions::STRICT,
                     &NoopSettingsRuntime,
                 )?;
-                if style_changed { self.initial_raw_style.store(false, Ordering::Release); }
+                if style_changed {
+                    self.initial_raw_style.store(false, Ordering::Release);
+                    crate::mobile_sync_intent::style_change(&self.translation_directory)?;
+                }
                 serde_json::to_value(outcome).map_err(|_| invalid("invalid settings result"))
             }
             ControlAction::ListModels { kind, channel_id } => {

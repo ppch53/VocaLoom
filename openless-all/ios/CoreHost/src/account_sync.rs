@@ -1,14 +1,16 @@
-//! Main-App account controls. Never opt iOS into Core's full-snapshot E2EE
-//! service: it currently includes documents outside the approved mobile scope.
+//! Marketplace sign-in and a separately gated, HTTPS-only Core v1 test vault.
+
 use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use openless_core::{
+    cloud_sync_e2ee::{RestoreMode, SyncConflictChoice, CONSENT_VERSION},
     credentials::{CredentialKey, CredentialNamespace, SecretValue},
     domains::{MarketplaceApi, OAuthPollResult},
-    BackendError, BackendErrorCode, CredentialStore, MARKETPLACE_GITHUB_TOKEN_ACCOUNT,
+    BackendError, BackendErrorCode, CredentialStore, OpenLessBackend,
+    MARKETPLACE_GITHUB_TOKEN_ACCOUNT,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -34,17 +36,65 @@ enum AccountSyncCommand {
         authorization_session_id: String,
     },
     SignOut {},
-    Initialize {},
-    PrepareEnable {},
+    ProbeServer {
+        origin: String,
+    },
+    ConfigureServer {
+        origin: String,
+        token: String,
+    },
+    Initialize {
+        #[serde(default)]
+        password: String,
+        #[serde(default)]
+        confirmation: String,
+        #[serde(default)]
+        observed_revision: String,
+    },
+    PrepareEnable {
+        #[serde(default)]
+        confirmed_local_cutover: bool,
+    },
     Lock {},
-    Unlock {},
-    Recover {},
+    Unlock {
+        #[serde(default)]
+        password: String,
+    },
+    Recover {
+        #[serde(default)]
+        password: String,
+    },
     SyncNow {},
-    PreviewRestore {},
-    ApplyRestore {},
-    ChangePassword {},
-    DeleteRemote {},
-    SetEnabled {},
+    PreviewRestore {
+        #[serde(default)]
+        observed_revision: String,
+    },
+    ApplyRestore {
+        #[serde(default)]
+        preview_id: String,
+        #[serde(default)]
+        choices: Vec<SyncConflictChoice>,
+    },
+    ChangePassword {
+        #[serde(default)]
+        current_password: String,
+        #[serde(default)]
+        new_password: String,
+        #[serde(default)]
+        confirmation: String,
+    },
+    DeleteRemote {
+        #[serde(default)]
+        expected_vault_id: String,
+        #[serde(default)]
+        observed_revision: String,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    SetEnabled {
+        #[serde(default)]
+        enabled: bool,
+    },
 }
 
 struct ActiveFlow {
@@ -67,6 +117,8 @@ pub(crate) struct AccountSync {
     // Serialize begin/poll/cancel/logout through credential persistence. A late
     // poll cannot publish or re-save a token after a successful sign-out.
     state: Mutex<State>,
+    backend: Option<Arc<OpenLessBackend>>,
+    github_client_id: String,
 }
 
 fn failure(code: BackendErrorCode, reason: &'static str) -> BackendError {
@@ -112,7 +164,142 @@ impl AccountSync {
             marketplace,
             credentials,
             state: Mutex::new(State::default()),
+            backend: None,
+            github_client_id: String::new(),
         }
+    }
+
+    pub(crate) fn with_scoped_backend(
+        mut self,
+        backend: Arc<OpenLessBackend>,
+        github_client_id: String,
+    ) -> Self {
+        self.backend = Some(backend);
+        self.github_client_id = github_client_id;
+        self
+    }
+
+    fn test_scope(&self) -> Option<&OpenLessBackend> {
+        self.backend
+            .as_deref()
+            .filter(|_| cfg!(feature = "scoped-test-sync"))
+    }
+
+    async fn scoped_execute(&self, command: AccountSyncCommand) -> Result<Value, BackendError> {
+        if let AccountSyncCommand::ProbeServer { origin } = command {
+            let origin =
+                OpenLessBackend::ios_probe_sync_server(&origin, &self.github_client_id, None)
+                    .await?;
+            return Ok(json!({"origin":origin, "verified":true}));
+        }
+        let backend = self
+            .test_scope()
+            .ok_or_else(|| failure(BackendErrorCode::Unsupported, "sync_scope_unavailable"))?;
+        if let AccountSyncCommand::ConfigureServer { origin, token } = command {
+            if token.trim().is_empty() {
+                return Err(invalid());
+            }
+            let origin = OpenLessBackend::ios_probe_sync_server(
+                &origin,
+                &self.github_client_id,
+                Some(token.trim()),
+            )
+            .await?;
+            backend
+                .cloud_sync_e2ee_configure_server(Some(origin), token)
+                .await?;
+            let status = backend.cloud_sync_e2ee_sign_in_with_token().await?;
+            return serde_json::to_value(status).map_err(|_| invalid());
+        }
+        if backend
+            .get_preferences()
+            .sync_custom_server_origin
+            .is_none()
+        {
+            return Err(failure(
+                BackendErrorCode::Unsupported,
+                "sync_scope_unavailable",
+            ));
+        }
+        let status = match command {
+            AccountSyncCommand::PrepareEnable {
+                confirmed_local_cutover,
+            } => {
+                if !confirmed_local_cutover {
+                    return Err(invalid());
+                }
+                return serde_json::to_value(
+                    backend
+                        .cloud_sync_e2ee_prepare_enable(CONSENT_VERSION.into())
+                        .await?,
+                )
+                .map_err(|_| invalid());
+            }
+            AccountSyncCommand::Initialize {
+                password,
+                confirmation,
+                observed_revision,
+            } => {
+                backend
+                    .cloud_sync_e2ee_create(
+                        password,
+                        confirmation,
+                        false,
+                        CONSENT_VERSION.into(),
+                        observed_revision,
+                    )
+                    .await?
+            }
+            AccountSyncCommand::Unlock { password } | AccountSyncCommand::Recover { password } => {
+                backend.cloud_sync_e2ee_unlock(password, false).await?
+            }
+            AccountSyncCommand::Lock {} => backend.cloud_sync_e2ee_lock().await?,
+            AccountSyncCommand::SyncNow {} => backend.cloud_sync_e2ee_sync_now().await?,
+            AccountSyncCommand::PreviewRestore { observed_revision } => {
+                return serde_json::to_value(
+                    backend
+                        .cloud_sync_e2ee_preview_restore(observed_revision)
+                        .await?,
+                )
+                .map_err(|_| invalid())
+            }
+            AccountSyncCommand::ApplyRestore {
+                preview_id,
+                choices,
+            } => {
+                backend
+                    .cloud_sync_e2ee_apply_restore(preview_id, RestoreMode::Merge, choices)
+                    .await?
+            }
+            AccountSyncCommand::ChangePassword {
+                current_password,
+                new_password,
+                confirmation,
+            } => {
+                backend
+                    .cloud_sync_e2ee_change_password(
+                        current_password,
+                        new_password,
+                        confirmation,
+                        false,
+                    )
+                    .await?
+            }
+            AccountSyncCommand::DeleteRemote {
+                expected_vault_id,
+                observed_revision,
+                confirmed,
+            } => {
+                backend
+                    .cloud_sync_e2ee_delete_remote(expected_vault_id, observed_revision, confirmed)
+                    .await?
+            }
+            AccountSyncCommand::SetEnabled { enabled } => {
+                backend.cloud_sync_e2ee_set_enabled(enabled).await?
+            }
+            _ => return Err(invalid()),
+        };
+        serde_json::to_value(status).map_err(|_| invalid())
     }
 
     async fn status(&self, state: &mut State) -> Result<Value, BackendError> {
@@ -146,11 +333,16 @@ impl AccountSync {
             None if token.is_some() => ("unverified", Value::Null, "unresolved"),
             None => ("signed_out", Value::Null, "unresolved"),
         };
+        let test = self.test_scope();
+        let test_status = test.and_then(|backend| backend.cloud_sync_e2ee_status().ok());
+        let origin = test.and_then(|backend| backend.get_preferences().sync_custom_server_origin);
+        let available = test_status.is_some() && origin.is_some();
         Ok(json!({
             "schemaVersion":1,"authState":auth,"account":account,"identityState":identity,
             "capabilities":null,
-            "sync":{"available":false,"reason":"sync_scope_unavailable",
-                "allowedDocuments":["confirmedVocabulary","modeStyleReferences"]}
+            "sync":{"available":available,"reason":(!available).then_some("sync_scope_unavailable"),
+                "allowedDocuments":["confirmedVocabulary","modeStyleReferences"],
+                "testBuild":test.is_some(),"origin":origin,"status":test_status}
         }))
     }
 
@@ -166,10 +358,7 @@ impl AccountSync {
                 | AccountSyncCommand::CancelSignIn { .. }
                 | AccountSyncCommand::SignOut { .. }
         ) {
-            return Err(failure(
-                BackendErrorCode::Unsupported,
-                "sync_scope_unavailable",
-            ));
+            return self.scoped_execute(command).await;
         }
         let mut state = self.state.lock().await;
         match command {

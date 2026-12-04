@@ -12,6 +12,7 @@ use openless_core::{
 };
 mod dictation_input_context;
 mod return_learning;
+mod mobile_sync_intent;
 #[cfg(test)]
 mod mobile_sync_scope;
 mod account_sync;
@@ -523,6 +524,15 @@ fn create_with_marketplace(
             Ok::<_, BackendError>(())
         })?;
     }
+    let github_client_id = marketplace.github_client_id.clone();
+    let marketplace = if cfg!(feature = "scoped-test-sync") {
+        marketplace.with_encrypted_sync(openless_core::cloud_sync_e2ee::EncryptedSyncConfig {
+            service_origin: "https://vocaloom-ios-sync-disabled.invalid".into(),
+            app_version: env!("CARGO_PKG_VERSION").into(),
+        })
+    } else {
+        marketplace
+    };
     let has_saved_preferences = config.data_dir.join("preferences.json").is_file();
     config.data_dir = std::fs::canonicalize(&config.data_dir)
         .map_err(|_| error(BackendErrorCode::Persistence, "data directory is unavailable"))?;
@@ -607,7 +617,8 @@ fn create_with_marketplace(
     }
     control::forward_previews(&backend, broker.clone(), runtime.handle());
     let owner = Arc::new(Host {
-        account_sync: account_sync::AccountSync::new(backend.services().marketplace.clone(), credentials),
+        account_sync: account_sync::AccountSync::new(backend.services().marketplace.clone(), credentials)
+            .with_scoped_backend(backend.clone(), github_client_id),
         backend,
         broker,
         admission: Mutex::new(None),

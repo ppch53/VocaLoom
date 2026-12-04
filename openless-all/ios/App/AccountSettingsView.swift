@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// The parent owns Core/reloads and supplies all speech/control busy state.
-/// This consumer never opens Core, performs OAuth HTTP, or configures sync.
+/// Core owns authentication, server validation and encrypted document access.
 struct AccountSettingsView: View {
   let core: CoreBridge?
   let isBusy: Bool
@@ -12,6 +12,12 @@ struct AccountSettingsView: View {
   @StateObject private var account: AccountSettings
   @State private var visible = false
   @State private var confirmingSignOut = false
+  @State private var syncOrigin = ""
+  @State private var syncToken = ""
+  @State private var syncPassword = ""
+  @State private var syncConfirmation = ""
+  @State private var legacyWriterStopped = false
+  @State private var restoreChoices: [String: String] = [:]
   private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
   init(core: CoreBridge?, isBusy: Bool) {
@@ -64,11 +70,7 @@ struct AccountSettingsView: View {
             .disabled(account.blocked).accessibilityIdentifier("accountBeginSignIn")
         }
       }.buttonStyle(.borderless)
-      Section("同步") {
-        Label("同步暂不可用", systemImage: "icloud")
-          .foregroundStyle(.secondary)
-          .accessibilityIdentifier("accountSyncUnavailable")
-      }
+      scopedSyncSection
       if account.operation != nil || account.cancelRequested || account.signOutRequested || isBusy || account.error != nil || account.notice != nil {
         Section {
           if let operation = account.operation {
@@ -111,7 +113,11 @@ struct AccountSettingsView: View {
       await account.load() // Local status only: never automatic token verification.
     }
     .onAppear { visible = true; account.setLifecycle(visible: true, foreground: scenePhase == .active) }
-    .onDisappear { visible = false; account.setLifecycle(visible: false, foreground: false) }
+    .onDisappear {
+      visible = false
+      account.setLifecycle(visible: false, foreground: false)
+      syncToken = ""; syncPassword = ""; syncConfirmation = ""
+    }
     .onChange(of: scenePhase) { account.setLifecycle(visible: visible, foreground: $0 == .active) }
     .onChange(of: isBusy) { account.setActivityBusy($0) }
     .onReceive(timer) { _ in
@@ -120,11 +126,113 @@ struct AccountSettingsView: View {
       // dispatched Core HTTP/persistence operation was cancelled.
       Task { await account.tick() }
     }
+    .sheet(item: $account.syncPreview) { preview in
+      NavigationStack {
+        Form {
+          Section("恢复范围") {
+            LabeledContent("已确认词条", value: String(preview.counts["dictionary"] ?? 0))
+            LabeledContent("模式与风格引用", value: String(preview.counts["preferences"] ?? 0))
+          }
+          if !preview.conflicts.isEmpty {
+            Section("冲突") {
+              ForEach(preview.conflicts) { conflict in
+                Picker(conflict.kind == "dictionary" ? "词条选择" : "风格引用选择",
+                  selection: Binding(get: { restoreChoices[conflict.id] ?? "" }, set: { restoreChoices[conflict.id] = $0 })) {
+                  Text("请选择").tag("")
+                  Text("保留本地").tag("local")
+                  Text("使用云端").tag("cloud")
+                }
+              }
+            }
+          }
+          Button("合并并同步") {
+            let choices = preview.conflicts.compactMap { conflict in
+              restoreChoices[conflict.id].map { ["id": conflict.id, "side": $0] }
+            }
+            Task { await account.performSync("applyRestore", parameters: ["previewId": preview.id, "choices": choices]) }
+          }.disabled(account.blocked || preview.conflicts.contains(where: { (restoreChoices[$0.id] ?? "").isEmpty }))
+          if account.error != nil { Text("恢复未完成，请刷新后重试。").foregroundStyle(.secondary) }
+        }
+        .navigationTitle("恢复预览")
+        .toolbar { Button("取消") { account.syncPreview = nil } }
+        .onAppear { restoreChoices = [:] }
+      }
+    }
     .confirmationDialog("退出 GitHub 账户？", isPresented: $confirmingSignOut, titleVisibility: .visible) {
       Button("退出账户，保留本地数据", role: .destructive) { Task { await account.confirmSignOut() } }
       Button("取消", role: .cancel) {}
     } message: { Text("本地词典、历史和设置会保留。") }
   }
+  private var scopedSyncSection: some View {
+    Section {
+      if account.status?.sync.available != true {
+        Label("同步暂不可用", systemImage: "icloud")
+          .foregroundStyle(.secondary).accessibilityIdentifier("accountSyncUnavailable")
+      }
+      Text("同步范围仅包括已确认词条与模式、风格引用。")
+        .font(.footnote).foregroundStyle(.secondary)
+      TextField("HTTPS 同步服务器", text: $syncOrigin)
+        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+        .accessibilityIdentifier("customSyncServer")
+      Button("验证服务器") {
+        Task { await account.performSync("probeServer", parameters: ["origin": syncOrigin]) }
+      }.disabled(account.blocked || syncOrigin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      if let verified = account.verifiedSyncOrigin {
+        Text(verbatim: verified).font(.caption).textSelection(.enabled)
+      }
+      if account.status?.sync.testBuild == true {
+        SecureField("测试服务器令牌", text: $syncToken).textContentType(.password)
+        Button("连接测试服务器") {
+          let token = syncToken
+          syncToken = ""
+          Task { await account.performSync("configureServer", parameters: ["origin": syncOrigin, "token": token]) }
+        }.disabled(account.blocked || syncToken.isEmpty || syncOrigin.isEmpty)
+        if let status = account.syncStatus, account.status?.sync.available == true {
+          Text(verbatim: status.serviceOrigin).font(.caption).textSelection(.enabled)
+          Toggle("已停用 Mac 的旧版 mac-sync", isOn: $legacyWriterStopped)
+          Button("准备加密同步") {
+            Task { await account.performSync("prepareEnable", parameters: ["confirmedLocalCutover": legacyWriterStopped]) }
+          }.disabled(account.blocked || !legacyWriterStopped)
+          if account.syncStep == "create" || status.keyState == "locked" {
+            SecureField("加密口令", text: $syncPassword).textContentType(.password)
+          }
+          if account.syncStep == "create" {
+            SecureField("确认加密口令", text: $syncConfirmation).textContentType(.newPassword)
+            Button("创建测试保险库") {
+              let password = syncPassword, confirmation = syncConfirmation
+              syncPassword = ""; syncConfirmation = ""
+              Task { await account.performSync("initialize", parameters: [
+                "password": password, "confirmation": confirmation, "observedRevision": status.remoteRevision ?? "0"
+              ]) }
+            }.disabled(account.blocked || !legacyWriterStopped || syncPassword.isEmpty || syncPassword != syncConfirmation)
+          } else if status.keyState == "locked" && status.hasCloudSnapshot == true {
+            Button("解锁加密同步") {
+              let password = syncPassword
+              syncPassword = ""
+              Task { await account.performSync("unlock", parameters: ["password": password]) }
+            }.disabled(account.blocked || !legacyWriterStopped || syncPassword.isEmpty)
+          } else if status.keyState == "unlocked" {
+            Button("锁定加密同步") { Task { await account.performSync("lock") } }.disabled(account.blocked)
+          }
+          if let revision = status.remoteRevision, status.hasCloudSnapshot == true, status.keyState == "unlocked" {
+            Button("查看恢复预览") {
+              Task { await account.performSync("previewRestore", parameters: ["observedRevision": revision]) }
+            }.disabled(account.blocked || !legacyWriterStopped)
+          }
+          Toggle("开启加密同步", isOn: Binding(get: { status.enabled }, set: { enabled in
+            Task { await account.performSync("setEnabled", parameters: ["enabled": enabled]) }
+          })).disabled(account.blocked || (!status.enabled && (!legacyWriterStopped || status.keyState != "unlocked")))
+          Button("立即同步") { Task { await account.performSync("syncNow") } }
+            .disabled(account.blocked || !legacyWriterStopped || !status.enabled)
+        }
+      }
+    } header: {
+      Text("加密同步")
+    } footer: {
+      Text("开启前请停用 Mac 的旧版 mac-sync，避免两条同步路径同时写入。")
+    }
+  }
+
   @ViewBuilder private var authentication: some View {
     if let status = account.status {
       switch status.authentication {
@@ -147,6 +255,7 @@ struct AccountSettingsView: View {
     case .polling: "正在检查 GitHub 授权…"
     case .cancelling: "正在取消登录…"
     case .signingOut: "正在退出账户…"
+    case .synchronizing: "正在处理同步请求…"
     }
   }
 }

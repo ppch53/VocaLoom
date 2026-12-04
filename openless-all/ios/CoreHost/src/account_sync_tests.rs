@@ -255,7 +255,7 @@ fn account_sync_all_sync_controls_fail_closed_without_capture_credentials_or_net
             assert_eq!(error.message, "sync_scope_unavailable");
         }
         for request in [
-            json!({"command":"unlock","password":"private-password"}),
+            json!({"command":"unlock","extraScope":"private-password"}),
             json!({"command":"status","unexpected":"private-token"}),
             json!({"command":"unknown"}),
             json!({"command":"pollSignIn","authorizationSessionID":"private-token"}),
@@ -409,7 +409,7 @@ fn account_sync_host_control_is_correlated_and_available_in_normal_mode() {
     let invalid = control(
         handle,
         context,
-        json!({"action":"accountSync","request":{"command":"unlock","password":"private-password"}}),
+        json!({"action":"accountSync","request":{"command":"unlock","extraScope":"private-password"}}),
     );
     assert_eq!(invalid["ok"], false);
     assert_eq!(invalid["message"], "invalid_account_sync_request");
@@ -525,5 +525,26 @@ fn account_sync_cancel_serializes_with_inflight_poll_and_invalidates_later_polls
         );
         assert!(credentials.read(token_key()).await.unwrap().is_none());
         server.assert_complete();
+    });
+}
+
+#[test]
+fn scoped_probe_rejects_non_https_without_contacting_the_mock_listener() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        assert!(openless_core::OpenLessBackend::ios_probe_sync_server(
+            &origin,
+            "fixture-client",
+            None,
+        )
+        .await
+        .is_err());
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     });
 }
