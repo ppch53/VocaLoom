@@ -47,7 +47,7 @@ final class AppController: ObservableObject {
   @Published var pending: [InsertionRequest] = []
   @Published var resultText = ""
   @Published private(set) var shortcutRecording = false
-  @Published private(set) var shortcutCopied = false
+  @Published private(set) var shortcutResultReady = false
   private var shortcutSession: UUID?
   private var shortcutStarting = false
   private var shortcutFeedbackTask: Task<Void, Never>?
@@ -478,7 +478,7 @@ final class AppController: ObservableObject {
     guard inForeground, speechPrepared, active == nil else { throw ShortcutRecordingError.unavailable }
     let client = UUID()
     shortcutSession = client
-    shortcutCopied = false
+    shortcutResultReady = false
     begin(client: client, target: nil, language: preferences.language)
     guard active?.client == client else {
       shortcutSession = nil
@@ -492,14 +492,32 @@ final class AppController: ObservableObject {
     shortcutSession = nil
     shortcutRecording = false
     guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-    UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
     shortcutFeedbackTask?.cancel()
-    shortcutCopied = true
+    shortcutResultReady = true
     shortcutFeedbackTask = Task { [weak self] in
       do { try await Task.sleep(for: .seconds(3)) } catch { return }
-      self?.shortcutCopied = false
+      self?.shortcutResultReady = false
     }
   }
+
+  #if DEBUG
+  func receiveShortcutResultForTesting(_ text: String) throws {
+    let client = UUID()
+    let result: [String: Any] = [
+      "rawText": text, "polishedText": text, "durationMs": 1000, "inserted": ""
+    ]
+    let payload: [String: Any] = [
+      "kind": "completed", "clientSessionID": client.uuidString,
+      "result": result
+    ]
+    let data = try JSONSerialization.data(withJSONObject: payload)
+    let event = try JSONDecoder().decode(CoreEvent.self, from: data)
+    active = ActiveSession(client: client, target: nil, language: preferences.language)
+    shortcutSession = client
+    shortcutRecording = true
+    handle(event)
+  }
+  #endif
 
   func acceptClipboardContext(_ items: [String]) {
     guard clipboardContextEnabled, inForeground, active == nil else { return }
@@ -1149,6 +1167,7 @@ final class AppController: ObservableObject {
       guard event.clientSessionID?.lowercased() == active?.client.uuidString.lowercased() else {
         return
       }
+      finishShortcutRecording(active?.client)
       finishKeyboardDelivery(sessionID: active?.client)
       clearDeadlines()
       endProcessingBackgroundTime()

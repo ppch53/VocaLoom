@@ -93,12 +93,12 @@ struct RootView: View {
       if recording { tab = 0; homePath.removeAll() }
     }
     .overlay(alignment: .top) {
-      if controller.shortcutCopied {
-        Label("转写已复制", systemImage: "checkmark.circle")
+      if controller.shortcutResultReady {
+        Label("转写完成，可点按复制", systemImage: "checkmark.circle")
           .font(.subheadline).padding(.horizontal, 16).padding(.vertical, 10)
           .background(.regularMaterial, in: Capsule())
           .padding(.top, 12).allowsHitTesting(false)
-          .accessibilityIdentifier("shortcutCopied")
+          .accessibilityIdentifier("shortcutResultReady")
       }
     }
     .onOpenURL { url in

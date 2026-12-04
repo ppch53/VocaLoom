@@ -13,7 +13,7 @@ struct HelpView: View {
       Section("键盘与完全访问") {
         Text("在系统设置中添加 VocaLoom。需要输入文字时，用地球键切回系统键盘。完全访问用于语音与共享设置。")
         Text("系统密码框和不支持第三方键盘的应用无法使用 VocaLoom。")
-      Text("外接键盘可通过 Spotlight 打开 VocaLoom 录音快捷指令，结束后自动复制转写。")
+        Text("外接键盘可通过 Spotlight 打开 VocaLoom 录音快捷指令。录音结束后，在 App 中点按「复制」。")
       }
       Section("风格、翻译与帮写") {
         Text("在风格库查看、导入或安装市场风格，从详情选择使用。翻译和帮写需要先配置支持的文字模型；帮写结果预览后确认插入。")

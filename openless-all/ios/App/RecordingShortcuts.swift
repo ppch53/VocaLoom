@@ -3,7 +3,7 @@ import Foundation
 
 struct StartVocaLoomRecording: AppIntent {
   static let title: LocalizedStringResource = "用 VocaLoom 录音"
-  static let description = IntentDescription("打开 VocaLoom 开始录音。结束后自动复制本次转写。")
+  static let description = IntentDescription("打开 VocaLoom 开始录音。录音结束后可查看并复制转写。")
   static var openAppWhenRun: Bool { true }
 
   @MainActor

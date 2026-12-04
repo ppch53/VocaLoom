@@ -31,6 +31,10 @@ struct HomeView: View {
     controller.resultText.isEmpty ? controller.snapshot.preview : controller.resultText
   }
 
+  static func copyResult(_ text: String) {
+    UIPasteboard.general.string = text
+  }
+
   private var recording: Bool { phase == .recording }
   private var levelScale: CGFloat { reduceMotion || !recording ? 1 : 1 + 0.12 * CGFloat(min(1, max(0, controller.snapshot.level))) }
   private var statusColor: Color { recording ? AppDesign.danger : controller.speechPrepared ? AppDesign.accent : Color.secondary.opacity(0.45) }
@@ -176,7 +180,7 @@ struct HomeView: View {
               Text(phase.isBusy ? "实时转写" : "识别结果").font(.subheadline.weight(.semibold))
               Spacer()
               Button {
-                UIPasteboard.general.string = output
+                Self.copyResult(output)
                 copied = true
               } label: { Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc") }.font(.footnote.weight(.medium)).contentTransition(.opacity)
             }

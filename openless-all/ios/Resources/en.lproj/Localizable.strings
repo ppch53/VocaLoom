@@ -1090,10 +1090,10 @@
 "加密同步" = "Encrypted sync";
 "开启前请停用 Mac 的旧版 mac-sync，避免两条同步路径同时写入。" = "Stop the old Mac mac-sync before enabling this sync to avoid concurrent writes from both systems.";
 "正在处理同步请求…" = "Processing sync request…";
-"外接键盘可通过 Spotlight 打开 VocaLoom 录音快捷指令，结束后自动复制转写。" = "Use Spotlight on an external keyboard to run the VocaLoom recording shortcut. The transcript is copied when you finish.";
+"外接键盘可通过 Spotlight 打开 VocaLoom 录音快捷指令。录音结束后，在 App 中点按「复制」。" = "Use Spotlight on an external keyboard to run the VocaLoom recording shortcut. Tap Copy in the app after recording.";
 "允许完全访问后，VocaLoom 键盘可使用与主应用相同的语言和外观设置。" = "With Full Access, the VocaLoom keyboard uses the app’s language and appearance settings.";
-"转写已复制" = "Transcript copied";
+"转写完成，可点按复制" = "Transcript ready. Tap Copy to copy it.";
 "用 VocaLoom 录音" = "Record with VocaLoom";
-"打开 VocaLoom 开始录音。结束后自动复制本次转写。" = "Open VocaLoom and start a recording. The transcript is copied automatically when you finish.";
+"打开 VocaLoom 开始录音。录音结束后可查看并复制转写。" = "Open VocaLoom and start a recording. View and copy the transcript when you finish.";
 "请先结束当前录音或任务。" = "Finish the current recording or task first.";
 "请先在 VocaLoom 配置云端语音并授权麦克风。" = "Set up a cloud voice provider and allow microphone access in VocaLoom first.";

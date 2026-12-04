@@ -7145,7 +7145,7 @@
         "App/AccountSettingsView.swift:258"
       ]
     },
-    "外接键盘可通过 Spotlight 打开 VocaLoom 录音快捷指令，结束后自动复制转写。": {
+    "外接键盘可通过 Spotlight 打开 VocaLoom 录音快捷指令。录音结束后，在 App 中点按「复制」。": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
         "App/HelpView.swift:16"
@@ -7157,10 +7157,10 @@
         "App/InterfacePreferencesView.swift:44"
       ]
     },
-    "转写已复制": {
+    "转写完成，可点按复制": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
-        "App/OpenLessApp.swift:83"
+        "App/OpenLessApp.swift:97"
       ]
     },
     "用 VocaLoom 录音": {
@@ -7169,7 +7169,7 @@
         "App/RecordingShortcuts.swift:5"
       ]
     },
-    "打开 VocaLoom 开始录音。结束后自动复制本次转写。": {
+    "打开 VocaLoom 开始录音。录音结束后可查看并复制转写。": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
         "App/RecordingShortcuts.swift:6"
