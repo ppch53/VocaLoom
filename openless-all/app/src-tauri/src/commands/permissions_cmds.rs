@@ -4,12 +4,18 @@ use super::*;
 pub async fn get_platform_capabilities(
     core: CoreState<'_>,
 ) -> Result<crate::types::PlatformCapabilities, String> {
-    Ok(core
+    let capabilities = core
         .services()
         .platform
         .capabilities()
         .await
-        .unwrap_or_default())
+        .unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let capabilities = crate::types::PlatformCapabilities {
+        supports_auto_update: crate::vocaloom_update::public_key().is_some(),
+        ..capabilities
+    };
+    Ok(capabilities)
 }
 
 #[tauri::command]

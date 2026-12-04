@@ -1,6 +1,6 @@
 //! Pure Android updater helpers (version compare, minisign verify). Testable on all targets.
 
-/// Must match `plugins.updater.pubkey` in `tauri.conf.json` (TAURI_SIGNING_PRIVATE_KEY pair).
+/// Must match `plugins.updater.pubkey` in `tauri.windows.conf.json` (TAURI_SIGNING_PRIVATE_KEY pair).
 pub const UPDATER_PUBKEY_B64: &str =
     "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFERUFBODAzNTY0QzMyM0YKUldRL01reFdBNmpxSGE1K0JadlpONXNWTzhJcGZCRGxjUVdIWExNNFJpeUNsSGZwazdlQThhemkK";
 
@@ -111,17 +111,17 @@ mod tests {
     #[test]
     fn updater_pubkey_matches_tauri_conf() {
         let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let conf_path = manifest_dir.join("tauri.conf.json");
+        let conf_path = manifest_dir.join("tauri.windows.conf.json");
         let conf_text = std::fs::read_to_string(&conf_path)
             .unwrap_or_else(|e| panic!("read {}: {e}", conf_path.display()));
         let conf: serde_json::Value =
-            serde_json::from_str(&conf_text).expect("parse tauri.conf.json");
+            serde_json::from_str(&conf_text).expect("parse tauri.windows.conf.json");
         let conf_pubkey = conf
             .get("plugins")
             .and_then(|p| p.get("updater"))
             .and_then(|u| u.get("pubkey"))
             .and_then(|v| v.as_str())
-            .expect("plugins.updater.pubkey in tauri.conf.json");
+            .expect("plugins.updater.pubkey in tauri.windows.conf.json");
         assert_eq!(conf_pubkey, UPDATER_PUBKEY_B64);
     }
 

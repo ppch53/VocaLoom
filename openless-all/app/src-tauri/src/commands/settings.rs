@@ -646,6 +646,7 @@ pub struct LatestBetaRelease {
 ///
 /// `Ok(None)` = no Beta release published yet; `Err(String)` = network/parse failure.
 #[tauri::command]
+#[cfg(not(target_os = "macos"))]
 pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, String> {
     let resp = net::send_with_retry(|| {
         net::http()
@@ -662,6 +663,12 @@ pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, St
         .await
         .map_err(|e| format!("read atom body: {e}"))?;
     Ok(parse_latest_beta_from_atom(&body))
+}
+
+#[tauri::command]
+#[cfg(target_os = "macos")]
+pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, String> {
+    Ok(None)
 }
 
 /// Minimal string parsing of the atom feed to avoid an XML dependency. Each
@@ -779,21 +786,49 @@ pub async fn app_check_update_with_channel<R: tauri::Runtime>(
 ) -> Result<Option<AppUpdateMetadata>, String> {
     use tauri_plugin_updater::UpdaterExt;
 
-    // Private macOS builds are updated from the authenticated Releases page.
-    if cfg!(target_os = "macos") {
-        return Ok(None);
-    }
-
-    let prefs = coord.backend().get_preferences();
-    let channel = effective_update_channel(channel, &prefs, env!("CARGO_PKG_VERSION"));
     let mut builder = webview.updater_builder();
     if let Some(ms) = timeout_ms {
         builder = builder.timeout(std::time::Duration::from_millis(ms));
     }
-    if matches!(channel, UpdateChannel::Beta) {
+    #[cfg(target_os = "macos")]
+    let manifest = {
+        let _ = (coord, channel);
+        let Some(public_key) = crate::vocaloom_update::public_key() else {
+            return Ok(None);
+        };
+        let url = crate::vocaloom_update::manifest_url("darwin", std::env::consts::ARCH)?;
+        let redirect_manifest = url.clone();
         builder = builder
-            .endpoints(vec![beta_manifest_endpoint()?])
-            .map_err(|e| format!("set beta endpoint: {e}"))?;
+            .pubkey(public_key)
+            .endpoints(vec![url.clone()])
+            .map_err(|error| format!("set VocaLoom update source: {error}"))?
+            .configure_client(move |client| {
+                let manifest = redirect_manifest.clone();
+                client.redirect(tauri_updater_http::redirect::Policy::custom(
+                    move |attempt| {
+                        if crate::vocaloom_update::allows_redirect(
+                            &manifest,
+                            attempt.url(),
+                            attempt.previous(),
+                        ) {
+                            attempt.follow()
+                        } else {
+                            attempt.error("VocaLoom update redirect left the release source")
+                        }
+                    },
+                ))
+            });
+        url
+    };
+    #[cfg(not(target_os = "macos"))]
+    {
+        let prefs = coord.backend().get_preferences();
+        let channel = effective_update_channel(channel, &prefs, env!("CARGO_PKG_VERSION"));
+        if matches!(channel, UpdateChannel::Beta) {
+            builder = builder
+                .endpoints(vec![beta_manifest_endpoint()?])
+                .map_err(|e| format!("set beta endpoint: {e}"))?;
+        }
     }
     let updater = builder.build().map_err(|e| format!("build updater: {e}"))?;
     let update = updater
@@ -804,6 +839,8 @@ pub async fn app_check_update_with_channel<R: tauri::Runtime>(
     let Some(update) = update else {
         return Ok(None);
     };
+    #[cfg(target_os = "macos")]
+    crate::vocaloom_update::validate_artifact(&update.download_url, &manifest, ".app.tar.gz")?;
     // Passing through the date field would require the time crate; the frontend
     // AutoUpdate.tsx never uses date, so set it to None here and avoid pulling a new dep
     // into src-tauri/Cargo.toml.
@@ -823,7 +860,7 @@ pub async fn app_check_update_with_channel<R: tauri::Runtime>(
 ///
 /// Beta is a URL *path* on the CDN (`/updates/beta/`), so there is no tag discovery step and
 /// no dependency on `releases.atom` or the GitHub Release assets.
-#[cfg(not(mobile))]
+#[cfg(all(not(mobile), not(target_os = "macos")))]
 fn beta_manifest_endpoint() -> Result<url::Url, String> {
     let template = crate::update_source::endpoint_template(UpdateChannel::Beta);
     // `url` percent-encodes the `{{target}}` / `{{arch}}` braces; the plugin substitutes both

@@ -63,8 +63,11 @@ jobs:
     # a hang that would otherwise hold the runner and the release for hours.
     timeout-minutes: 120
     env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.updater-target == 'darwin' && secrets.VOCALOOM_UPDATER_PRIVATE_KEY || (matrix.updater-target == 'windows' && secrets.TAURI_SIGNING_PRIVATE_KEY) || '' }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.updater-target == 'darwin' && secrets.VOCALOOM_UPDATER_PRIVATE_KEY_PASSWORD || (matrix.updater-target == 'windows' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD) || '' }}
+      VOCALOOM_UPDATER_PUBKEY: ${{ vars.VOCALOOM_UPDATER_PUBKEY }}
+      VOCALOOM_MAC_UPDATE_MANIFEST_URL: ${{ vars.VOCALOOM_MAC_UPDATE_MANIFEST_URL }}
+      VOCALOOM_UPDATE_ARTIFACT_BASE_URL: ${{ vars.VOCALOOM_UPDATE_ARTIFACT_BASE_URL }}
       # Channel is decided by the tag suffix:
       #   v<v>-beta-tauri / v<v>-Beta.N-tauri
       #                    -> beta channel (GitHub Release marked prerelease, manifest filename
@@ -176,10 +179,14 @@ jobs:
         if: env.OPENLESS_RELEASE_IS_TAG == 'true'
         shell: bash
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATE_TARGET: ${{ matrix.updater-target }}
         run: |
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY is required for signed auto-update artifacts."
+            echo '::error::The platform updater private key is required for release artifacts.'
+            exit 1
+          fi
+          if [ "$UPDATE_TARGET" = darwin ] && [ -z "${VOCALOOM_UPDATER_PUBKEY:-}" ]; then
+            echo '::error::Configure the VocaLoom updater public key before releasing macOS.'
             exit 1
           fi
 
@@ -266,8 +273,6 @@ jobs:
         working-directory: 'openless-all/app'
         env:
           INSTALL: '0'        # CI must not install to /Applications or reset TCC
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: bash scripts/build-mac.sh
 
       - name: Upload macOS Cargo timings
@@ -518,20 +523,26 @@ jobs:
             }
           }
 
-      - name: Disambiguate macOS updater bundle filename
-        if: startsWith(matrix.platform, 'macos') && env.TAURI_SIGNING_PRIVATE_KEY != ''
+      - name: Prepare VocaLoom macOS updater package
+        if: matrix.updater-target == 'darwin' && env.TAURI_SIGNING_PRIVATE_KEY != ''
         shell: bash
-        working-directory: 'openless-all/app/src-tauri/target/release/bundle/macos'
+        working-directory: openless-all/app
+        env:
+          VOCALOOM_ARCH: ${{ matrix.updater-arch }}
         run: |
-          if [ -f OpenLess.app.tar.gz ]; then
-            mv OpenLess.app.tar.gz "OpenLess_${{ matrix.updater-arch }}.app.tar.gz"
-          fi
-          if [ -f OpenLess.app.tar.gz.sig ]; then
-            mv OpenLess.app.tar.gz.sig "OpenLess_${{ matrix.updater-arch }}.app.tar.gz.sig"
+          set -euo pipefail
+          bundle=src-tauri/target/release/bundle/macos
+          artifact="$bundle/VocaLoom_${VOCALOOM_ARCH}.app.tar.gz"
+          mv "$bundle/VocaLoom.app.tar.gz" "$artifact"
+          mv "$bundle/VocaLoom.app.tar.gz.sig" "$artifact.sig"
+          if [ "$OPENLESS_RELEASE_IS_TAG" = true ]; then
+            version="$(node -p "require('./package.json').version")"
+            node scripts/write-vocaloom-update-manifest.mjs \
+              darwin "$VOCALOOM_ARCH" "$artifact" "$version" "$OPENLESS_RELEASE_TAG"
           fi
 
-      - name: Write updater manifest
-        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+      - name: Write Windows updater manifest
+        if: matrix.updater-target == 'windows' && env.TAURI_SIGNING_PRIVATE_KEY != ''
         shell: bash
         working-directory: 'openless-all/app'
         env:
@@ -621,7 +632,7 @@ jobs:
           path: |
             openless-all/app/src-tauri/target/release/bundle/macos/*.app.tar.gz
             openless-all/app/src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
-            openless-all/app/src-tauri/target/release/bundle/latest-darwin-${{ matrix.updater-arch }}*.json
+            openless-all/app/src-tauri/target/release/bundle/macos/latest-darwin-${{ matrix.updater-arch }}.json
           if-no-files-found: error
 
       - uses: actions/setup-python@v5
@@ -729,7 +740,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.OPENLESS_RELEASE_TAG }}
-          name: 'OpenLess ${{ env.OPENLESS_RELEASE_TAG }}'
+          name: 'VocaLoom ${{ env.OPENLESS_RELEASE_TAG }}'
           # Both channels stay draft until all desktop/Android assets are verified.
           # The administrator explicitly publishes the shared release afterwards.
           draft: true
@@ -746,15 +757,12 @@ jobs:
           body_path: ${{ env.OPENLESS_RELEASE_BODY_PATH }}
           # generate_release_notes also runs only on the leader, avoiding duplicates from matrix jobs.
           generate_release_notes: ${{ matrix.updater-target == 'darwin' && matrix.updater-arch == 'aarch64' }}
-          # `latest-*.json` is deliberately NOT attached: the in-app updater reads its manifests
-          # from the project CDN (`/updates/{stable,beta}/`, see src-tauri/src/update_source.rs),
-          # and cloning them here added fourteen near-identical files to every release. The
-          # manifests still leave the workflow through the `*-updater` artifacts above, which is
-          # where the CDN sync job picks them up.
+          # macOS publishes the VocaLoom manifest. Windows manifests keep their existing CDN path.
           files: |
             openless-all/app/src-tauri/target/release/bundle/dmg/*.dmg
             openless-all/app/src-tauri/target/release/bundle/macos/*.app.tar.gz
             openless-all/app/src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
+            openless-all/app/src-tauri/target/release/bundle/macos/latest-darwin-*.json
             openless-all/app/src-tauri/target/release/bundle/nsis/*.exe
             openless-all/app/src-tauri/target/release/bundle/nsis/*.exe.sig
             openless-all/app/src-tauri/target/release/bundle/msi/*.msi

@@ -12,6 +12,7 @@ import {
   type UpdateChannel,
 } from '../../lib/ipc';
 import type { PlatformCapabilities } from '../../lib/types';
+import { detectOS } from '../../components/WindowChrome';
 import { Card } from '../_atoms';
 import { SectionTitle, SettingRow, Toggle } from './shared';
 import { CheckUpdateButton } from './CheckUpdateButton';
@@ -52,7 +53,7 @@ export function BetaChannelSection() {
     setAutoCheckChannel(target);
   };
 
-  if (platformCaps?.supportsAutoUpdate !== true) return null;
+  if (platformCaps?.supportsAutoUpdate !== true || detectOS() === 'mac') return null;
 
   return (
     <Card>

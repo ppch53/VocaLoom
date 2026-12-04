@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * Ensure Android updater minisign pubkey matches tauri.conf.json plugins.updater.pubkey.
+ * Ensure Android updater minisign pubkey matches tauri.windows.conf.json plugins.updater.pubkey.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const appRoot = fileURLToPath(new URL('..', import.meta.url));
-const confPath = join(appRoot, 'src-tauri/tauri.conf.json');
+const confPath = join(appRoot, 'src-tauri/tauri.windows.conf.json');
 const logicPath = join(appRoot, 'src-tauri/src/android/updater_logic.rs');
 
 const conf = JSON.parse(readFileSync(confPath, 'utf8'));
 const confPubkey = conf?.plugins?.updater?.pubkey;
 if (!confPubkey) {
-  console.error('check-android-updater-pubkey: missing plugins.updater.pubkey in tauri.conf.json');
+  console.error('check-android-updater-pubkey: missing plugins.updater.pubkey in tauri.windows.conf.json');
   process.exit(1);
 }
 
@@ -27,7 +27,7 @@ if (!match) {
 const rustPubkey = match[1];
 if (rustPubkey !== confPubkey) {
   console.error('check-android-updater-pubkey: pubkey mismatch');
-  console.error('  tauri.conf.json:', confPubkey);
+  console.error('  tauri.windows.conf.json:', confPubkey);
   console.error('  updater_logic.rs:', rustPubkey);
   process.exit(1);
 }

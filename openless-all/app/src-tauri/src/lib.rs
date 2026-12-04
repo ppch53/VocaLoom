@@ -121,6 +121,8 @@ mod unicode_keystroke;
 #[path = "mobile_stubs/unicode_keystroke.rs"]
 mod unicode_keystroke;
 mod update_source;
+#[cfg(target_os = "macos")]
+mod vocaloom_update;
 #[cfg(target_os = "windows")]
 mod windows_ime_ipc;
 mod windows_ime_profile;
