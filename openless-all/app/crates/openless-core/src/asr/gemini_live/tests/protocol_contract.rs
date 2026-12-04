@@ -37,6 +37,24 @@ fn setup_selects_each_transcription_mode_and_structured_hints() {
 }
 
 #[test]
+fn supported_conversation_models_request_input_transcripts_with_audio_modality() {
+    let mut config = config("https://generativelanguage.googleapis.com/v1beta");
+    config.model = "models/gemini-3.8-live".into();
+    config.hotwords = vec!["custom word".into()];
+    let message = protocol::setup(&config);
+    let setup: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+    assert_eq!(setup["setup"]["model"], "models/gemini-3.8-live");
+    assert_eq!(
+        setup["setup"]["generationConfig"]["responseModalities"],
+        json!(["AUDIO"])
+    );
+    assert_eq!(setup["setup"]["inputAudioTranscription"], json!({}));
+    let mut transcript = protocol::Transcript::default();
+    assert_eq!(transcript.update(&json!({"serverContent": {"inputTranscription": {"text": "original speech"}, "outputTranscription": {"text": "generated reply"}, "turnComplete": true}}), true).as_deref(), Some("original speech"));
+    assert!(transcript.can_finish(false));
+}
+
+#[test]
 fn errors_keep_server_code_without_echoing_credentials() {
     let body = json!({"error": {
         "code": 429,

@@ -45,6 +45,7 @@ impl GeminiTranscribeOmni {
             return Ok(None);
         }
         let config = GeminiLiveConfig {
+            model: crate::asr::gemini_live::MODEL.to_string(),
             api_key: self.config.api_key.clone(),
             base_url: self.config.base_url.clone(),
             languages: self.languages.clone(),

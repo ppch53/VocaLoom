@@ -7,12 +7,15 @@ mod frame;
 pub mod gemini;
 pub mod gemini_live;
 pub mod mimo;
+pub(crate) mod openai_realtime;
 pub mod pcm;
 pub mod qwen_realtime;
 pub mod stepfun_realtime;
+mod streaming_pcm;
 pub mod tencent_cloud;
 pub mod volcengine;
 pub mod wav;
+mod websocket;
 pub mod whisper;
 pub mod xfyun;
 
