@@ -71,12 +71,16 @@ fn native_capture_enhancement_and_stop_flush_match_shared_processor() {
 }
 
 pub(super) fn open_at(directory: &std::path::Path, developer: bool, storage: Arc<MemoryVault>) -> (u64, u64) {
+    open_at_with_fixture_asr(directory, developer, storage, true)
+}
+fn open_at_with_fixture_asr(directory: &std::path::Path, developer: bool, storage: Arc<MemoryVault>, fixture_asr: bool) -> (u64, u64) {
     static CONTEXT: AtomicU64 = AtomicU64::new(10_000);
     let context = CONTEXT.fetch_add(1, Ordering::Relaxed);
     let handle = create_with_store(
         Config {
             data_dir: directory.into(),
             developer_mode: developer,
+            fixture_asr,
         },
         Callbacks {
             event,
@@ -126,68 +130,112 @@ fn config_defaults_and_control_unknown_action_are_correlated() {
 }
 
 #[test]
-fn normal_mode_rejects_management_and_does_not_disclose_developer_configuration() {
+fn normal_mode_saves_cloud_channels_and_decision_without_disclosing_credentials() {
     let directory = tempfile::tempdir().unwrap();
     let storage = Arc::new(MemoryVault::default());
-    let (handle, context) = open_at(directory.path(), true, storage.clone());
-    let channel = save(handle, context, "llm", "custom", "never-return-this-key");
-    result(control(
-        handle,
-        context,
-        json!({"action":"setActive","kind":"llm","channelID":channel}),
-    ));
-    save(handle, context, "omni", "custom", "omni-key");
-    result(control(
-        handle,
-        context,
-        json!({"action":"setActive","kind":"omni","channelID":"custom"}),
-    ));
-    result(control(
-        handle,
-        context,
-        json!({"action":"updateSettings","pipelineMode":"multimodal","polishEnabled":true}),
-    ));
+    let (handle, context) = open_at(directory.path(), false, storage.clone());
+    let channel = save(handle, context, "llm", "custom", "model-secret");
+    result(control(handle, context, json!({"action":"setActive","kind":"llm","channelID":channel})));
+    result(control(handle, context, json!({
+        "action":"saveDecision",
+        "settings":{"protocol":"openai","baseUrl":"https://invalid.example/v1","model":"judge-fixture"},
+        "apiKey":"decision-secret"
+    })));
     ol_ios_destroy(handle);
-    // Even contaminated prefs/vault cannot enable LLM/Omni in ordinary mode.
     let (handle, context) = open_at(directory.path(), false, storage);
     let snapshot = result(control(handle, context, json!({"action":"snapshot"})));
-    assert_eq!(snapshot["asr"]["providerType"], "ios-sensevoice");
-    assert_eq!(snapshot["polishEnabled"], false);
-    assert!(snapshot.get("preferences").is_none());
-    assert!(snapshot.get("channels").is_none());
-    for action in [
-        "saveChannel",
-        "setActive",
-        "updateSettings",
-        "listModels",
-        "validate",
-        "deleteChannel",
-        "rewrite",
-    ] {
-        let value = control(
-            handle,
-            context,
-            json!({"action":action,"kind":"llm","channelID":"custom","providerType":"custom","name":"X","endpoint":"","model":"","pipelineMode":"multimodal","polishEnabled":true,"text":"hi","instruction":"edit"}),
-        );
-        assert_eq!(value["ok"], false, "{action}");
-        assert_eq!(value["message"], "developer mode required");
+    assert_eq!(snapshot["developerMode"], false);
+    assert_eq!(snapshot["active"]["llm"], channel);
+    assert_eq!(snapshot["preferences"]["decisionSettings"]["model"], "judge-fixture");
+    assert_eq!(snapshot["decisionKeyConfigured"], true);
+    let response = snapshot.to_string();
+    assert!(!response.contains("model-secret"));
+    assert!(!response.contains("decision-secret"));
+    ol_ios_destroy(handle);
+}
+
+#[test]
+fn cloud_asr_requires_configuration_and_inserts_one_confirmed_result() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Arc::new(MemoryVault::default());
+    let (handle, context) = open_at_with_fixture_asr(directory.path(), false, storage, false);
+    let missing = Uuid::new_v4();
+    assert_eq!(send(handle, json!({"operation":"start","clientSessionID":missing})), 0);
+    let failure = next(context);
+    assert_eq!(failure["kind"], "failed");
+    assert_eq!(failure["code"], "InvalidState");
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut reader = BufReader::new(socket);
+        let mut request_line = String::new();
+        reader.read_line(&mut request_line).unwrap();
+        assert!(request_line.starts_with("POST /v1/audio/transcriptions "), "{request_line}");
+        let mut length = None;
+        loop {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = Some(value.trim().parse::<usize>().unwrap());
+            }
+        }
+        let mut body = vec![0; length.unwrap()];
+        reader.read_exact(&mut body).unwrap();
+        assert!(body.windows(4).any(|part| part == b"RIFF"));
+        let reply = r#"{"text":"Cloud fixture"}"#;
+        write!(reader.get_mut(), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", reply.len(), reply).unwrap();
+    });
+    let asr = result(control(handle, context, json!({
+        "action":"saveChannel","kind":"asr","providerType":"openai-compatible",
+        "name":"Cloud fixture","endpoint":endpoint,"model":"whisper-1","apiKey":"fixture-key"
+    })))["channelID"].clone();
+    result(control(handle, context, json!({"action":"setActive","kind":"asr","channelID":asr})));
+    let client = Uuid::new_v4();
+    assert_eq!(send(handle, json!({"operation":"start","clientSessionID":client,"insert":true})), 0);
+    let session = loop {
+        let event = next(context);
+        match event["kind"].as_str() {
+            Some("nativeRequest") => {
+                assert_eq!(event["operation"], "captureStart");
+                reply(handle, &event, Value::Null);
+            }
+            Some("started") => break CString::new(event["sessionID"].as_str().unwrap()).unwrap(),
+            Some("failed") => panic!("{event}"),
+            _ => {}
+        }
+    };
+    let pcm = vec![16u8; 32_000];
+    assert_eq!(unsafe { ol_ios_feed_pcm(handle, session.as_ptr(), pcm.as_ptr(), pcm.len()) }, 0);
+    assert_eq!(send(handle, json!({"operation":"stop","clientSessionID":client})), 0);
+    let mut inserted = 0;
+    loop {
+        let event = next(context);
+        match event["kind"].as_str() {
+            Some("nativeRequest") => match event["operation"].as_str() {
+                Some("captureStop") => reply(handle, &event, Value::Null),
+                Some("insert") => {
+                    assert_eq!(event["payload"]["text"], "Cloud fixture");
+                    inserted += 1;
+                    reply(handle, &event, json!({"status":"submitted"}));
+                }
+                _ => panic!("unexpected request {event}"),
+            },
+            Some("completed") => break,
+            Some("failed") => panic!("{event}"),
+            _ => {}
+        }
     }
-    assert_eq!(
-        host(handle)
-            .unwrap()
-            .backend
-            .get_preferences()
-            .pipeline_mode,
-        openless_core::shared_types::PipelineMode::Traditional
-    );
-    assert_eq!(
-        host(handle)
-            .unwrap()
-            .backend
-            .get_preferences()
-            .active_style_pack_id,
-        "builtin.raw"
-    );
+    assert_eq!(inserted, 1);
+    server.join().unwrap();
     ol_ios_destroy(handle);
 }
 
@@ -338,7 +386,7 @@ fn provider_service_uses_core_catalog_and_rejects_invalid_omni_selection_without
     let directory = tempfile::tempdir().unwrap();
     let (handle, context) = open_at(directory.path(), true, Arc::new(MemoryVault::default()));
     // Every model-list transport in tests is an explicit in-process fixture.
-    let asr = save(handle, context, "asr", "apple-speech", "");
+    let asr = save(handle, context, "asr", "openai-compatible", "fixture-key");
     let models = result(control(
         handle,
         context,
@@ -443,7 +491,7 @@ fn multi_field_save_can_commit_endpoint_before_later_field_failure() {
     let directory = tempfile::tempdir().unwrap();
     let context = 890_123;
     let vault = Arc::new(PartialVault(Mutex::new(None)));
-    let handle = create_with_store(Config { data_dir: directory.path().into(), developer_mode:true },
+    let handle = create_with_store(Config { data_dir: directory.path().into(), developer_mode:true, fixture_asr:true },
         Callbacks { event, audio, context }, Arc::new(IosCredentialStore::open(vault).unwrap())).unwrap();
     let id = save(handle, context, "llm", "custom", "fixture-key");
     let response = control(handle,context,json!({"action":"saveChannel","kind":"llm","channelID":id,
@@ -472,46 +520,6 @@ impl openless_core::ProviderTransport for ModelListFixture {
             })
         })
     }
-}
-
-#[test]
-fn validate_uses_native_apple_provider_and_request_correlated_result() {
-    let directory = tempfile::tempdir().unwrap();
-    let (handle, context) = open_at(directory.path(), true, Arc::new(MemoryVault::default()));
-    let asr = save(handle, context, "asr", "apple-speech", "");
-    assert_eq!(
-        send(
-            handle,
-            json!({"operation":"control","requestID":"native-validation","action":"validate","kind":"asr","channelID":asr})
-        ),
-        0
-    );
-    let mut saw_start = false;
-    loop {
-        let value = next(context);
-        match value["kind"].as_str() {
-            Some("nativeRequest") => {
-                let result = match value["operation"].as_str() {
-                    Some("speechStart") => {
-                        assert_eq!(value["payload"]["provider"], "apple-speech");
-                        saw_start = true;
-                        Value::Null
-                    }
-                    Some("speechFinish") => json!({"text":"","durationMs":500}),
-                    _ => panic!("unexpected native validation request: {value}"),
-                };
-                reply(handle, &value, result);
-            }
-            Some("controlResult") => {
-                assert!(saw_start);
-                assert_eq!(value["requestID"], "native-validation");
-                assert_eq!(result(value), json!({"ok":true}));
-                break;
-            }
-            _ => {}
-        }
-    }
-    ol_ios_destroy(handle);
 }
 
 #[test]

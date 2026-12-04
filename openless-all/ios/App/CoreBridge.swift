@@ -3,27 +3,7 @@ import OpenLessShared
 
 private nonisolated let delivery = NativeDelivery()
 private nonisolated struct CallbackKind: Decodable { let kind: String }
-private nonisolated let audioSinks = NativeAudioSinks()
-
-/// The C callback must not access MainActor's receivers table for local PCM.
-private nonisolated final class NativeAudioSinks: @unchecked Sendable {
-  typealias Sink = @Sendable (String, Data) -> NativeAudioDisposition
-  private let lock = NSLock()
-  private var sinks: [UInt64: Sink] = [:]
-
-  func set(_ sink: Sink?, token: UInt64) {
-    lock.lock()
-    defer { lock.unlock() }
-    sinks[token] = sink
-  }
-  func get(token: UInt64) -> Sink? {
-    lock.lock()
-    defer { lock.unlock() }
-    return sinks[token]
-  }
-}
-
-struct NativePayload: Decodable { var text: String?; var provider: String? }
+struct NativePayload: Decodable { var text: String? }
 struct CoreResult: Decodable {
   let rawText: String
   let polishedText: String
@@ -73,40 +53,8 @@ private nonisolated let eventCallback: OLCoreEvent = { token, bytes, length in
     }
   }
 }
-private nonisolated let pcmCallback: OLCorePCM = { token, session, bytes, length in
-  guard let bytes, let session, length > 0, length <= 64 * 1024 else { return }
-  let id = String(cString: session)
-  let data = Data(bytes: bytes, count: length)
-  if let sink = audioSinks.get(token: token) {
-    switch sink(id, data) {
-    case .consumed: return
-    case .overflow:
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated {
-          CoreBridge.receivers[token]?.onAudioFailure?(id, "录音超过本地识别容量，已停止本次录音。")
-        }
-      }
-      return
-    case .forwardToMain: break
-    }
-  }
-  switch delivery.reservePCM(token: token, session: id) {
-  case .discard: return
-  case .overflow:
-    DispatchQueue.main.async {
-      MainActor.assumeIsolated {
-        CoreBridge.receivers[token]?.onAudioFailure?(id, "界面处理音频不及时，已停止本次录音，请重试。")
-      }
-    }
-    return
-  case .accept: break
-  }
-  // Only the explicitly selected MainActor Apple backend needs this bounded hop.
-  DispatchQueue.main.async {
-    defer { delivery.releasePCM(token: token, session: id) }
-    MainActor.assumeIsolated { CoreBridge.receivers[token]?.onAudio?(id, data) }
-  }
-}
+// Core owns cloud PCM streaming. Keep the callback slot for the C ABI.
+private nonisolated let pcmCallback: OLCorePCM = { _, _, _, _ in }
 
 final class CoreBridge {
   fileprivate static var receivers: [UInt64: CoreBridge] = [:]
@@ -122,14 +70,7 @@ final class CoreBridge {
   var hasPendingControls: Bool { !controls.isEmpty }
   var onConfigurationMutation: (() -> Void)?
   var onEvent: ((CoreEvent) -> Void)?
-  var onAudio: ((String, Data) -> Void)?
   var onTransportFailure: ((String) -> Void)?
-  var onAudioFailure: ((String, String) -> Void)?
-
-  func setAudioSink(_ sink: (@Sendable (String, Data) -> NativeAudioDisposition)?) {
-    audioSinks.set(sink, token: token)
-  }
-
   private init(handle: UInt64, token: UInt64) {
     self.handle = handle
     self.token = token
@@ -228,7 +169,6 @@ final class CoreBridge {
   }
   func close() async {
     closed = true
-    audioSinks.set(nil, token: token)
     queuedControls.removeAll()
     for id in Array(controls.keys) { completeControl(id, result: .failure(CancellationError())) }
     Self.receivers[token] = nil

@@ -33,8 +33,6 @@ packages:
     path: Packages/OpenLessShared
   KeyboardKit:
     path: .vendor/KeyboardKit
-  LocalSpeech:
-    path: Packages/LocalSpeech
 targets:
   OpenLess:
     type: application
@@ -50,8 +48,6 @@ targets:
       - path: Resources/Licenses
         type: folder
       - path: Resources/KeepAliveCompatibility.json
-      - path: Resources/SenseVoice
-        type: folder
       - path: Resources/PrivacyInfo.xcprivacy
     settings:
       base:
@@ -71,7 +67,6 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         OLAppGroupIdentifier: "$(OL_APP_GROUP)"
         NSMicrophoneUsageDescription: "仅在你点按或按住录音时采集声音，结束后立即释放麦克风。"
-        NSSpeechRecognitionUsageDescription: "使用 Apple 语音识别将你主动录制的声音转换成文字。"
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
         UILaunchScreen:
@@ -86,7 +81,6 @@ targets:
         com.apple.security.application-groups: ["$(OL_APP_GROUP)"]
     dependencies:
       - package: OpenLessShared
-      - package: LocalSpeech
       - target: OpenLessKeyboard
         embed: true
       - target: OpenLessRecordingWidget

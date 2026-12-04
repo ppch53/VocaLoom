@@ -149,23 +149,18 @@ require_file(keyboard / "Prediction/lexicon.sqlite3")
 prediction_manifest = json.loads((keyboard / "Prediction/manifest.json").read_text())
 if hashlib.sha256((keyboard / "Prediction/lexicon.sqlite3").read_bytes()).hexdigest() != prediction_manifest["database_sha256"]:
     parser.error("Packaged prediction dictionary does not match its source manifest")
-# Verify actual product resources, not only the bootstrap download cache.
-for name, expected in {
-    "model.int8.onnx": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
-    "tokens.txt": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
-}.items():
-    path = app / "SenseVoice" / name
-    require_file(path)
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    if digest.hexdigest() != expected:
-        parser.error(f"Bundled SenseVoice checksum mismatch: {path}")
-if (keyboard / "SenseVoice").exists():
-    parser.error("The speech model must not be bundled inside the keyboard")
+if "NSSpeechRecognitionUsageDescription" in info:
+    parser.error("The cloud-only app must not request access to Apple Speech")
+for path in app.rglob("*"):
+    if path.suffix.lower() == ".onnx" or any(name in path.name.lower() for name in ("sensevoice", "onnxruntime", "localspeech")):
+        parser.error(f"Local recognition content is bundled in the cloud-only product: {path}")
+main_executable = app / info["CFBundleExecutable"]
+for command in (["nm", "-g"], ["otool", "-L"]):
+    native = subprocess.check_output(["xcrun", *command, str(main_executable)], text=True)
+    if re.search(r"onnxruntime|sherpa_onnx|\b_?OrtGetApiBase\b", native, re.IGNORECASE):
+        parser.error("The app links a local recognition runtime")
 subprocess.run([sys.executable, str(Path(__file__).with_name("validate-deployment.py")), "--app", str(app)], check=True)
 if args.unsigned_device:
-    print(f"Unsigned device structure verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Declared App Groups, icon, Rime and pinned speech resources passed.")
+    print(f"Unsigned device structure verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Declared App Groups, icon, Rime and cloud-only product checks passed.")
 else:
-    print(f"Product verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Matching App Groups, icon, Rime and pinned local speech resources passed.")
+    print(f"Product verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Matching App Groups, icon, Rime and cloud-only product checks passed.")

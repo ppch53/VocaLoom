@@ -60,7 +60,7 @@ fn style_library_normal_mode_is_read_only_detail_with_raw_default_and_no_editor(
             c,
             json!({"action":"validate","kind":"llm","channelID":"none"})
         )["message"],
-        "developer mode required"
+        "unknown or disabled channelID"
     );
     assert_eq!(
         run(h, c, json!({"action":"capabilitySnapshot"}))["llm"]["enabled"],
@@ -70,7 +70,7 @@ fn style_library_normal_mode_is_read_only_detail_with_raw_default_and_no_editor(
 }
 
 #[test]
-fn style_library_normal_reopen_reenables_raw_without_resetting_style_content() {
+fn style_library_normal_reopen_preserves_style_choices_without_model_credentials() {
     let dir = tempfile::tempdir().unwrap();
     let vault = Arc::new(MemoryVault::default());
     let (h, c) = open_at(dir.path(), true, vault.clone());
@@ -92,14 +92,13 @@ fn style_library_normal_reopen_reenables_raw_without_resetting_style_content() {
         .backend
         .get_style_pack("builtin.raw")
         .unwrap();
-    assert!(raw.enabled);
+    assert!(!raw.enabled);
     assert_eq!(raw.prompt, before.prompt);
     assert_eq!(raw.examples, before.examples);
     assert_eq!(raw.selection_prompt, before.selection_prompt);
     let snapshot = run(h, c, json!({"action":"capabilitySnapshot"}));
-    assert_eq!(snapshot["selectedStyle"]["id"], "builtin.raw");
-    assert_eq!(snapshot["asr"]["providerType"], "ios-sensevoice");
-    assert_eq!(snapshot["llm"]["enabled"], false);
+    assert_eq!(snapshot["selectedStyle"]["id"], "builtin.light");
+    assert_eq!(snapshot["llm"]["enabled"], true);
     assert_eq!(snapshot["llm"]["canAttemptPolish"], false);
     ol_ios_destroy(h);
 }
@@ -456,6 +455,7 @@ fn marketplace_host(dir: &Path, url: &str) -> (u64, u64) {
         Config {
             data_dir: dir.into(),
             developer_mode: false,
+            fixture_asr: true,
         },
         Callbacks {
             event,

@@ -2,7 +2,8 @@ use super::*;
 use openless_core::credentials::*;
 use openless_core::domains::{ProviderKind, ProviderRequest, SelectionPolishRequest};
 use openless_core::events::{BackendEventKind, EventRecvError};
-use openless_core::provider_rules::{provider_descriptor, provider_descriptors};
+use openless_core::provider_rules::provider_descriptors;
+use openless_core::decision::{DecisionSettings, resolve_endpoints};
 use openless_core::settings::{NoopSettingsRuntime, SettingsUpdateOptions};
 use openless_core::shared_types::PipelineMode;
 
@@ -82,6 +83,7 @@ pub(crate) enum ControlAction {
         pipeline_mode: PipelineMode,
         polish_enabled: bool,
     },
+    SaveDecision { settings: DecisionSettings, api_key: Option<String> },
     ListModels {
         kind: ProviderKind,
         #[serde(rename = "channelID")]
@@ -173,8 +175,11 @@ fn extra_accounts(kind: ProviderKind) -> &'static [&'static str] {
 pub(super) fn supported(kind: ProviderKind, provider: &str) -> bool {
     match kind {
         ProviderKind::Asr => {
-            ["ios-sensevoice", "apple-speech"].contains(&provider)
-                || SHARED_CLOUD_ASR_PROVIDER_TYPES.contains(&provider)
+            #[cfg(test)]
+            if provider == super::FIXTURE_ASR {
+                return true;
+            }
+            SHARED_CLOUD_ASR_PROVIDER_TYPES.contains(&provider)
         }
         ProviderKind::Llm => provider != "codex_oauth" && SHARED_CLOUD_LLM_PROVIDER_TYPES.contains(&provider),
         ProviderKind::Omni => SHARED_OMNI_PROVIDER_TYPES.contains(&provider),
@@ -210,7 +215,11 @@ impl Host {
             | ControlAction::TranslationConfiguration | ControlAction::SetTranslationTarget { .. }
             | ControlAction::SetTranslationTargets { .. } | ControlAction::AddTranslationTarget { .. }
             | ControlAction::DeleteTranslationTarget { .. } | ControlAction::ReorderTranslationTargets { .. }
-            | ControlAction::SelectTranslationTarget { .. });
+            | ControlAction::SelectTranslationTarget { .. }
+            | ControlAction::SaveChannel { .. } | ControlAction::SetActive { .. }
+            | ControlAction::UpdateSettings { .. } | ControlAction::SaveDecision { .. }
+            | ControlAction::ListModels { .. } | ControlAction::Validate { .. }
+            | ControlAction::DeleteChannel { .. } | ControlAction::Rewrite { .. });
         if !self.developer_mode && !product_action && !matches!(action, ControlAction::Snapshot) {
             fail("developer mode required");
             return;
@@ -298,15 +307,13 @@ impl Host {
         )
     }
     async fn control_snapshot(&self) -> Result<Value, BackendError> {
-        if !self.developer_mode {
-            return Ok(
-                json!({"developerMode":false,"asr":{"providerType":"ios-sensevoice","nativeProvider":"sensevoice","configured":true},"pipelineMode":"traditional","polishEnabled":false}),
-            );
-        }
         let mut channels = serde_json::Map::new();
         for kind in [ProviderKind::Asr, ProviderKind::Llm] {
             let mut entries = vec![];
             for channel in self.backend.list_channels(channel_kind(kind)).await? {
+                if kind == ProviderKind::Asr && !supported(kind, &channel.provider_type) {
+                    continue;
+                }
                 let configuration = self.configuration(kind, &channel.id).await?;
                 let mut value =
                     serde_json::to_value(&channel).map_err(|_| invalid("invalid channel"))?;
@@ -337,23 +344,21 @@ impl Host {
         let mut descriptors = vec![];
         for kind in [ProviderKind::Asr, ProviderKind::Llm, ProviderKind::Omni] {
             for descriptor in provider_descriptors(kind) {
+                if kind == ProviderKind::Asr && !supported(kind, descriptor.provider_type.as_str()) {
+                    continue;
+                }
                 let mut value =
                     serde_json::to_value(&descriptor).map_err(|_| invalid("invalid descriptor"))?;
                 value["supported"] = json!(supported(kind, descriptor.provider_type.as_str()));
                 descriptors.push(value);
             }
         }
-        let mut sensevoice =
-            serde_json::to_value(provider_descriptor(ProviderKind::Asr, "apple-speech").unwrap())
-                .unwrap();
-        sensevoice["providerType"] = json!("ios-sensevoice");
-        sensevoice["labelKey"] = json!("SenseVoice (iOS)");
-        sensevoice["validationProbe"] = json!("unsupported");
-        sensevoice["supported"] = json!(true);
-        descriptors.push(sensevoice);
         let preferences = self.backend.get_preferences();
+        let decision_key = self.backend.read_credential(CredentialKey::new(
+            CredentialNamespace::Application, None, DECISION_API_KEY_ACCOUNT,
+        )?).await?.is_some_and(|value| !value.expose_secret().trim().is_empty());
         Ok(
-            json!({"developerMode":true,"preferences":preferences,"polishEnabled":preferences.active_style_pack_id != "builtin.raw", "channels":channels,"active":{"asr":self.backend.active_provider(ProviderSlot::Asr).await?,"llm":self.backend.active_provider(ProviderSlot::Llm).await?,"omni":self.backend.active_provider(ProviderSlot::Omni).await?},"providerDescriptors":descriptors,"omniConfigurations":omni,"credentialsStatus":self.backend.get_credentials_status().await?}),
+            json!({"developerMode":self.developer_mode,"preferences":preferences,"polishEnabled":preferences.active_style_pack_id != "builtin.raw", "channels":channels,"active":{"asr":self.backend.active_provider(ProviderSlot::Asr).await?,"llm":self.backend.active_provider(ProviderSlot::Llm).await?,"omni":self.backend.active_provider(ProviderSlot::Omni).await?},"providerDescriptors":descriptors,"omniConfigurations":omni,"credentialsStatus":self.backend.get_credentials_status().await?,"decisionKeyConfigured":decision_key}),
         )
     }
     pub(super) async fn control(&self, action: ControlAction) -> Result<Value, BackendError> {
@@ -379,7 +384,7 @@ impl Host {
             ControlAction::StyleLibrary => self.style_library(),
             ControlAction::StyleDetail { id } => self.style_detail(&id),
             ControlAction::SetStyleEnabled { id, enabled } => self.set_style_enabled(&id, enabled),
-            ControlAction::ActivateStyle { id } => self.activate_style(&id),
+            ControlAction::ActivateStyle { id } => self.activate_style(&id).await,
             ControlAction::RemoveStyle { id } => self.remove_style(&id),
             ControlAction::ImportStyleArchive { staged_file_name } => self.import_style_archive(&staged_file_name),
             ControlAction::MarketplaceList { query, sort, limit } => self.marketplace_list(query, sort, limit).await,
@@ -479,6 +484,21 @@ impl Host {
             ControlAction::SetVocabularyEnabled { id, enabled } => {
                 vocabulary_bridge::invalidate_entry(self.vocabulary_metadata_directory()?, &id)?;
                 self.backend.set_vocabulary_enabled(&id, enabled)?; Ok(json!({}))
+            }
+            ControlAction::SaveDecision { settings, api_key } => {
+                resolve_endpoints(settings.protocol, &settings.base_url)?;
+                let mut preferences = self.backend.get_preferences();
+                preferences.decision_settings = settings;
+                self.backend.update_settings(
+                    preferences, SettingsUpdateOptions::STRICT, &NoopSettingsRuntime,
+                )?;
+                if let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) {
+                    self.backend.set_credential(
+                        CredentialKey::new(CredentialNamespace::Application, None, DECISION_API_KEY_ACCOUNT)?,
+                        SecretValue::new(api_key),
+                    ).await?;
+                }
+                Ok(json!({}))
             }
             ControlAction::SaveChannel {
                 kind,

@@ -7,8 +7,6 @@
 "API 地址" = "API address";
 "ASR 先转写；只有主动启用 LLM 后才进行文字后处理。" = "ASR transcribes first. Text post-processing runs only after you explicitly enable the LLM.";
 "ASR、LLM、自定义 API 与处理管线" = "ASR, LLM, custom APIs and processing pipeline";
-"Apple Speech · 系统" = "Apple Speech · System";
-"Apple 将管理中英混合识别所需的系统语音资源。下载大小由系统提供，建议连接无线网络。准备资源不会开始录音。" = "Apple manages the system speech resources needed for Chinese-English mixed recognition. The system provides the download size; Wi-Fi is recommended. Preparing resources does not start recording.";
 "Core" = "Core";
 "Core 已保存配置；未验证云服务、模型或权限。" = "Core saved the configuration. Cloud services, models and permissions have not been verified.";
 "Core 已保存，但刷新失败；请刷新后再操作。\n" = "Core saved, but refresh failed. Refresh before continuing.\n";
@@ -28,12 +26,8 @@
 "LLM 提供商" = "LLM provider";
 "OpenLess" = "OpenLess";
 "OpenLessPersonal" = "OpenLessPersonal";
-"SenseVoice Small · 本地" = "SenseVoice Small · Local";
-"SenseVoice Small · 本机识别" = "SenseVoice Small · On-device recognition";
 "interface.account.timing.format" = "About %ld seconds remaining; checks at least %ld seconds apart.";
 "interface.archive.cleanup.format" = "Temporary ZIP cleanup failed: %@";
-"interface.asr.developer.format" = "%@. You configure the provider and processing mode.";
-"interface.asr.local.format" = "%@. Standard mode uses local ASR only, without LLM post-processing.";
 "interface.capability.format" = "Core capability status: %@";
 "interface.copy.format" = "Copy %@";
 "interface.duration.hoursMinutes.format" = "%ldh %ldm";
@@ -50,7 +44,6 @@
 "。提供商和处理模式由你配置。" = ". You configure the provider and processing mode.";
 "。普通模式仅本地 ASR，不经过 LLM 后处理。" = ". Standard mode uses local ASR only, without LLM post-processing.";
 "下一项" = "Next";
-"下载并准备" = "Download and prepare";
 "下载并安装此风格？" = "Download and install this style?";
 "下载并安装独立副本" = "Download and install a separate copy";
 "不会自动写入其他输入框。" = "Will not automatically write to other text fields.";
@@ -156,7 +149,6 @@
 "启用 LLM 后处理" = "Enable LLM post-processing";
 "启用词条" = "Enable entry";
 "启用语音" = "Enable speech";
-"在主应用中运行；键盘不加载模型、不打开麦克风。SenseVoice 使用已打包资源，Apple 为可选系统识别器。" = "Runs in the app. The keyboard does not load models or open the microphone. SenseVoice uses bundled resources; Apple is an optional system recognizer.";
 "在服务商设置中配置 LLM 后可用。重新润色仅生成预览，不覆盖原文。" = "Available after configuring an LLM in provider settings. Re-polishing only generates a preview without overwriting the original.";
 "在概览中启用语音，完成授权和资源准备后再主动开始。启用本身不会录音。轻点开始、再次轻点结束，也可以按住说话。" = "Enable speech in Overview, grant permission and prepare resources, then start explicitly. Enabling does not record. Tap to start and tap again to finish, or hold to speak.";
 "在系统设置 → 通用 → 键盘中添加 OpenLess，然后在输入框长按地球键切换。基础中文和英文打字不需要完全访问；共享偏好和语音控制需要。" = "Add OpenLess in Settings → General → Keyboard, then hold the globe key in a text field to switch. Basic Chinese and English typing does not need Full Access; shared preferences and voice control do.";
@@ -288,11 +280,8 @@
 "日期" = "Date";
 "时长" = "Duration";
 "时间未知" = "Unknown time";
-"普通模式使用打包的 SenseVoice 本地模型，不需要服务商密钥。隐藏式跨应用免跳转尚未实现。" = "Standard mode uses the bundled SenseVoice local model without provider keys. Hidden, switch-free recording across apps is not implemented.";
 "普通模式固定本地 ASR，不使用这里的 LLM 或云端配置。需要桌面 OAuth 环境的提供商未开放。" = "Standard mode uses local ASR only, without these LLM or cloud settings. Providers requiring desktop OAuth are not available.";
-"普通模式在本机识别。开发者模式下，主应用会按你的配置向所选提供商发送主动录制的声音或主动请求处理的文字。历史保存在本机，只有点击“复制”才写入剪贴板。" = "Standard mode recognizes speech locally. In developer mode, the app sends audio you actively record or text you request to process to your configured provider. History stays on this device. Only tapping Copy writes to the clipboard.";
 "普通模式：可以导入和管理；只允许激活原文风格。" = "Standard mode: import and manage styles; only raw-text styles can be activated.";
-"暂不下载" = "Not now";
 "更多 ›" = "More ›";
 "更多符号" = "More symbols";
 "更新由 Core 能力决定。" = "Updates depend on Core capabilities.";
@@ -307,7 +296,6 @@
 "未生成文字，点按查看详情" = "No text generated. Tap for details";
 "未登录" = "Not signed in";
 "未识别到文字" = "No text recognized";
-"本地 SenseVoice、KeyboardKit 与 Rime" = "Local SenseVoice, KeyboardKit and Rime";
 "本进程的设备登录已核实显示名；数字身份尚未解析，不能用作同步身份。远端凭据仍可能过期或撤销。" = "Device sign-in in this process verified the display name only. The numeric identity is unresolved and cannot be used for sync. Remote credentials may still expire or be revoked.";
 "来源按 Core 词典规则分类，不代表具体设备或添加者。词条保存在本机；Rime 学习词典与加密云同步尚不可用。" = "Sources follow Core dictionary classification, not a specific device or author. Entries stay on this device; Rime learning dictionary and encrypted cloud sync are not available yet.";
 "来源未知" = "Unknown source";
@@ -376,7 +364,6 @@
 "添加词条" = "Add entry";
 "添加键盘" = "Add keyboard";
 "清空历史" = "Clear history";
-"清空本机识别历史及其录音？" = "Clear local recognition history and its recordings?";
 "火山引擎" = "Volcengine";
 "点击刷新读取已安装风格。" = "Tap Refresh to read installed styles.";
 "点击右下角加号，添加常用人名或术语。" = "Tap the plus button at the bottom right to add common names or terms.";
@@ -466,7 +453,6 @@
 "语音识别 ASR" = "Speech recognition ASR";
 "语音需要“允许完全访问”\n基础打字不受影响" = "Speech requires Allow Full Access\nBasic typing is unaffected";
 "请先允许当前识别方式需要的麦克风和语音权限。" = "Allow the microphone and speech permissions required by the current recognizer first.";
-"请先在主应用下载系统语音资源。" = "Download system speech resources in the app first.";
 "请先打开 OpenLess" = "Open OpenLess first";
 "请先打开 OpenLess 启用识别。\n后台免跳转尚未实现。" = "Open OpenLess to enable recognition first.\nSwitch-free background recording is not implemented.";
 "请先结束录音、识别或提供商请求。" = "Finish the recording, recognition or provider request first.";
@@ -547,7 +533,6 @@
 "隐藏式免跳转 · 实验" = "Hidden, switch-free recording · Experimental";
 "隐藏式免跳转尚未实现，开启完全访问并不代表后台录音已可用。" = "Hidden, switch-free recording is not implemented. Enabling Full Access does not make background recording available.";
 "隐藏式免跳转尚未通过真机验证。不会用常驻麦克风、可见小窗或收边拉手替代。" = "Hidden, switch-free recording has not been verified on a physical device. An always-on microphone, visible floating window or edge handle will not be used as a substitute.";
-"需要下载系统语音资源" = "System speech resources need downloading";
 "音频处理未能跟上输入，已停止录音，请重试。" = "Audio processing could not keep up with input. Recording stopped; try again.";
 "音频管线发生错误，已停止录音" = "Audio pipeline error; recording stopped";
 "音频设备或系统会话发生变化，已停止录音，不会自动重开。" = "The audio device or system session changed. Recording stopped and will not restart automatically.";
@@ -728,7 +713,6 @@
 "帮助与关于" = "Help and About";
 "录音保存在本机。识别成功后清理；未完成的录音可播放、导出或随历史删除，不参与词典同步。" = "Recordings are stored on this device and removed after successful recognition. Unfinished recordings can be played, exported, or deleted with their history. They are not included in dictionary sync.";
 "打开系统设置 → 通用 → 键盘" = "Open Settings → General → Keyboard";
-"普通模式在本机识别。使用自配模型时，会向所选提供商发送你主动录制的声音或请求处理的文字。历史保存在本机；点击“复制”才写入剪贴板。" = "Normal mode recognizes speech on this device. With custom models, recordings and text you explicitly submit are sent to your chosen provider. History stays on this device. The clipboard is written only when you tap Copy.";
 "添加新键盘 → OpenLess" = "Add New Keyboard → OpenLess";
 "添加步骤" = "Setup steps";
 "识别已就绪" = "Speech recognition is ready";
@@ -759,7 +743,6 @@
 "正在处理…" = "Processing…";
 "正在准备…" = "Preparing…";
 "先在 App 中完成麦克风授权和语音准备，再主动开始录音。轻点开始，再次轻点结束。" = "Allow microphone access and prepare speech in the app first. Tap to start recording and tap again to finish.";
-"普通模式使用本机 SenseVoice 模型，无需服务商密钥。" = "Standard mode uses SenseVoice on your device, with no provider key required.";
 "系统密码框和不支持第三方键盘的应用无法使用 OpenLess。" = "OpenLess cannot be used in system password fields or apps that do not allow third-party keyboards.";
 "风格、翻译与帮写" = "Styles, translation and writing";
 "在风格库查看、导入或安装市场风格，从详情选择使用。翻译和帮写需要先配置支持的文字模型；帮写结果预览后确认插入。" = "Browse, import or install marketplace styles in the style library, then select one from its details. Translation and writing require a supported text model. Preview writing results and confirm insertion.";
@@ -877,7 +860,6 @@
 "连接成功" = "Connected";
 "修改后请先保存，再测试连接。" = "Save your changes before testing the connection.";
 "在此设备上识别声音。" = "Recognize speech on this device.";
-"使用本机识别？" = "Use on-device recognition?";
 "设置自定义模型？" = "Set up custom models?";
 "可添加语音和文字模型，密钥保存在此设备。" = "Add voice and text models. Keys are stored on this device.";
 "统计暂时无法载入。" = "Statistics could not be loaded.";
@@ -899,7 +881,6 @@
 "尚未开启" = "Not enabled";
 "使用音频模型" = "Use audio model";
 "暂不可用" = "Unavailable";
-"默认在本机识别声音。" = "Speech is recognized on this device by default.";
 "在个人主页登录 GitHub。同步暂不可用。" = "Sign in with GitHub on your profile. Sync is unavailable.";
 "在风格页打开文字模型设置，可添加你使用的服务。密钥保存在此设备。" = "Open text model settings from Styles to add a service. Keys are stored on this device.";
 "本地语音识别与中文键盘" = "On-device speech recognition and Chinese keyboard";
@@ -1054,3 +1035,11 @@
 "音色与房间调整" = "Tone and room adjustments";
 "音频设置暂不可用，请稍后重试。" = "Audio settings are unavailable. Please retry later.";
 "频谱减法" = "Spectral subtraction";
+"云端服务与模型" = "Cloud services and models";
+"请先配置云端语音服务。" = "Configure a cloud voice provider first.";
+"自动学词模型" = "Vocabulary learning model";
+"Decision 模型" = "Decision model";
+"切换开发者模式时会重新加载应用及其独立设置。" = "Switching developer mode reloads the app with its separate settings.";
+"录音与请求处理的文字会发送给你在云端服务与模型中选择的提供商。历史保存在本机；点击“复制”才写入剪贴板。" = "Audio you record and text you submit go to the provider selected in Cloud Services and Models. History stays on this device. Tap Copy to write to the clipboard.";
+"先配置云端语音服务，再授权麦克风。" = "Set up a cloud voice provider, then grant microphone access.";
+"清空本机识别历史及其录音？" = "Clear local recognition history and its recordings?";

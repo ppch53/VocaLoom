@@ -5,7 +5,7 @@ struct HelpView: View {
     Form {
       Section("开始说话") {
         Text("先在 App 中完成麦克风授权和语音准备，再主动开始录音。轻点开始，再次轻点结束。")
-        Text("默认在本机识别声音。")
+        Text("请先配置云端语音服务。")
       }
       Section("系统录音") {
         SystemRecordingInstructions()

@@ -27,18 +27,17 @@ Both modes retain the voice toolbar, processing styles, translation, and system 
 
 Chinese composition uses librime with a bounded rime-ice dictionary. Candidates expand into a grid; users can select Chinese candidates or explicitly confirm the typed Latin letters. English uses an offline frequency/context dictionary, `UITextChecker`, and the supplementary `UILexicon`. These are the input engines used by this extension, rather than the system keyboard's complete prediction model. Supplementary entries stay in memory. Key sounds use `UIDevice.playInputClick()`; haptic and sound preferences remain configurable.
 
-Normal speech recognition uses bundled SenseVoice Small int8. Developer settings can select Apple Speech or configure Core ASR/LLM/Omni providers. Recognition language is separate from typing language. Translation and polishing depend on the configured processing provider. Preparing voice access does not start recording.
+Choose a cloud ASR or audio model in **Cloud services and models** before preparing voice access. The same screen configures optional LLM and Decision models. Recognition language is separate from typing language. Translation and polishing depend on the configured processing provider. Preparing voice access does not start recording.
 
 ## Build from source
 
-Requirements: an Apple silicon Mac, Xcode 27 with its command-line tools selected, Python 3, CMake, Git, and Rustup. Bootstrap installs Rust 1.99.0 and the two iOS targets, and pins native dependencies and XcodeGen. Downloaded speech artifacts and prediction sources are checksum-verified.
+Requirements: an Apple silicon Mac, Xcode 27 with its command-line tools selected, Python 3, CMake, Git, and Rustup. Bootstrap installs Rust 1.99.0 and the two iOS targets, and pins native dependencies and XcodeGen. Downloaded prediction sources are checksum-verified.
 
 Desktop sources under `openless-all/app/` follow `beta` unchanged. `scripts/prepare-core.py` copies the checked-in Core into the ignored `CoreHost/.build/core-source/` directory and applies `CoreHost/Patches/ios-input-contracts.patch` there. The iOS Rust workspace builds and tests that copy. The patch adds the mobile input contracts without changing the Core used by desktop, Android, or Linux. Bootstrap, tests, native builds, and license collection prepare the copy automatically; incompatible upstream changes fail patch validation.
 
 ```sh
 cd openless-all/ios
 ./scripts/bootstrap.sh
-./scripts/bootstrap-local-speech.sh
 ./scripts/build-rime.sh
 ./scripts/build-core.sh
 python3 scripts/collect-rust-licenses.py
@@ -83,7 +82,6 @@ Unit checks cover shared contracts, preferences, delivery, the mobile Core and R
 | `RecordingWidget/` | Recording controls and Live Activity views |
 | `PlatformShared/` | Shared native controls and container access |
 | `Packages/OpenLessShared/` | Versioned mailbox, preferences, gestures, and delivery contracts |
-| `Packages/LocalSpeech/` | SenseVoice runtime adapter used by the app |
 | `CoreHost/` | iOS Rust workspace, C ABI, and isolated Core source patch |
 | `RimeBridge/` | Objective-C++ composition and vocabulary bridge |
 | `Resources/` | Brand assets, localization, input schemas, privacy manifest, and licenses |
@@ -92,6 +90,6 @@ Unit checks cover shared contracts, preferences, delivery, the mobile Core and R
 
 Credentials stay in the main app's Keychain. The App Group carries bounded commands and results, not raw audio. Typing data and Rime learning stay in the keyboard container; supplementary system words are not persisted. Result insertion validates the current document and records delivery to prevent stale replay.
 
-Dependency sources are pinned in `bootstrap.sh`, `bootstrap-local-speech.sh`, and `build-predictions.py`. Preserve `Resources/Licenses/` when distributing the app. `collect-rust-licenses.py` refreshes attribution from the locked runtime dependency graph.
+Dependency sources are pinned in `bootstrap.sh` and `build-predictions.py`. Preserve `Resources/Licenses/` when distributing the app. `collect-rust-licenses.py` refreshes attribution from the locked runtime dependency graph.
 
 Generated frameworks, models, compiled dictionaries, logs, screenshots, signing configuration, and IPA archives are excluded from Git. Source assets, fixtures, lockfiles, and dependency notices are part of the project.

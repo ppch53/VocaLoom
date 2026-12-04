@@ -77,7 +77,6 @@ jobs:
           bash scripts/bootstrap.sh
           "$(bash scripts/resolve-xcodegen.sh)" --version
           rustup run 1.99.0 rustc --version
-          bash scripts/bootstrap-local-speech.sh
       - name: Build Rime and test composition
         run: |
           bash scripts/build-rime.sh host

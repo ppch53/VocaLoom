@@ -205,14 +205,14 @@ impl CredentialStore for IosCredentialStore {
             preferences.multimodal_pipeline_enabled,
             preferences.pipeline_mode,
         );
+        let asr_configured = crate::control::supported(openless_core::domains::ProviderKind::Asr, &asr_type)
+            && provider_rules::asr_configured(&asr_type, &configuration, None);
+        #[cfg(test)]
+        let asr_configured = asr_configured || asr_type == crate::FIXTURE_ASR;
         let status = CredentialsStatus {
             active_asr_provider: asr,
             active_llm_provider: llm,
-            asr_configured: provider_rules::asr_configured(
-                &asr_type,
-                &configuration,
-                (asr_type == "ios-sensevoice").then_some(true),
-            ),
+            asr_configured,
             llm_configured: provider_rules::llm_configured(&llm_type, &configuration),
             omni_configured: pipeline_mode == openless_core::shared_types::PipelineMode::Multimodal
                 && provider_rules::omni_configured(&omni, &configuration),

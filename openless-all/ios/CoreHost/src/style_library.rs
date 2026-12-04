@@ -143,13 +143,12 @@ impl Host {
         }
         Ok(json!({"pack":self.backend.set_style_pack_enabled(id, enabled)?}))
     }
-    pub(super) fn activate_style(&self, id: &str) -> Result<Value, BackendError> {
-        // Ordinary mode remains bundled local/raw, including after imports.
+    pub(super) async fn activate_style(&self, id: &str) -> Result<Value, BackendError> {
         if !self.developer_mode && id != "builtin.raw" {
-            return Err(error(
-                BackendErrorCode::PermissionDenied,
-                "developer mode required for LLM styles",
-            ));
+            let status = self.backend.get_credentials_status().await?;
+            if !status.llm_configured || status.pipeline_mode != PipelineMode::Traditional {
+                return Err(error(BackendErrorCode::PermissionDenied, "configure a cloud text model before activating this style"));
+            }
         }
         Ok(json!({"pack":self.backend.activate_style_pack(id)?}))
     }
@@ -190,7 +189,7 @@ impl Host {
         let prefs = self.backend.get_preferences();
         let status = self.backend.get_credentials_status().await?;
         let selected = self.backend.get_style_pack(&prefs.active_style_pack_id)?;
-        let enabled = self.developer_mode && prefs.active_style_pack_id != "builtin.raw";
+        let enabled = prefs.active_style_pack_id != "builtin.raw";
         let channel_id = self.backend.active_provider(ProviderSlot::Llm).await?;
         let channel = self
             .backend
@@ -228,7 +227,7 @@ impl Host {
         let pipeline_mode =
             effective_pipeline_mode(prefs.multimodal_pipeline_enabled, prefs.pipeline_mode);
         let traditional = pipeline_mode == PipelineMode::Traditional;
-        let provider_ready = self.developer_mode && traditional && configured && provider_supported;
+        let provider_ready = traditional && configured && provider_supported;
         let can_attempt = enabled && provider_ready && selected.enabled;
         let choices = Targets::load(&self.translation_directory)?;
         let can_translate = provider_ready && choices.order.iter()
@@ -246,11 +245,9 @@ impl Host {
         };
         Ok(
             json!({"schemaVersion":1,"developerMode":self.developer_mode,
-            "localRaw":{"available":true,"asrProviderType":"ios-sensevoice","requiresCloudCredentials":false,
-                "availabilityMeaning":"registeredNativeRoute","verification":"nativeAdapterNotProbed"},
             "pipelineMode":pipeline_mode,"credentialsStatus":status,
             "asr":{"providerType":status.active_asr_provider,"configured":status.asr_configured,"verification":"notRecorded"},
-            "omni":{"enabled":self.developer_mode && !traditional,"configured":status.omni_configured,
+            "omni":{"enabled":!traditional,"configured":status.omni_configured,
                 "providerType":self.backend.active_provider(ProviderSlot::Omni).await?,
                 "verification":"notRecorded","modelAvailability":"unknown","entitlement":"unknown"},
             "selectedStyle":{"id":selected.id,"name":selected.name,"baseMode":selected.base_mode,
@@ -263,7 +260,7 @@ impl Host {
                 "canAttemptHelpWrite":can_attempt,
                 "verification":"notRecorded","modelAvailability":"unknown","entitlement":"unknown"},
             "translation":translation_configuration(&prefs, &choices),
-            "verificationLimits":["No request is made by this snapshot", "Configured credentials do not prove model access, entitlement or network availability", "validate is developer-only and its result is not persisted; SenseVoice validation is unsupported", "recommendedModel is advisory, not a model permission grant"]}),
+            "verificationLimits":["No request is made by this snapshot", "Configured credentials do not prove model access, entitlement or network availability", "Validation results are not persisted", "recommendedModel is advisory, not a model permission grant"]}),
         )
     }
 }

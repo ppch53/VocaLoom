@@ -2,7 +2,21 @@ import Foundation
 import Combine
 
 struct DeveloperConfiguration: Decodable {
-  struct Preferences: Decodable { let pipelineMode: String; let multimodalPipelineEnabled: Bool }
+  struct Decision: Decodable, Equatable {
+    let protocolID: String
+    let baseUrl: String
+    let model: String
+    let supportsAudio: Bool?
+    enum CodingKeys: String, CodingKey {
+      case protocolID = "protocol"
+      case baseUrl, model, supportsAudio
+    }
+  }
+  struct Preferences: Decodable {
+    let pipelineMode: String
+    let multimodalPipelineEnabled: Bool
+    let decisionSettings: Decision
+  }
   struct Channels: Decodable { let asr: [DeveloperChannel]; let llm: [DeveloperChannel] }
   struct Active: Decodable { let asr: String; let llm: String; let omni: String }
   struct Credentials: Decodable { let asrConfigured: Bool; let llmConfigured: Bool; let omniConfigured: Bool }
@@ -14,7 +28,9 @@ struct DeveloperConfiguration: Decodable {
   let providerDescriptors: [DeveloperProvider]
   let omniConfigurations: [DeveloperChannel]
   let credentialsStatus: Credentials
+  let decisionKeyConfigured: Bool
   var isOmni: Bool { preferences.multimodalPipelineEnabled && preferences.pipelineMode == "multimodal" }
+  var cloudVoiceConfigured: Bool { isOmni ? credentialsStatus.omniConfigured : credentialsStatus.asrConfigured }
   var activeASR: DeveloperChannel? { channels.asr.first { $0.id == active.asr } }
 }
 struct DeveloperProvider: Decodable, Identifiable, Hashable {
@@ -28,8 +44,6 @@ struct DeveloperProvider: Decodable, Identifiable, Hashable {
   var id: String { kind + ":" + providerType }
   var title: String {
     switch providerType {
-    case "ios-sensevoice": "SenseVoice Small · 本地"
-    case "apple-speech": "Apple Speech · 系统"
     case "custom", "openai-compatible": "自定义兼容 API"
     case "custom_responses": "自定义 Responses API"
     case "custom_messages": "自定义 Messages API"

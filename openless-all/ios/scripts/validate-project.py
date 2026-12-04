@@ -22,7 +22,7 @@ for name, target in targets.items():
     assert str(target.get("deploymentTarget", global_floor)) == "18.0", f"{name} must require iOS 18.0"
     assert str(target.get("settings", {}).get("base", {}).get("IPHONEOS_DEPLOYMENT_TARGET", global_floor)) == "18.0"
 widget_target = targets["OpenLessRecordingWidget"]
-assert widget_target["dependencies"] == [{"package": "OpenLessShared"}], "Widget must not depend on LocalSpeech or native Core"
+assert widget_target["dependencies"] == [{"package": "OpenLessShared"}], "Widget must depend only on OpenLessShared"
 allowed_widget_sources = {
     "RecordingWidget", "PlatformShared/RecordingActivityIntent.swift",
     "PlatformShared/KeyboardHostIntent.swift", "PlatformShared/SharedContainer.swift",
@@ -34,8 +34,8 @@ for source in widget_target["sources"]:
     if path == "Resources":
         assert source.get("includes") == ["en.lproj/**", "zh-Hans.lproj/**"]
 assert widget_target["settings"]["base"]["APPLICATION_EXTENSION_API_ONLY"] is True
-for package in ["OpenLessShared", "LocalSpeech"]:
-    assert ".iOS(.v18)" in (root / "Packages" / package / "Package.swift").read_text()
+assert ".iOS(.v18)" in (root / "Packages/OpenLessShared/Package.swift").read_text()
+assert "LocalSpeech" not in spec["packages"]
 app = plist("App-Info.plist")
 keyboard = plist("Keyboard-Info.plist")
 widget = plist("RecordingWidget-Info.plist")
@@ -47,6 +47,7 @@ for metadata in [app, keyboard, widget]:
     assert metadata["CFBundleShortVersionString"] == "$(MARKETING_VERSION)"
     assert metadata["CFBundleVersion"] == "$(CURRENT_PROJECT_VERSION)"
 assert app["NSMicrophoneUsageDescription"]
+assert "NSSpeechRecognitionUsageDescription" not in app
 assert app["UIBackgroundModes"] == ["audio"]
 extension = keyboard["NSExtension"]
 assert extension["NSExtensionPointIdentifier"] == "com.apple.keyboard-service"

@@ -110,18 +110,21 @@ struct SettingsView: View {
       }
       if matches("语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer") {
       Section("语音识别") {
+        NavigationLink { DeveloperSettingsView(controller: controller) } label: {
+          SettingsLabel("云端服务与模型", symbol: "cloud")
+        }.accessibilityIdentifier("openCloudModels")
         NavigationLink {
           NativeAudioSettingsView(core: controller.styleLibraryCore, blocked: controller.styleLibraryActivityBusy)
         } label: { SettingsLabel("语音增强", symbol: "waveform.path") }
           .accessibilityIdentifier("audioEnhancementSettings")
         AdaptiveRow(title: controller.speechPrepared ? "识别已就绪" : "准备语音识别", icon: "waveform") {
           Button(controller.preparing ? "准备中…" : "准备") {
-            Task { await controller.prepareSpeech(allowDownload: false) }
+            Task { await controller.prepareSpeech() }
           }
-          .disabled(controller.preparing || controller.snapshot.phase.isBusy || !controller.coreReady)
+          .disabled(controller.preparing || controller.snapshot.phase.isBusy || !controller.coreReady || !controller.cloudVoiceConfigured)
         }
         DisclosureGroup {
-          Text(interfacePreferences.localizer.asrDescription(controller.asrTitle, developerMode: controller.developerMode))
+          Text(controller.asrTitle)
             .font(.subheadline).foregroundStyle(.secondary)
         } label: { SettingsLabel("识别方式", symbol: "cpu") }
       }
@@ -139,11 +142,6 @@ struct SettingsView: View {
         }
         NavigationLink { LicenseView() } label: {
           SettingsLabel("开源许可", symbol: "doc.text")
-        }
-        if controller.developerMode {
-          NavigationLink { DeveloperSettingsView(controller: controller) } label: {
-            SettingsLabel("开发者模式", symbol: "curlybraces")
-          }.accessibilityIdentifier("openDeveloperSettings")
         }
       }
       }
@@ -174,7 +172,7 @@ struct SettingsView: View {
         Task { await controller.reloadDeveloperMode(!controller.developerMode) }
       }
     } message: {
-      Text("开发者模式可配置语音、文字模型与 API；切换时会重新加载应用。")
+      Text("切换开发者模式时会重新加载应用及其独立设置。")
     }
   }
   private func matches(_ keywords: String) -> Bool {
@@ -354,17 +352,13 @@ struct StyleLibrarySettingsDestination: View {
   @ObservedObject var controller: AppController
   @ObservedObject var productLibrary: ProductLibrary
   @ObservedObject var developer: DeveloperSettings
-  let onOpenStyles: (() -> Void)?
   let section: Binding<StyleLibrarySection>?
   @State private var localSection = StyleLibrarySection.library
-  @SceneStorage("openless.resumeStyleModelSetup") private var resumeModelSetup = false
   @State private var showModels = false
-  @State private var showEnableModels = false
   @State private var loadingModels = false
   @State private var configurationRevision = 0
-  init(controller: AppController, onOpenStyles: (() -> Void)? = nil, section: Binding<StyleLibrarySection>? = nil) {
+  init(controller: AppController, section: Binding<StyleLibrarySection>? = nil) {
     self.controller = controller
-    self.onOpenStyles = onOpenStyles
     self.section = section
     self.productLibrary = controller.library
     self.developer = controller.developer
@@ -373,32 +367,13 @@ struct StyleLibrarySettingsDestination: View {
     StyleLibraryView(core: controller.styleLibraryCore,
       isBusy: controller.styleLibraryActivityBusy || productLibrary.busy || developer.busy,
       section: section ?? $localSection, configurationRevision: configurationRevision,
-      onConfigureModels: {
-        if controller.developerMode { openModelsWithFreshSnapshot() }
-        else { showEnableModels = true }
-      })
+      onConfigureModels: { openModelsWithFreshSnapshot() })
       .sheet(isPresented: $showModels, onDismiss: { configurationRevision += 1 }) {
         NavigationStack {
           DeveloperSettingsView(controller: controller)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { showModels = false } } }
         }
       }
-      .alert("开启开发者模式？", isPresented: $showEnableModels) {
-        Button("取消", role: .cancel) {}
-        Button("开启并配置") {
-          resumeModelSetup = true
-          onOpenStyles?()
-          Task {
-            await controller.reloadDeveloperMode(true)
-            if !controller.developerMode { resumeModelSetup = false }
-          }
-        }
-      } message: {
-        Text("添加文字模型后，即可使用翻译和 AI 风格。")
-      }
-      .onAppear { resumePendingModelSetup() }
-      .onChange(of: controller.coreReady) { _ in resumePendingModelSetup() }
-      .onChange(of: controller.restarting) { _ in resumePendingModelSetup() }
   }
   private func openModelsWithFreshSnapshot() {
     guard !loadingModels else { return }
@@ -407,14 +382,9 @@ struct StyleLibrarySettingsDestination: View {
     Task {
       await developer.refresh()
       loadingModels = false
-      guard controller.runtimeID == epoch, controller.developerMode, !controller.restarting else { return }
+      guard controller.runtimeID == epoch, !controller.restarting else { return }
       showModels = true
     }
-  }
-  private func resumePendingModelSetup() {
-    guard resumeModelSetup, controller.developerMode, controller.coreReady, !controller.restarting else { return }
-    resumeModelSetup = false
-    openModelsWithFreshSnapshot()
   }
 }
 
@@ -495,7 +465,7 @@ private struct PrivacyView: View {
       Section("输入与文字") {
         Label("不自动读写剪贴板", systemImage: "doc.on.clipboard")
         Label("键盘不联网，不上传输入内容", systemImage: "keyboard")
-        Text("普通模式在本机识别。使用自配模型时，会向所选提供商发送你主动录制的声音或请求处理的文字。历史保存在本机；点击“复制”才写入剪贴板。")
+        Text("录音与请求处理的文字会发送给你在云端服务与模型中选择的提供商。历史保存在本机；点击“复制”才写入剪贴板。")
           .font(.footnote).foregroundStyle(.secondary)
       }
       Section("系统限制") {
@@ -507,7 +477,7 @@ private struct PrivacyView: View {
 }
 
 private struct LicenseView: View {
-  let names = ["KeyboardKit", "sherpa-onnx", "onnxruntime", "librime", "rime-ice", "SymSpell", "prediction-data", "pinyin-simp", "boost", "marisa-trie", "yaml-cpp", "leveldb", "opencc", "rapidjson", "darts", "OpenLess"]
+  let names = ["KeyboardKit", "librime", "rime-ice", "SymSpell", "prediction-data", "pinyin-simp", "boost", "marisa-trie", "yaml-cpp", "leveldb", "opencc", "rapidjson", "darts", "OpenLess"]
   var body: some View {
     List(names, id: \.self) { name in
       NavigationLink(name) {

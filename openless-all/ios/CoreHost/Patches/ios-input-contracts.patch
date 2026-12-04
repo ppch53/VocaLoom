@@ -1,5 +1,5 @@
 diff --git a/crates/openless-core/src/api.rs b/crates/openless-core/src/api.rs
-index 34c84b6..fe88ca7 100644
+index 34c84b6..45cfd4b 100644
 --- a/crates/openless-core/src/api.rs
 +++ b/crates/openless-core/src/api.rs
 @@ -2604,6 +2604,8 @@ pub struct AsrUsage {
@@ -20,121 +20,7 @@ index 34c84b6..fe88ca7 100644
  }
  
  struct VoiceActivationHandoffGuard {
-@@ -8243,10 +8245,42 @@ impl OpenLessBackend {
-         self.start_reserved_dictation(reservation, options).await
-     }
- 
-+    /// Capture using one explicitly registered native route and the unmodified
-+    /// built-in Raw prompt. This never selects a cloud fallback or mutates styles.
-+    pub async fn start_local_raw_dictation(
-+        &self,
-+        native_provider: &str,
-+        insert_text: bool,
-+    ) -> Result<SessionId, BackendError> {
-+        let provider = crate::credentials::ProviderType::new(native_provider.to_string())?;
-+        let options = DictationStartOptions {
-+            insert_text,
-+            ..Default::default()
-+        };
-+        let reservation =
-+            self.reserve_dictation_session(insert_text, options.output_target, None)?;
-+        self.start_reserved_dictation_with_raw_provider(
-+            reservation,
-+            options,
-+            Some(provider.as_str()),
-+        )
-+        .await
-+    }
-+
-     async fn start_reserved_dictation(
-         &self,
-         reservation: DictationReservation,
-         options: DictationStartOptions,
-+    ) -> Result<SessionId, BackendError> {
-+        self.start_reserved_dictation_with_raw_provider(reservation, options, None)
-+            .await
-+    }
-+
-+    async fn start_reserved_dictation_with_raw_provider(
-+        &self,
-+        reservation: DictationReservation,
-+        options: DictationStartOptions,
-+        raw_provider: Option<&str>,
-     ) -> Result<SessionId, BackendError> {
-         let DictationReservation {
-             session_id,
-@@ -8263,14 +8297,25 @@ impl OpenLessBackend {
-                 return Err(error);
-             }
-         }
--        let context = match self
--            .capture_dictation_context_with_host(
--                &options,
--                DictationContextPurpose::Dictation,
--                host_context.as_ref(),
--            )
--            .await
--        {
-+        let captured = match raw_provider {
-+            Some(provider) => async {
-+                let context = self.capture_local_raw_context(&options, provider)?;
-+                // Resolve the explicit adapter before capture; this route has no fallback.
-+                Arc::clone(&self.deps.dictation_engine)
-+                    .prepare_transcription(session_id, Arc::new(context.clone()))
-+                    .await?;
-+                Ok(context)
-+            }.await,
-+            None => {
-+                self.capture_dictation_context_with_host(
-+                    &options,
-+                    DictationContextPurpose::Dictation,
-+                    host_context.as_ref(),
-+                )
-+                .await
-+            }
-+        };
-+        let context = match captured {
-             Ok(context) => Arc::new(context),
-             Err(error) => {
-                 self.schedule_pending_audio_capture_discard(pending_capture.take());
-@@ -9852,6 +9897,36 @@ impl OpenLessBackend {
-         }
-     }
- 
-+    fn capture_local_raw_context(
-+        &self,
-+        options: &DictationStartOptions,
-+        provider: &str,
-+    ) -> Result<DictationContext, BackendError> {
-+        let preferences = self.get_preferences();
-+        let hotwords = self
-+            .vocabulary
-+            .list()?
-+            .into_iter()
-+            .filter(|entry| entry.enabled)
-+            .map(|entry| entry.phrase)
-+            .collect();
-+        let style = crate::style_packs::builtin_style_pack_for_mode(crate::types::PolishMode::Raw);
-+        let mut context = DictationContext::capture(
-+            &preferences,
-+            &style,
-+            DictationProviderInvocations::new(
-+                crate::dictation_context::ProviderInvocation::for_provider(provider),
-+                crate::dictation_context::ProviderInvocation::for_provider("raw-unused-llm"),
-+                crate::dictation_context::ProviderInvocation::for_provider("raw-unused-omni"),
-+            ),
-+            hotwords,
-+            Vec::new(),
-+            options,
-+        );
-+        context.pipeline_mode = crate::shared_types::PipelineMode::Traditional;
-+        Ok(context)
-+    }
-+
-     async fn capture_dictation_context(
-         &self,
-         options: &DictationStartOptions,
-@@ -13331,6 +13406,48 @@ mod tests {
+@@ -13331,6 +13333,48 @@ mod tests {
          let _ = std::fs::remove_dir_all(data_dir);
      }
  

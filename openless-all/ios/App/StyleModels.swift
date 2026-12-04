@@ -90,7 +90,9 @@ struct StyleCapabilities: Decodable {
   let developerMode: Bool
   let pipelineMode: String
   let llm: LLM
-  func canActivate(_ style: InstalledStyle) -> Bool { style.isRaw || developerMode }
+  func canActivate(_ style: InstalledStyle) -> Bool {
+    style.isRaw || developerMode || (pipelineMode == "traditional" && llm.configured && llm.providerSupported)
+  }
   func canChangeEnabled(_ style: InstalledStyle) -> Bool { developerMode || !style.isRaw }
 }
 

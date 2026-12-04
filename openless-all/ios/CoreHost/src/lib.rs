@@ -1,6 +1,7 @@
 //! The iOS host owns only native adapters and executor/FFI lifetime.
 //! Session, cancellation, history and insertion orchestration remain in Core.
 use futures_util::future::BoxFuture;
+#[cfg(test)]
 use openless_core::credentials::{ChannelKind, ChannelMutation, ProviderSlot};
 use openless_core::provider_registry::{
     DictationEngineRouter, TextPolisherRouter, TranscriptionRouter,
@@ -58,6 +59,10 @@ mod library_tests;
 mod vocabulary_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod fixture_transcriber;
+#[cfg(test)]
+const FIXTURE_ASR: &str = "fixture-asr";
 
 type EventCallback = extern "C" fn(u64, *const u8, usize);
 type PCMCallback = extern "C" fn(u64, *const c_char, *const u8, usize);
@@ -74,6 +79,7 @@ fn cancelled() -> BackendError {
 #[derive(Clone, Copy)]
 struct Callbacks {
     event: EventCallback,
+    #[cfg(test)]
     audio: PCMCallback,
     context: u64,
 }
@@ -88,6 +94,7 @@ struct Broker {
     callbacks: Mutex<Option<Callbacks>>,
     pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, BackendError>>>>,
     captures: Mutex<HashMap<SessionId, Arc<Capture>>>,
+    #[cfg(test)]
     partials: Mutex<HashMap<SessionId, Arc<dyn TextStreamSink>>>,
     closed: AtomicBool,
 }
@@ -160,6 +167,7 @@ impl Broker {
         *self.callbacks.lock().unwrap() = None;
         self.abort_pending();
         self.captures.lock().unwrap().clear();
+        #[cfg(test)]
         self.partials.lock().unwrap().clear();
     }
 }
@@ -231,89 +239,6 @@ impl ActiveRecording for Recording {
     }
 }
 
-struct NativeTranscriber(Arc<Broker>);
-struct NativeSpeechSession {
-    broker: Arc<Broker>,
-    id: SessionId,
-}
-impl TranscriptionEngine for NativeTranscriber {
-    fn start(
-        &self,
-        id: SessionId,
-        context: Arc<DictationContext>,
-        partials: Arc<dyn TextStreamSink>,
-    ) -> BoxFuture<'static, Result<Arc<dyn TranscriptionSession>, BackendError>> {
-        let broker = self.0.clone();
-        Box::pin(async move {
-            let provider = match context.asr.provider_type.as_str() {
-                "ios-sensevoice" => "sensevoice",
-                "apple-speech" => "apple-speech",
-                _ => {
-                    return Err(error(
-                        BackendErrorCode::Unsupported,
-                        "unknown native speech provider",
-                    ))
-                }
-            };
-            broker.partials.lock().unwrap().insert(id, partials);
-            if let Err(err) = broker
-                .request("speechStart", id, json!({"provider":provider}))
-                .await
-            {
-                broker.partials.lock().unwrap().remove(&id);
-                return Err(err);
-            }
-            Ok(Arc::new(NativeSpeechSession { broker, id }) as Arc<dyn TranscriptionSession>)
-        })
-    }
-}
-impl AudioConsumer for NativeSpeechSession {
-    fn consume_pcm_chunk(&self, pcm: &[u8]) {
-        let callback = *self.broker.callbacks.lock().unwrap();
-        if let Some(callback) = callback {
-            let id = CString::new(self.id.to_string()).unwrap();
-            (callback.audio)(callback.context, id.as_ptr(), pcm.as_ptr(), pcm.len());
-        }
-    }
-}
-impl TranscriptionSession for NativeSpeechSession {
-    fn finish(&self) -> BoxFuture<'static, Result<TranscriptOutput, BackendError>> {
-        let broker = self.broker.clone();
-        let id = self.id;
-        Box::pin(async move {
-            let result = broker.request("speechFinish", id, Value::Null).await;
-            broker.partials.lock().unwrap().remove(&id);
-            let result = result?;
-            let text = result["text"].as_str().ok_or_else(|| {
-                error(
-                    BackendErrorCode::InvalidArgument,
-                    "invalid transcription response",
-                )
-            })?;
-            if text.len() > 128 * 1024 {
-                return Err(error(
-                    BackendErrorCode::InvalidArgument,
-                    "transcript too large",
-                ));
-            }
-            Ok(TranscriptOutput {
-                text: text.into(),
-                duration_ms: result["durationMs"].as_u64().unwrap_or(0),
-            })
-        })
-    }
-    fn cancel(&self) -> BoxFuture<'static, Result<(), BackendError>> {
-        let broker = self.broker.clone();
-        let id = self.id;
-        Box::pin(async move {
-            broker.partials.lock().unwrap().remove(&id);
-            broker
-                .request("speechCancel", id, Value::Null)
-                .await
-                .map(|_| ())
-        })
-    }
-}
 struct KeyboardInserter(Arc<Broker>);
 struct KeyboardInsertion {
     broker: Arc<Broker>,
@@ -383,6 +308,9 @@ struct Config {
     data_dir: PathBuf,
     #[serde(default)]
     developer_mode: bool,
+    #[cfg(test)]
+    #[serde(default)]
+    fixture_asr: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -414,6 +342,7 @@ enum Command {
     },
     History,
     ClearHistory,
+    #[cfg(test)]
     Transcript {
         #[serde(rename = "sessionID")]
         session: SessionId,
@@ -487,6 +416,7 @@ impl Host {
                 result?;
                 self.dispatch(Command::History)?;
             }
+            #[cfg(test)]
             Command::Transcript { session, text } => {
                 if text.len() > 128 * 1024 {
                     return Err(error(
@@ -556,35 +486,28 @@ fn create_with_marketplace(
         callbacks: Mutex::new(Some(callbacks)),
         pending: Mutex::new(HashMap::new()),
         captures: Mutex::new(HashMap::new()),
+        #[cfg(test)]
         partials: Mutex::new(HashMap::new()),
         closed: AtomicBool::new(false),
     });
-    runtime.block_on(async {
-        let channels = credentials.list_channels(ChannelKind::Asr).await?;
-        if channels.is_empty() || !config.developer_mode {
-            let native = channels
-                .into_iter()
-                .find(|c| c.provider_type == "ios-sensevoice");
-            let id = match native {
-                Some(channel) => channel.id,
-                None => match credentials
-                    .mutate_channel(ChannelMutation::Create {
+    #[cfg(test)]
+    if config.fixture_asr {
+        runtime.block_on(async {
+            let channels = credentials.list_channels(ChannelKind::Asr).await?;
+            if channels.is_empty() {
+                if let openless_core::credentials::ChannelMutationResult::Created(id) =
+                    credentials.mutate_channel(ChannelMutation::Create {
                         kind: ChannelKind::Asr,
-                        provider_type: "ios-sensevoice".into(),
-                        name: "SenseVoice (iOS)".into(),
-                    })
-                    .await?
+                        provider_type: FIXTURE_ASR.into(),
+                        name: "Fixture ASR".into(),
+                    }).await?
                 {
-                    openless_core::credentials::ChannelMutationResult::Created(id) => id,
-                    _ => return Err(error(BackendErrorCode::Internal, "native channel missing")),
-                },
-            };
-            credentials
-                .set_active_provider(ProviderSlot::Asr, id)
-                .await?;
-        }
-        Ok::<_, BackendError>(())
-    })?;
+                    credentials.set_active_provider(ProviderSlot::Asr, id).await?;
+                }
+            }
+            Ok::<_, BackendError>(())
+        })?;
+    }
     let has_saved_preferences = config.data_dir.join("preferences.json").is_file();
     config.data_dir = std::fs::canonicalize(&config.data_dir)
         .map_err(|_| error(BackendErrorCode::Persistence, "data directory is unavailable"))?;
@@ -599,23 +522,12 @@ fn create_with_marketplace(
         prefs.pipeline_mode = openless_core::shared_types::PipelineMode::Traditional;
         prefs.multimodal_pipeline_enabled = false;
     }
-    if !config.developer_mode {
-        // Core reconciles disabled selections to another enabled style. Keep
-        // ordinary mode raw even when this data root was used by a developer.
-        if !repos.style_packs.get("builtin.raw")?.enabled {
-            repos.style_packs.set_enabled("builtin.raw", true)?;
-        }
-        prefs.active_asr_provider = "ios-sensevoice".into();
-        prefs.default_mode = PolishMode::Raw;
-        prefs.active_style_pack_id = "builtin.raw".into();
-        prefs.pipeline_mode = openless_core::shared_types::PipelineMode::Traditional;
-        prefs.multimodal_pipeline_enabled = false;
-    }
     // iOS never streams insertion or performs desktop hardware side effects.
     // Do not overwrite developer channel/style/pipeline choices on reload.
     prefs.streaming_insert = false;
     prefs.streaming_insert_save_clipboard = false;
     prefs.stable_transcription_enabled = false;
+    prefs.local_asr_fallback_enabled = false;
     prefs.record_audio_for_debug = false;
     prefs.auto_update_check = false;
     prefs.audio_cue_on_record = false;
@@ -633,9 +545,8 @@ fn create_with_marketplace(
     for provider in SHARED_CLOUD_ASR_PROVIDER_TYPES {
         transcription.register(*provider, cloud_asr.clone())?;
     }
-    let native = Arc::new(NativeTranscriber(broker.clone()));
-    transcription.register("ios-sensevoice", native.clone())?;
-    transcription.register("apple-speech", native)?;
+    #[cfg(test)]
+    transcription.register(FIXTURE_ASR, Arc::new(fixture_transcriber::FixtureTranscriber(broker.clone())))?;
     let polisher = Arc::new(TextPolisherRouter::default());
     let cloud_llm = Arc::new(SharedCloudTextPolisher::new(credentials.clone()));
     for provider in SHARED_CLOUD_LLM_PROVIDER_TYPES.iter().filter(|&&provider| provider != "codex_oauth") {
@@ -669,7 +580,7 @@ fn create_with_marketplace(
         spawner,
         Arc::new(control_tests::ModelListFixture),
     );
-    deps.services.provider = Arc::new(provider_service.with_native_transcription(transcription.clone()));
+    deps.services.provider = Arc::new(provider_service);
     // Constructing the public marketplace service performs no request.
     deps.marketplace_config = Some(marketplace);
     deps.services.configure_auxiliary_runtime(polisher.clone(), transcription);
@@ -685,7 +596,7 @@ fn create_with_marketplace(
         platform: PlatformCapabilities {
             platform: "ios".into(),
             supports_ime_input: true,
-            supports_local_asr: true,
+            supports_local_asr: false,
             supports_in_app_dictation: true,
             ..Default::default()
         },
@@ -744,7 +655,7 @@ pub unsafe extern "C" fn ol_ios_create(
     context: u64,
 ) -> u64 {
     std::panic::catch_unwind(|| {
-        let (Some(config), Some(event), Some(audio)) =
+        let (Some(config), Some(event), Some(_audio)) =
             (unsafe { json_input::<Config>(data, len) }, event, audio)
         else {
             return 0;
@@ -753,7 +664,8 @@ pub unsafe extern "C" fn ol_ios_create(
             config,
             Callbacks {
                 event,
-                audio,
+                #[cfg(test)]
+                audio: _audio,
                 context,
             },
         )

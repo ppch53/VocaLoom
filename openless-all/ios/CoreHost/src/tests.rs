@@ -58,6 +58,7 @@ fn opened() -> (u64, u64, tempfile::TempDir) {
         Config {
             data_dir: directory.path().to_path_buf(),
             developer_mode: false,
+            fixture_asr: true,
         },
         Callbacks {
             event,

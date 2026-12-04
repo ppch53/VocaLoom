@@ -2,13 +2,11 @@ import AVFoundation
 import Foundation
 
 nonisolated enum VoiceFailure: Error, LocalizedError, Sendable {
-  case permission, unsupportedLanguage, assetsMissing, bufferOverflow, cancelled, format
+  case permission, bufferOverflow, cancelled, format
   case recognition(String)
   var errorDescription: String? {
     switch self {
-    case .permission: "请先允许当前识别方式需要的麦克风和语音权限。"
-    case .unsupportedLanguage: "这台设备尚不支持中英混合自动识别。"
-    case .assetsMissing: "请先在主应用下载系统语音资源。"
+    case .permission: "请允许麦克风访问"
     case .bufferOverflow: "音频处理未能跟上输入，已停止录音，请重试。"
     case .cancelled: "录音已取消。"
     case .format: "当前音频设备格式不可用，请更换输入设备后重试。"
