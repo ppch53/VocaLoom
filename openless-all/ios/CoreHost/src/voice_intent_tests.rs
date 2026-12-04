@@ -214,7 +214,7 @@ fn translation_from_raw_uses_any_effective_target_and_empty_output_never_inserts
             assert_eq!(event["result"]["polishedText"], "translated fixture");
             assert_eq!(event["result"]["inserted"], "notRequested");
         }
-        assert_eq!(owner.backend.get_preferences().active_style_pack_id, "builtin.raw");
+        assert_eq!(owner.runtime_style_id(), "builtin.raw");
         ol_ios_destroy(h); server.join().unwrap();
     }
 }

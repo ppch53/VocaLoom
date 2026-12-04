@@ -106,6 +106,17 @@ fn staged_archive(directory: &Path, name: &str) -> Result<Vec<u8>, BackendError>
 }
 
 impl Host {
+    pub(super) fn runtime_style_id(&self) -> String {
+        let preferred = self.backend.get_preferences().active_style_pack_id;
+        if self.initial_raw_style.load(std::sync::atomic::Ordering::Acquire)
+            || !self.backend.get_style_pack(&preferred).is_ok_and(|style| style.enabled)
+        {
+            "builtin.raw".into()
+        } else {
+            preferred
+        }
+    }
+
     pub(super) fn style_staging_directory(&self) -> Result<PathBuf, BackendError> {
         prepare_staging(
             self.recordings_directory
@@ -114,8 +125,8 @@ impl Host {
         )
     }
     pub(super) fn style_library(&self) -> Result<Value, BackendError> {
-        let prefs = self.backend.get_preferences();
-        let packs: Vec<_> = self.backend.list_style_packs(&prefs.active_style_pack_id)?
+        let active_id = self.runtime_style_id();
+        let packs: Vec<_> = self.backend.list_style_packs(&active_id)?
             .into_iter().map(|pack| json!({
                 "id":pack.id,"name":pack.name,"description":pack.description,
                 "version":pack.version,"kind":pack.kind,"baseMode":pack.base_mode,
@@ -123,7 +134,7 @@ impl Host {
                 "originPackId":pack.origin_pack_id,"originAuthorLogin":pack.origin_author_login
             })).collect();
         Ok(
-            json!({"packs":packs,"activeStylePackId":prefs.active_style_pack_id,
+            json!({"packs":packs,"activeStylePackId":active_id,
             "archive":{"format":"zip","maxCompressedBytes":STYLE_PACK_ARCHIVE_MAX_COMPRESSED_BYTES,
                 "stagingDirectory":self.style_staging_directory()?},
             "editorSupported":false,"updateSupported":false,"repeatImportBehavior":"uniqueId"}),
@@ -131,7 +142,7 @@ impl Host {
     }
     pub(super) fn style_detail(&self, id: &str) -> Result<Value, BackendError> {
         let mut pack = self.backend.get_style_pack(id)?;
-        pack.active = self.backend.get_preferences().active_style_pack_id == id;
+        pack.active = self.runtime_style_id() == id;
         let runtime = self.backend.preview_style_pack_runtime(&pack);
         Ok(json!({"pack":pack,"runtime":runtime}))
     }
@@ -189,8 +200,9 @@ impl Host {
     pub(super) async fn capability_snapshot(&self) -> Result<Value, BackendError> {
         let prefs = self.backend.get_preferences();
         let status = self.backend.get_credentials_status().await?;
-        let selected = self.backend.get_style_pack(&prefs.active_style_pack_id)?;
-        let enabled = prefs.active_style_pack_id != "builtin.raw";
+        let active_id = self.runtime_style_id();
+        let selected = self.backend.get_style_pack(&active_id)?;
+        let enabled = active_id != "builtin.raw";
         let channel_id = self.backend.active_provider(ProviderSlot::Llm).await?;
         let channel = self
             .backend

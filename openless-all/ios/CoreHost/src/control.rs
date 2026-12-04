@@ -365,7 +365,7 @@ impl Host {
             CredentialNamespace::Application, None, DECISION_API_KEY_ACCOUNT,
         )?).await?.is_some_and(|value| !value.expose_secret().trim().is_empty());
         Ok(
-            json!({"developerMode":self.developer_mode,"preferences":preferences,"polishEnabled":preferences.active_style_pack_id != "builtin.raw", "channels":channels,"active":{"asr":self.backend.active_provider(ProviderSlot::Asr).await?,"llm":self.backend.active_provider(ProviderSlot::Llm).await?,"omni":self.backend.active_provider(ProviderSlot::Omni).await?},"providerDescriptors":descriptors,"omniConfigurations":omni,"credentialsStatus":self.backend.get_credentials_status().await?,"decisionKeyConfigured":decision_key}),
+            json!({"developerMode":self.developer_mode,"preferences":preferences,"polishEnabled":self.runtime_style_id() != "builtin.raw", "channels":channels,"active":{"asr":self.backend.active_provider(ProviderSlot::Asr).await?,"llm":self.backend.active_provider(ProviderSlot::Llm).await?,"omni":self.backend.active_provider(ProviderSlot::Omni).await?},"providerDescriptors":descriptors,"omniConfigurations":omni,"credentialsStatus":self.backend.get_credentials_status().await?,"decisionKeyConfigured":decision_key}),
         )
     }
     pub(super) async fn control(&self, action: ControlAction) -> Result<Value, BackendError> {
@@ -391,7 +391,11 @@ impl Host {
             ControlAction::StyleLibrary => self.style_library(),
             ControlAction::StyleDetail { id } => self.style_detail(&id),
             ControlAction::SetStyleEnabled { id, enabled } => self.set_style_enabled(&id, enabled),
-            ControlAction::ActivateStyle { id } => self.activate_style(&id).await,
+            ControlAction::ActivateStyle { id } => {
+                let result = self.activate_style(&id).await?;
+                self.initial_raw_style.store(false, Ordering::Release);
+                Ok(result)
+            }
             ControlAction::RemoveStyle { id } => self.remove_style(&id),
             ControlAction::ImportStyleArchive { staged_file_name } => self.import_style_archive(&staged_file_name),
             ControlAction::MarketplaceList { query, sort, limit } => self.marketplace_list(query, sort, limit).await,
@@ -600,21 +604,21 @@ impl Host {
                 pipeline_mode,
                 polish_enabled,
             } => {
+                let was_raw = self.runtime_style_id() == "builtin.raw";
                 let mut preferences = self.backend.get_preferences();
                 preferences.pipeline_mode = pipeline_mode;
                 preferences.multimodal_pipeline_enabled = pipeline_mode == PipelineMode::Multimodal;
-                if !polish_enabled {
-                    preferences.active_style_pack_id = "builtin.raw".into();
-                    preferences.default_mode = PolishMode::Raw;
-                } else if preferences.active_style_pack_id == "builtin.raw" {
-                    preferences.active_style_pack_id = "builtin.light".into();
-                    preferences.default_mode = PolishMode::Light;
+                let style_changed = polish_enabled == was_raw;
+                if style_changed {
+                    preferences.active_style_pack_id = if polish_enabled { "builtin.light" } else { "builtin.raw" }.into();
+                    preferences.default_mode = if polish_enabled { PolishMode::Light } else { PolishMode::Raw };
                 }
                 let outcome = self.backend.update_settings(
                     preferences,
                     SettingsUpdateOptions::STRICT,
                     &NoopSettingsRuntime,
                 )?;
+                if style_changed { self.initial_raw_style.store(false, Ordering::Release); }
                 serde_json::to_value(outcome).map_err(|_| invalid("invalid settings result"))
             }
             ControlAction::ListModels { kind, channel_id } => {

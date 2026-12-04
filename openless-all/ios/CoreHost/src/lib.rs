@@ -12,6 +12,8 @@ use openless_core::{
 };
 mod dictation_input_context;
 mod return_learning;
+#[cfg(test)]
+mod mobile_sync_scope;
 mod account_sync;
 mod control;
 mod credentials;
@@ -372,6 +374,7 @@ struct Host {
     return_learning: Mutex<return_learning::ReturnLearning>,
     executor: Handle,
     developer_mode: bool,
+    initial_raw_style: AtomicBool,
     translation_directory: PathBuf,
     recordings_directory: PathBuf,
     control_busy: AtomicBool,
@@ -525,29 +528,6 @@ fn create_with_marketplace(
         .map_err(|_| error(BackendErrorCode::Persistence, "data directory is unavailable"))?;
     translation_targets::migrate(&config.data_dir)?;
     let repos = BackendRepositories::open(&config.data_dir)?;
-    let mut prefs: UserPreferences = repos.preferences.get();
-    if !has_saved_preferences {
-        // Entering developer mode does not opt the user into an unconfigured
-        // LLM. Later explicit choices remain untouched on every reload.
-        prefs.default_mode = PolishMode::Raw;
-        prefs.active_style_pack_id = "builtin.raw".into();
-        prefs.pipeline_mode = openless_core::shared_types::PipelineMode::Traditional;
-        prefs.multimodal_pipeline_enabled = false;
-    }
-    // iOS never streams insertion or performs desktop hardware side effects.
-    // Do not overwrite developer channel/style/pipeline choices on reload.
-    prefs.streaming_insert = false;
-    prefs.streaming_insert_save_clipboard = false;
-    prefs.stable_transcription_enabled = false;
-    prefs.local_asr_fallback_enabled = false;
-    prefs.record_audio_for_debug = false;
-    prefs.auto_update_check = false;
-    prefs.audio_cue_on_record = false;
-    prefs.mute_during_recording = false;
-    prefs.silence_auto_stop_enabled = false;
-    prefs.selection_polish_output_mode =
-        openless_core::shared_types::SelectionPolishOutputMode::PreviewConfirm;
-    repos.preferences.set(prefs)?;
     let spawner = Arc::new(Spawner(runtime.handle().clone()));
     let transcription = Arc::new(TranscriptionRouter::default());
     let cloud_asr = Arc::new(SharedCloudTranscriptionEngine::with_task_spawner(
@@ -635,6 +615,7 @@ fn create_with_marketplace(
         return_learning: Mutex::new(Default::default()),
         executor: runtime.handle().clone(),
         developer_mode,
+        initial_raw_style: AtomicBool::new(!has_saved_preferences),
         translation_directory,
         recordings_directory,
         control_busy: AtomicBool::new(false),

@@ -95,6 +95,7 @@ impl Host {
         }
         let mut options = DictationStartOptions {
             insert_text: insert,
+            style_pack_id: Some(self.runtime_style_id()),
             ..Default::default()
         };
         let Some(intent) = intent else {
