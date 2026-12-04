@@ -1,3 +1,30 @@
+[data-ol-android-pages] .ol-page-header > :first-child,
+[data-ol-android-pages] .ol-page-header-actions {
+  flex: 1 1 100% !important;
+  min-width: 0;
+}
+
+[data-ol-android-pages] .ol-page-header-actions button,
+.ol-android-setup button,
+.ol-android-setup input:not([type='checkbox']):not([type='radio']),
+.ol-android-setup select {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+[data-ol-android-pages],
+.ol-android-setup {
+  overflow-wrap: break-word;
+}
+
+[data-ol-android-pages] .ol-seg-item {
+  min-height: 44px;
+  padding-inline: 8px;
+}
+
+.ol-android-setup h1:focus {
+  outline: none;
+}
 /* Utility-app motion: native scrolling, short local feedback, no perpetual page effects. */
 h1,
 h2,

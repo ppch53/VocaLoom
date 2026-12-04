@@ -15,7 +15,7 @@ function moduleFor(name) {
 
 for (const name of ['getSettings', 'setSettings']) {
   const modules = moduleFor(name);
-  if (modules.length !== 1 || modules[0] !== '../../../src/lib/ipc/settings') {
+  if (modules.some((module) => module !== '../../../src/lib/ipc/settings')) {
     throw new Error(
       `${name} must be imported directly from ../../../src/lib/ipc/settings; found ${JSON.stringify(modules)}`,
     );

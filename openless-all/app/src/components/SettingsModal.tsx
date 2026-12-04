@@ -13,6 +13,7 @@ import { SavedToast } from './SavedToast';
 import { useSavedToastListener } from '../lib/savedEvent';
 import { openExternal } from '../lib/ipc';
 import { getPlatformCapabilities, getCachedPlatformCapabilities } from '../lib/platform';
+import { androidSettingsCopy } from '@android/lib/androidSettingsCopy';
 import { useMobileLayout, useConservativeLayout } from '../lib/useMobileLayout';
 import type { OS } from './WindowChrome';
 import {
@@ -65,7 +66,7 @@ export function SettingsModal({
   initialSettingsSection,
   closing = false,
 }: SettingsModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // The provider form's writes settle before close/section switch (async saves don't
   // lose drafts); the revision counter excludes credential content.
   const providerForm = useProviderForm();
@@ -117,19 +118,28 @@ export function SettingsModal({
       onClose();
     });
   };
+  const platform = platformCaps?.platform ?? (os === 'android' ? 'android' : undefined);
+  const android = platform === 'android';
+  const androidCopy = android ? androidSettingsCopy(i18n.resolvedLanguage) : undefined;
+  const title = (id: SettingsSectionId) =>
+    id === 'advanced' && androidCopy ? androidCopy.advancedTitle : t(`modal.sections.${id}`);
+  const description = (id: SettingsSectionId) =>
+    androidCopy && id !== 'shortcuts' ? androidCopy.androidDescriptions[id] : t(`modal.descriptions.${id}`);
   const supportsShortcuts = platformCaps?.supportsDesktopHotkey ?? os !== 'android';
-  const sections = visibleSettingsSections(supportsShortcuts, platformCaps?.platform).map(
+  const sections = visibleSettingsSections(supportsShortcuts, platform).map(
     (item) => ({
       ...item,
-      title: t(`modal.sections.${item.id}`),
-      description: t(`modal.descriptions.${item.id}`),
-      keywords: t(`modal.searchKeywords.${item.id}`),
+      title: title(item.id),
+      description: description(item.id),
+      keywords: androidCopy && item.id !== 'shortcuts'
+        ? androidCopy.androidSearchKeywords[item.id]
+        : t(`modal.searchKeywords.${item.id}`),
     }),
   );
   const searching = query.trim().length > 0;
   const results = searchSettingsSections(sections, query);
   const testingFeaturesEnabled = prefs?.testingFeaturesEnabled === true;
-  const advancedPages = visibleAdvancedPages(platformCaps?.platform, os, testingFeaturesEnabled);
+  const advancedPages = visibleAdvancedPages(platform, os, testingFeaturesEnabled);
   const activeAdvancedPage =
     section === 'advanced' && !searching
       ? advancedPages.find((page) => page.id === advancedPage)
@@ -138,12 +148,12 @@ export function SettingsModal({
     ? t('modal.searchResults')
     : activeAdvancedPage
       ? t(activeAdvancedPage.titleKey)
-      : t(`modal.sections.${section}`);
+      : title(section);
   const contentDescription = searching
     ? t('modal.searchCount', { count: results.length })
     : activeAdvancedPage
       ? t(`modal.advancedPages.${activeAdvancedPage.id}`)
-      : t(`modal.descriptions.${section}`);
+      : description(section);
 
   useEffect(() => {
     let cancelled = false;
@@ -455,7 +465,7 @@ export function SettingsModal({
                   );
                 })}
               </nav>
-              {!mobile && <HelpLinks android={platformCaps?.platform === 'android'} />}
+              {!mobile && <HelpLinks android={android} />}
             </aside>
             <div
               ref={setChannelContainer}
@@ -700,7 +710,7 @@ export function SettingsModal({
                       )}
                       {section === 'about' && <AboutTab />}
                     </div>
-                    {mobile && !searching && <HelpLinks android={platformCaps?.platform === 'android'} />}
+                    {mobile && !searching && <HelpLinks android={android} />}
                   </TransitionViewport>
                 </div>
               </ChannelEditorHostContext.Provider>

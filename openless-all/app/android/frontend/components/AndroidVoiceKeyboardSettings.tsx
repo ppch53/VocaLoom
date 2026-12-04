@@ -11,6 +11,7 @@ export function AndroidVoiceKeyboardSettings() {
       <Btn
         size="sm"
         icon="keyboard"
+        style={{ minHeight: 44 }}
         onClick={() => {
           setFailed(false);
           void openAndroidKeyboardSettings().catch(() => setFailed(true));

@@ -2153,7 +2153,7 @@ export const ko: typeof zhCN = {
       androidShizukuRequestPermission: '권한 요청',
       androidShizukuRecover: '접근성 복구',
       androidShizukuRecoverConfirm:
-        'Shizuku로 OpenLess 접근성 서비스를 다시 활성화할까요? 쓰기 시점에 활성화된 서비스는 병합됩니다. 전역 스위치가 꺼져 있으면 활성화 시 등록된 다른 서비스도 함께 시작될 수 있습니다.',
+        'Shizuku로 VocaLoom 접근성 서비스를 다시 활성화할까요? 쓰기 시점에 활성화된 서비스는 병합됩니다. 전역 스위치가 꺼져 있으면 활성화 시 등록된 다른 서비스도 함께 시작될 수 있습니다.',
       androidShizukuYes: '예',
       androidShizukuNo: '아니오',
       androidShizukuAccessibilityOperational: '접근성이 등록되어 실행 중입니다.',
@@ -2172,7 +2172,7 @@ export const ko: typeof zhCN = {
         unsupported_backend:
           '이 Shizuku 백엔드는 너무 오래되었습니다. Shizuku 또는 Sui를 v11 이상으로 업데이트하세요.',
         not_running: 'Shizuku가 실행 중이 아닙니다. 먼저 Shizuku 또는 Sui를 시작하세요.',
-        not_authorized: 'Shizuku가 승인되지 않았습니다. OpenLess 권한을 부여하세요.',
+        not_authorized: 'Shizuku가 승인되지 않았습니다. VocaLoom 권한을 부여하세요.',
         binder_dead: 'Shizuku 연결이 끊어졌습니다. Shizuku를 다시 시작하세요.',
         authorized_operational: 'Shizuku 승인됨. 접근성이 실행 중입니다.',
         authorized_registered_stale: 'Shizuku 승인됨. 접근성은 등록되었지만 실행되지 않습니다.',
@@ -2186,7 +2186,7 @@ export const ko: typeof zhCN = {
         granted: 'Shizuku 권한이 부여되었습니다.',
         denied: 'Shizuku 권한이 거부되었습니다.',
         permission_permanently_denied:
-          'Shizuku 권한이 차단되었습니다. Shizuku를 열어 OpenLess를 수동으로 허용하세요.',
+          'Shizuku 권한이 차단되었습니다. Shizuku를 열어 VocaLoom를 수동으로 허용하세요.',
         launched: 'Shizuku 승인 화면을 열었습니다.',
         launch_failed: 'Shizuku 승인 화면을 열 수 없습니다.',
         open_shizuku: 'Shizuku 관리자를 열었습니다.',
@@ -2312,7 +2312,7 @@ export const ko: typeof zhCN = {
         'fcitx5 플러그인으로 텍스트 전송. 스트리밍 입력은 enigo + XTest 키 합성 사용.',
       windowsCompositionInputLabel: '실시간 원문을 입력창에 표시 (Windows)',
       windowsCompositionInputDesc:
-        '녹음 중 인식된 텍스트를 밑줄이 그어진 조합 텍스트로 입력창에 표시하고, 완료되면 최종 결과로 바꿉니다. OpenLess TSF 입력 구성 요소와 TSF를 지원하는 앱이 필요합니다.',
+        '녹음 중 인식된 텍스트를 밑줄이 그어진 조합 텍스트로 입력창에 표시하고, 완료되면 최종 결과로 바꿉니다. VocaLoom TSF 입력 구성 요소와 TSF를 지원하는 앱이 필요합니다.',
       streamingInsertSaveClipboardLabel: '클립보드에 저장',
       streamingInsertSaveClipboardHint:
         '삽입 성공 후 최종 텍스트를 클립보드에 기록하여 Cmd+V 로 다시 붙여넣을 수 있게 합니다. 끄면 클립보드를 건드리지 않습니다.',

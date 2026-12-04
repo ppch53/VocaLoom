@@ -53,10 +53,13 @@ pub fn open_android_local_migration() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn open_android_keyboard_settings() -> Result<(), String> {
+pub fn open_android_keyboard_settings(system: Option<bool>) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
         crate::android::jni::android::with_android_env(|env, context| {
+            if system == Some(true) {
+                return crate::android::jni::android::launch_input_method_settings(env, context);
+            }
             crate::android::jni::android::start_activity_class(
                 env,
                 context,
@@ -66,6 +69,7 @@ pub fn open_android_keyboard_settings() -> Result<(), String> {
     }
     #[cfg(not(target_os = "android"))]
     {
+        let _ = system;
         Err("Android voice keyboard settings are unavailable on this platform".to_owned())
     }
 }
@@ -246,7 +250,16 @@ pub fn open_system_settings(pane: String) -> Result<(), String> {
             Ok(())
         }
     }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(target_os = "android")]
+    {
+        if pane == "microphone" {
+            return crate::android::jni::android::with_android_env(|env, context| {
+                crate::android::jni::android::launch_app_details_settings(env, context)
+            });
+        }
+        Err("System settings pane is unavailable on Android".to_owned())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "android")))]
     {
         let _ = pane;
         Err("open_system_settings is only supported on macOS and Windows".to_string())

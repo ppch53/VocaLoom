@@ -2220,7 +2220,7 @@ export const es: typeof zhCN = {
       androidShizukuRequestPermission: 'Solicitar autorización',
       androidShizukuRecover: 'Recuperar accesibilidad',
       androidShizukuRecoverConfirm:
-        '¿Usar Shizuku para intentar reactivar el servicio de accesibilidad de OpenLess? Se conservarán los servicios activados al iniciar el cambio. Si el interruptor global está desactivado, activarlo también podría iniciar otros servicios registrados.',
+        '¿Usar Shizuku para intentar reactivar el servicio de accesibilidad de VocaLoom? Se conservarán los servicios activados al iniciar el cambio. Si el interruptor global está desactivado, activarlo también podría iniciar otros servicios registrados.',
       androidShizukuYes: 'sí',
       androidShizukuNo: 'no',
       androidShizukuAccessibilityOperational: 'Accesibilidad está registrada y en ejecución.',
@@ -2240,7 +2240,7 @@ export const es: typeof zhCN = {
         unsupported_backend:
           'Este motor de Shizuku es demasiado antiguo. Actualiza Shizuku o Sui a la versión 11 o posterior.',
         not_running: 'Shizuku no está en ejecución. Inicia primero Shizuku o Sui.',
-        not_authorized: 'Shizuku no está autorizado. Concede el permiso a OpenLess.',
+        not_authorized: 'Shizuku no está autorizado. Concede el permiso a VocaLoom.',
         binder_dead: 'Se perdió la conexión con Shizuku. Reinícialo.',
         authorized_operational: 'Shizuku autorizado. Accesibilidad está en ejecución.',
         authorized_registered_stale:
@@ -2257,7 +2257,7 @@ export const es: typeof zhCN = {
         granted: 'Permiso de Shizuku concedido.',
         denied: 'Permiso de Shizuku denegado.',
         permission_permanently_denied:
-          'La autorización de Shizuku está bloqueada. Abre Shizuku y permite OpenLess manualmente.',
+          'La autorización de Shizuku está bloqueada. Abre Shizuku y permite VocaLoom manualmente.',
         launched: 'Se ha abierto la autorización de Shizuku.',
         launch_failed: 'No se pudo abrir la autorización de Shizuku.',
         open_shizuku: 'Se ha abierto el administrador de Shizuku.',
