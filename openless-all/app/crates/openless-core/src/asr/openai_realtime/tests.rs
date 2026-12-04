@@ -41,6 +41,8 @@ async fn streams_resampled_pcm_and_uses_the_authoritative_committed_transcript()
         let endpoint = format!("http://{}/gateway/v1", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
+            // Tungstenite owns the handshake callback's HTTP error type.
+            #[allow(clippy::result_large_err)]
             let mut socket = tokio_tungstenite::accept_hdr_async(stream, |request: &Request, response: Response| {
                 assert_eq!(request.uri().path_and_query().unwrap().as_str(), "/gateway/v1/realtime?intent=transcription");
                 assert_eq!(request.headers()["authorization"], "Bearer fixture-key");
