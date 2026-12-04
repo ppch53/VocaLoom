@@ -6617,12 +6617,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer": {
-      "callsites": [
-        "App/SettingsView.swift:111"
-      ],
-      "translationSource": "Native iOS audio settings (2026-10-24)"
-    },
     "语音增强": {
       "callsites": [
         "App/SettingsView.swift:115",
@@ -6896,6 +6890,12 @@
         "App/HistoryView.swift:66"
       ],
       "translationSource": "Native iOS translation"
+    },
+    "语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models": {
+      "callsites": [
+        "App/SettingsView.swift:111"
+      ],
+      "translationSource": "Native iOS audio settings (2026-10-24)"
     }
   },
   "infoPlistEntries": {

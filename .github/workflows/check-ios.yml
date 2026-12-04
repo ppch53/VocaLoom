@@ -46,6 +46,8 @@ jobs:
         run: swift test --package-path openless-all/ios/Packages/OpenLessShared
       - name: Test mobile Core and iOS Host
         run: cargo test --manifest-path openless-all/ios/CoreHost/Cargo.toml --workspace --lib --locked
+      - name: Compile iOS Host without test adapters
+        run: cargo check --manifest-path openless-all/ios/CoreHost/Cargo.toml -p openless-ios-host --lib --locked
       - name: Check mobile Core
         run: cargo clippy --manifest-path openless-all/ios/CoreHost/Cargo.toml -p openless-core --all-targets --locked -- -D warnings
       - name: Test interface resources, predictions and native audio

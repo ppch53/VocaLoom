@@ -1021,7 +1021,7 @@
 "自动增益" = "Automatic gain";
 "设置保存后在下一次录音生效。RNNoise 较轻量，PureVox 使用更多计算资源。默认保持原有音频效果。" = "Saved settings apply to the next recording. RNNoise is lighter; PureVox uses more processing resources. Defaults preserve the existing audio behavior.";
 "语音增强" = "Speech enhancement";
-"语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer" = "speech recognition prepare method audio enhancement noise gain equalizer";
+"语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models" = "speech recognition prepare method audio enhancement noise gain equalizer";
 "语音门限" = "Speech gate";
 "起音速度" = "Attack speed";
 "输入增益" = "Input gain";

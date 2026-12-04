@@ -3,7 +3,8 @@
 //! in the keyboard container. No editor, transport, or prompt rules live here.
 use super::*;
 use openless_core::credentials::{
-    CredentialKey, CredentialNamespace, LLM_API_KEY_ACCOUNT, LLM_MODEL_ACCOUNT,
+    ChannelKind, CredentialKey, CredentialNamespace, ProviderSlot, LLM_API_KEY_ACCOUNT,
+    LLM_MODEL_ACCOUNT,
 };
 use openless_core::domains::{MarketplaceQuery, ProviderKind};
 use openless_core::shared_types::{effective_pipeline_mode, translation_effective, PipelineMode};

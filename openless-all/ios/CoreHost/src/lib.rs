@@ -33,9 +33,11 @@ use openless_core::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+#[cfg(test)]
+use std::ffi::CString;
 use std::{
     collections::HashMap,
-    ffi::{c_char, CStr, CString},
+    ffi::{c_char, CStr},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},

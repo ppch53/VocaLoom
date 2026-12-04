@@ -108,7 +108,7 @@ struct SettingsView: View {
         DisclosureGroup { SystemRecordingInstructions() } label: { SettingsLabel("在其他 App 中录音", symbol: "mic.badge.plus") }
       }
       }
-      if matches("语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer") {
+      if matches("语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models") {
       Section("语音识别") {
         NavigationLink { DeveloperSettingsView(controller: controller) } label: {
           SettingsLabel("云端服务与模型", symbol: "cloud")
