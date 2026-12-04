@@ -731,7 +731,7 @@
 // Recording controls and return-to-keyboard flow.
 "系统录音" = "System recording";
 "录音与插入" = "Recording and insertion";
-"控制中心 → 添加控制 → OpenLess 录音" = "Control Center → Add a Control → OpenLess Recording";
+"在控制中心添加录音控件。" = "Add the recording control in Control Center.";
 "首次使用请在 App 中授权麦克风并准备语音。" = "For first use, allow microphone access and prepare speech in the app.";
 "停止录音后，回到 OpenLess 键盘确认插入。" = "After stopping, return to the OpenLess keyboard and confirm insertion.";
 "在 App 中录音，完成后回到 OpenLess 键盘确认插入。" = "Record in the app, then return to the OpenLess keyboard and confirm insertion.";
@@ -883,7 +883,7 @@
 "暂不可用" = "Unavailable";
 "在个人主页登录 GitHub。同步暂不可用。" = "Sign in with GitHub on your profile. Sync is unavailable.";
 "在风格页打开文字模型设置，可添加你使用的服务。密钥保存在此设备。" = "Open text model settings from Styles to add a service. Keys are stored on this device.";
-"本地语音识别与中文键盘" = "On-device speech recognition and Chinese keyboard";
+"云端语音转写与中文键盘" = "Cloud speech transcription and a Chinese keyboard";
 "导入" = "Import";
 "正在保存…" = "Saving…";
 "文字处理" = "Text processing";
@@ -934,7 +934,7 @@
 "登录 OpenLess" = "Sign in to OpenLess";
 "使用 GitHub 登录；同步暂不可用" = "Sign in with GitHub; sync is not available yet";
 "停止录音后，文字会自动输入到当前输入框。" = "After you stop, the text is typed into the current field automatically.";
-"在 App 中录音，完成后文字会自动输入到当前输入框。" = "Record in the app; the text is typed into the current field automatically.";
+"在 App 中录音后，可在历史中复制转写结果。" = "Record in the app, then copy the transcript from History.";
 "首次启用或后台会话过期时，键盘会短暂打开 OpenLess 并自动返回；其余情况直接在键盘内录音。" = "On first use, or when the background session has expired, the keyboard briefly opens OpenLess and returns automatically. Otherwise you record right in the keyboard.";
 "开始录音后，这里会显示趋势" = "Your trend appears here after you record";
 "使用中" = "Active";

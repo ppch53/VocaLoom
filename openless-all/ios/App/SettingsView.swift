@@ -438,15 +438,29 @@ struct SettingsLabel: View {
 
 /// Instructions only: adding a system control remains an explicit system action.
 struct SystemRecordingInstructions: View {
+  static let hasRecordingWidget = {
+    guard let plugins = Bundle.main.builtInPlugInsURL,
+          let extensions = try? FileManager.default.contentsOfDirectory(
+            at: plugins, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
+          ) else { return false }
+    return extensions.contains { url in
+      guard url.pathExtension == "appex",
+            let info = Bundle(url: url)?.infoDictionary?["NSExtension"] as? [String: Any] else {
+        return false
+      }
+      return info["NSExtensionPointIdentifier"] as? String == "com.apple.widgetkit-extension"
+    }
+  }()
+
   var body: some View {
-    if #available(iOS 18.0, *) {
-      Text("控制中心 → 添加控制 → OpenLess 录音")
+    if Self.hasRecordingWidget {
+      Text("在控制中心添加录音控件。")
       Text("首次使用请在 App 中授权麦克风并准备语音。")
         .font(.subheadline).foregroundStyle(.secondary)
       Text("停止录音后，文字会自动输入到当前输入框。")
         .font(.subheadline).foregroundStyle(.secondary)
     } else {
-      Text("在 App 中录音，完成后文字会自动输入到当前输入框。")
+      Text("在 App 中录音后，可在历史中复制转写结果。")
     }
     Text("首次启用或后台会话过期时，键盘会短暂打开 OpenLess 并自动返回；其余情况直接在键盘内录音。")
       .font(.footnote).foregroundStyle(.secondary)

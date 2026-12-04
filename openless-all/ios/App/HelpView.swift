@@ -38,8 +38,10 @@ struct ReleaseNotesView: View {
   var body: some View {
     Form {
       Section("0.1.0") {
-        Label("本地语音识别与中文键盘", systemImage: "waveform")
-        Label("iOS 18+ 控制中心录音与实时活动", systemImage: "mic.circle")
+        Label("云端语音转写与中文键盘", systemImage: "waveform")
+        if SystemRecordingInstructions.hasRecordingWidget {
+          Label("iOS 18+ 控制中心录音与实时活动", systemImage: "mic.circle")
+        }
         Label("风格库、市场安装、翻译与帮写预览", systemImage: "sparkles")
         Label("已确认词条建议与中文词典共享", systemImage: "text.book.closed")
         Label("历史详情、原文复制、删除与重新润色预览", systemImage: "clock.arrow.circlepath")

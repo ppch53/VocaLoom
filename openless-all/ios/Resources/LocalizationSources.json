@@ -4823,9 +4823,9 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
-    "控制中心 → 添加控制 → OpenLess 录音": {
+    "在控制中心添加录音控件。": {
       "callsites": [
-        "App/SettingsView.swift:220"
+        "App/SettingsView.swift:457"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -5612,7 +5612,7 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
     },
-    "本地语音识别与中文键盘": {
+    "云端语音转写与中文键盘": {
       "callsites": [
         "App/HelpView.swift:41"
       ],
@@ -6212,9 +6212,9 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
     },
-    "在 App 中录音，完成后文字会自动输入到当前输入框。": {
+    "在 App 中录音后，可在历史中复制转写结果。": {
       "callsites": [
-        "App/SettingsView.swift:275"
+        "App/SettingsView.swift:463"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
