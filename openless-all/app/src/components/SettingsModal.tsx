@@ -36,7 +36,7 @@ import {
   type ServiceViewId,
   type SettingsSectionId,
 } from '../pages/settings/navigation';
-import { macSettingsCopy } from '../pages/settings/macSettingsCopy';
+import { macSettingsCopy, macSettingsSearchPlaceholder } from '../pages/settings/macSettingsCopy';
 import { ChannelEditorHostContext } from '../pages/settings/ChannelEditorHostContext';
 import { useHotkeySettings } from '../state/HotkeySettingsContext';
 import {
@@ -298,7 +298,7 @@ export function SettingsModal({
           channelCloseRef.current?.();
           setQuery(event.target.value);
         }}
-        placeholder={t('modal.searchPlaceholder')}
+        placeholder={mac ? macSettingsSearchPlaceholder(i18n.resolvedLanguage) : t('modal.searchPlaceholder')}
         aria-label={t('modal.searchPlaceholder')}
         style={{
           width: '100%',

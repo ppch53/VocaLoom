@@ -485,7 +485,7 @@ export function Vocab({
   }, [visibleEntries]);
 
   const quickAdd = (
-    <div style={{ display: 'flex', gap: 8, marginBottom: android ? 12 : undefined }}>
+    <div style={{ display: 'flex', gap: 8, marginBottom: flow ? 12 : undefined }}>
       <input
         ref={inputRef}
         placeholder={t(android ? 'vocab.newWord' : 'vocab.placeholder')}

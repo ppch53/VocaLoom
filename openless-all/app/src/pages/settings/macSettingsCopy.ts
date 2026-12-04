@@ -1,5 +1,21 @@
 import type { TFunction } from 'i18next';
+import type { SupportedLocale } from '../../i18n';
 import type { SettingsSectionId } from './navigation';
+
+const searchPlaceholders: Record<SupportedLocale, string> = {
+  'zh-CN': '搜索设置',
+  'zh-TW': '搜尋設定',
+  en: 'Search settings',
+  ja: '設定を検索',
+  ko: '설정 검색',
+  es: 'Buscar ajustes',
+  fr: 'Rechercher',
+  de: 'Einstellungen suchen',
+};
+
+export function macSettingsSearchPlaceholder(locale?: string) {
+  return searchPlaceholders[locale as SupportedLocale] ?? searchPlaceholders.en;
+}
 
 const aliases: Partial<Record<SettingsSectionId, string>> = {
   general: 'microphone recording dictation selection rewrite 划词 劃詞 润色 潤色',

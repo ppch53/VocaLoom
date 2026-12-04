@@ -14,7 +14,48 @@ async function fits(page: Page, width: number) {
   await expect(heading).toBeInViewport({ ratio: 1 });
 }
 
-for (const [width, height] of [[960, 680], [760, 600], [1280, 840]]) {
+const desktopSizes = [[960, 680], [760, 600], [1280, 840]];
+
+for (const [locale, label, placeholder] of [
+  ['zh-CN', '设置', '搜索设置'],
+  ['zh-TW', '設定', '搜尋設定'],
+  ['en', 'Settings', 'Search settings'],
+  ['ja', '設定', '設定を検索'],
+  ['ko', '설정', '설정 검색'],
+  ['es', 'Ajustes', 'Buscar ajustes'],
+  ['fr', 'Réglages', 'Rechercher'],
+  ['de', 'Einstellungen', 'Einstellungen suchen'],
+]) {
+  test(`Mac settings search placeholder fits in ${locale} at all desktop sizes`, async ({ page }) => {
+    await page.addInitScript((language) => localStorage.setItem('ol.locale', language), locale);
+    for (const [width, height] of desktopSizes) {
+      await page.setViewportSize({ width, height });
+      await page.goto('/?os=mac');
+      await page.locator('aside').getByRole('button', { name: label, exact: true }).click();
+      const search = page.getByRole('dialog').getByRole('searchbox');
+      await expect(search).toHaveAttribute('placeholder', placeholder);
+      await expect(search).toBeInViewport({ ratio: 1 });
+      const remainingWidth = await search.evaluate(async (input: HTMLInputElement) => {
+        await document.fonts.ready;
+        const style = getComputedStyle(input);
+        const placeholderStyle = getComputedStyle(input, '::placeholder');
+        const ruler = document.createElement('span');
+        ruler.style.cssText = 'position:absolute; visibility:hidden; white-space:pre;';
+        ruler.style.font = placeholderStyle.font;
+        ruler.style.letterSpacing = placeholderStyle.letterSpacing;
+        ruler.textContent = input.placeholder;
+        input.parentElement!.append(ruler);
+        const textWidth = ruler.getBoundingClientRect().width;
+        ruler.remove();
+        const horizontalPadding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        return input.clientWidth - horizontalPadding - textWidth / (input.getBoundingClientRect().width / input.offsetWidth);
+      });
+      expect(remainingWidth, `${locale} at ${width}×${height}`).toBeGreaterThanOrEqual(1);
+    }
+  });
+}
+
+for (const [width, height] of desktopSizes) {
   const size = `${width}x${height}`;
   test(`Mac desktop pages and settings at ${size}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -35,7 +76,13 @@ for (const [width, height] of [[960, 680], [760, 600], [1280, 840]]) {
       await button.click();
       await expect(page.locator(`[data-ol-page="${id}"]`)).toHaveAttribute('data-transition-phase', 'settled');
       await fits(page, width);
-      if (id === 'vocab') await expect(page.locator('.ol-word-card').first()).toBeInViewport({ ratio: 1 });
+      if (id === 'vocab') {
+        const firstWord = page.locator('.ol-word-card').first();
+        const quickAdd = page.getByPlaceholder('Type a word, press Enter or click Add…');
+        await expect(firstWord).toBeInViewport({ ratio: 1 });
+        const quickAddBottom = await quickAdd.evaluate((input) => input.parentElement!.getBoundingClientRect().bottom);
+        expect((await firstWord.boundingBox())!.y - quickAddBottom).toBeGreaterThanOrEqual(12);
+      }
       if (id === 'marketplace') await expect(page.locator('main article').first()).toHaveCSS('opacity', '1');
       await capture(page, `${size}-${id}`);
     }
@@ -64,7 +111,7 @@ for (const [width, height] of [[960, 680], [760, 600], [1280, 840]]) {
         await expect(settings.locator('[data-ol-advanced-entry="customSyncServer"]')).toBeVisible();
       }
     }
-    const search = settings.getByPlaceholder('Find a settings category…');
+    const search = settings.getByPlaceholder('Search settings');
     for (const term of ['local', 'offline', 'remote', 'Less Computer', 'Claude', 'debug', 'Quick Note', 'Beta']) {
       await search.fill(term);
       await expect(settings.getByText(/No matching categories/)).toBeVisible();
