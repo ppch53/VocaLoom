@@ -14,7 +14,7 @@ enum VolatileKeyboardContext {
     var expires: Date { get }
   }
 
-  struct Packet: Message {
+  nonisolated struct Packet: Message {
     let token: UUID
     let session: UUID
     let epoch: UUID
@@ -25,7 +25,7 @@ enum VolatileKeyboardContext {
     var replyEndpoint: VolatileContextEndpoint? = nil
   }
 
-  struct LearningReply: Message {
+  nonisolated struct LearningReply: Message {
     let token: UUID
     let session: UUID
     let epoch: UUID
