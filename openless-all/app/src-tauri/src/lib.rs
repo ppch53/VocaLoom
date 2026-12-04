@@ -121,6 +121,8 @@ mod unicode_keystroke;
 #[path = "mobile_stubs/unicode_keystroke.rs"]
 mod unicode_keystroke;
 mod update_source;
+#[cfg(target_os = "android")]
+mod vocaloom_update;
 #[cfg(target_os = "windows")]
 mod windows_ime_ipc;
 mod windows_ime_profile;
@@ -591,6 +593,7 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::request_android_overlay_permission,
             $crate::commands::show_android_overlay,
             $crate::commands::open_android_local_migration,
+            $crate::commands::open_android_keyboard_settings,
             $crate::commands::hide_android_overlay,
             $crate::commands::get_android_accessibility_status,
             $crate::commands::request_android_accessibility_permission,
@@ -671,6 +674,9 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::cloud_sync_e2ee_get_ui_preferences_snapshot,
             $crate::commands::cloud_sync_e2ee_set_ui_preferences_checked,
             $crate::commands::marketplace_logout,
+            $crate::commands::preview_decision_endpoint,
+            $crate::commands::list_decision_models,
+            $crate::commands::test_decision_connection,
             $crate::commands::list_vocab,
             $crate::commands::add_vocab,
             $crate::commands::add_learned_vocab,

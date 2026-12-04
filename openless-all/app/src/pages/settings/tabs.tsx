@@ -4,6 +4,7 @@
 import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState } from 'react';
 import { AndroidPermissionsPanel } from '@android/components/AndroidPermissionsPanel';
+import { AndroidVoiceKeyboardSettings } from '@android/components/AndroidVoiceKeyboardSettings';
 import { Icon } from '../../components/Icon';
 import { Tooltip } from '../../components/Tooltip';
 import { detectOS } from '../../components/WindowChrome';
@@ -15,7 +16,7 @@ import { SelectionWorkspaceSection } from './SelectionWorkspaceSection';
 import { LanguageSection } from './LanguageSection';
 import { TypographySection } from './TypographySection';
 import { ThemeSection } from './ThemeSection';
-import { ProvidersSection } from './ChannelList';
+import { isVisibleChannelProvider, ProvidersSection } from './ChannelList';
 import { OmniChannelSection } from './ProvidersSection';
 import { NetworkSection } from './NetworkSection';
 import { MarketplaceSection } from './MarketplaceSection';
@@ -76,7 +77,7 @@ export function GeneralTab({
   return (
     <>
       <RecordingInputSection forcedOs={os} onOpenLocalModels={onOpenLocalModels} />
-      <SelectionWorkspaceSection showShortcut={false} />
+      {platformCaps?.platform !== 'android' && <SelectionWorkspaceSection showShortcut={false} />}
       {showRemoteInput && <RemoteInputSection />}
     </>
   );
@@ -87,9 +88,6 @@ export function InputMethodTab() {
   return (
     <>
       <Card>
-        <AndroidPermissionsPanel mode="overlayConfig" />
-      </Card>
-      <Card>
         <div style={{ display: 'grid', gap: 8 }}>
           <strong style={{ fontSize: 13, color: 'var(--ol-ink)' }}>
             {t('settings.inputMethod.guidanceTitle')}
@@ -98,9 +96,13 @@ export function InputMethodTab() {
             {t('settings.inputMethod.enableSystemIme')}
           </p>
           <p style={{ margin: 0, fontSize: 12, color: 'var(--ol-ink-3)', lineHeight: 1.6 }}>
-            {t('settings.inputMethod.longPressLogo')}
+            {t('settings.inputMethod.voiceKeyboardSwitching')}
           </p>
+          <AndroidVoiceKeyboardSettings />
         </div>
+      </Card>
+      <Card>
+        <AndroidPermissionsPanel mode="permissionsOnly" />
       </Card>
     </>
   );
@@ -130,7 +132,9 @@ export function ServicesTab({
   const { t } = useTranslation();
   const { prefs, updatePrefs } = useHotkeySettings();
   const platformCaps = usePlatformCaps();
-  const showLocalModel = detectOS() !== 'mac' && platformCaps?.supportsLocalAsr === true;
+  const android = platformCaps?.platform === 'android';
+  const showLocalModel =
+    !android && detectOS() !== 'mac' && platformCaps?.supportsLocalAsr === true;
   const multimodal =
     prefs?.multimodalPipelineEnabled === true && prefs.pipelineMode === 'multimodal';
   const [view, setView] = useState<ServiceViewId>(initialView ?? (asrNavigation ? 'asr' : 'llm'));
@@ -140,7 +144,7 @@ export function ServicesTab({
   }, [initialView, asrNavigation]);
   const voiceActivationModels =
     showLocalModel && detectOS() === 'win' && prefs?.voiceActivationEnabled === true;
-  const views = availableServiceViews(showLocalModel, detectOS());
+  const views = availableServiceViews(showLocalModel, detectOS(), platformCaps?.platform);
   const requestedView = resolveServiceView(
     view,
     views,
@@ -185,7 +189,11 @@ export function ServicesTab({
           if (cancelled) return;
           setRequiredConfigured({
             llm: llm.some((channel) => channel.enabled),
-            asr: asr.some((channel) => channel.enabled),
+            asr: asr.some(
+              (channel) =>
+                channel.enabled &&
+                isVisibleChannelProvider('asr', channel.providerType, platformCaps?.platform),
+            ),
           });
         })
         .catch(() => {
@@ -198,7 +206,7 @@ export function ServicesTab({
       cancelled = true;
       window.removeEventListener('ol-channels-changed', load);
     };
-  }, []);
+  }, [platformCaps?.platform]);
 
   return (
     <>
@@ -348,7 +356,7 @@ export function ServicesTab({
             {selectedView === 'connections' && (
               <>
                 <NetworkSection />
-                <MarketplaceSection />
+                {!android && <MarketplaceSection />}
               </>
             )}
           </LocalModelsNavContext.Provider>
@@ -366,6 +374,7 @@ export function ServicesTab({
 // Privacy: local-first explanation + permission management · data storage.
 export function PrivacyTab() {
   const { t } = useTranslation();
+  const platformCaps = usePlatformCaps();
   return (
     <>
       <div
@@ -397,7 +406,7 @@ export function PrivacyTab() {
         </span>
       </div>
       <PermissionsSection />
-      <DataStorageSection />
+      <DataStorageSection platform={platformCaps?.platform} />
       <LocalMigrationSection />
       <CloudSyncSection />
     </>
@@ -419,6 +428,7 @@ export function AdvancedTab({
   onOpenAsr: () => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const platformCaps = usePlatformCaps();
   const [visited, setVisited] = useState<AdvancedPageId[]>([]);
   useEffect(() => {
     if (page) setVisited((current) => (current.includes(page) ? current : [...current, page]));
@@ -462,7 +472,7 @@ export function AdvancedTab({
   return (
     <>
       {page === null && list}
-      {page === 'testingFeatures' && (
+      {page === 'testingFeatures' && platformCaps?.platform !== 'android' && (
         <Card>
           <ExperimentalSectionTitle badge="Beta">
             {t('settings.testingFeatures.title')}
@@ -510,7 +520,9 @@ export function AdvancedTab({
             )}
             {testingReady && item.id === 'lessComputer' && <CodingAgentSection />}
             {testingReady && item.id === 'claudeConsole' && <ClaudeConsoleSection />}
-            {item.id === 'vocabularyLearning' && <VocabularyLearningSection />}
+            {item.id === 'vocabularyLearning' && (
+              <VocabularyLearningSection platform={platformCaps?.platform} />
+            )}
             {item.id === 'customSyncServer' && page === item.id && <CustomSyncServerSection />}
             {item.id === 'debug' && <DebugToolsSection />}
           </section>

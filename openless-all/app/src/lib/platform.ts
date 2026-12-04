@@ -73,7 +73,7 @@ export function inferPlatformCapabilities(): PlatformCapabilities {
       supportsLocalAsr: false,
       supportsLocalQwen3Mlx: false,
       supportsInAppDictation: true,
-      supportsAutoUpdate: true,
+      supportsAutoUpdate: false,
       supportsVoiceEdit: true,
     };
   }

@@ -1427,6 +1427,8 @@ export const fr: typeof zhCN = {
       title: 'Stockage des données',
       desc: 'Historique des conversations et contexte conservés sur cet appareil.',
       cursorContextLabel: 'Contexte du curseur (expérimental)',
+      androidCursorContextDesc:
+        'Le texte près du curseur et un extrait du contenu visible sont transmis au fournisseur de reformulation. Les champs de mot de passe et les applications sensibles connues sont protégés. L’apprentissage possède son propre réglage.',
       cursorContextDesc:
         'Envoyer un court extrait du texte autour du curseur au modèle comme référence pour les noms propres, les homophones et les pronoms lors de la reformulation (macOS / Windows / Android). La dictée, les notes rapides et les notes cloud l’utilisent, mais le contexte lui-même n’est jamais écrit dans les notes, l’historique ou les journaux ; avec un modèle cloud, il est envoyé à ce fournisseur avec la demande de reformulation. Ce réglage est indépendant de l’apprentissage local. Les champs de mot de passe, les terminaux et les applications sensibles connues sont exclus.',
     },
@@ -2226,6 +2228,8 @@ export const fr: typeof zhCN = {
       androidImeDisabled: 'Non activée',
       androidOverlayLabel: 'Fenêtre flottante',
       androidAccessibilityLabel: 'Service d’accessibilité',
+      androidVoiceKeyboardAccessibility:
+        'Active le bouton de changement dans la barre de suggestions. Si l’apprentissage est activé, VocaLoom peut aussi détecter les corrections manuelles.',
       androidAccessibilityImpact:
         'Activez-le pour insérer les résultats dans le champ actuel sans changer de clavier. Sinon, les résultats sont copiés dans le presse-papiers pour un collage manuel.',
       androidAccessibilityGrantedStale: 'Autorisé, non connecté',
@@ -2401,7 +2405,10 @@ export const fr: typeof zhCN = {
     inputMethod: {
       guidanceTitle: 'Méthode de saisie VocaLoom',
       enableSystemIme:
-        'Dans les paramètres Android → Clavier / Méthodes de saisie, activez OpenLess Voice et sélectionnez-le si nécessaire.',
+        'Dans les paramètres Android → Clavier / Méthodes de saisie, activez VocaLoom et sélectionnez-le si nécessaire.',
+      openVoiceKeyboard: 'Ouvrir les réglages du clavier VocaLoom',
+      voiceKeyboardSwitching:
+        'Réglez le démarrage automatique au retour et le bouton dans la barre de suggestions. Shizuku permet de revenir directement à VocaLoom.',
       longPressLogo:
         'Dans le clavier VocaLoom, maintenez le logo en haut à gauche pour ouvrir les réglages natifs du clavier.',
     },
@@ -2659,7 +2666,7 @@ export const fr: typeof zhCN = {
     descriptions: {
       general:
         'Choisissez un microphone, réglez l’enregistrement et la saisie de texte, ou connectez votre téléphone.',
-      inputMethod: 'Configurez la fenêtre flottante et la méthode de saisie Android.',
+      inputMethod: 'Activez le clavier vocal VocaLoom et configurez le changement de clavier.',
       shortcuts: 'Configurez les raccourcis et choisissez l’action appliquée au texte sélectionné.',
       services:
         'Choisissez les services de reconnaissance vocale et de traitement du texte. Gérez les canaux, modèles locaux et connexions.',

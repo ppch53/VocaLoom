@@ -2735,6 +2735,9 @@ impl RecentLearningAudio {
     }
 }
 
+#[cfg(target_os = "android")]
+const LEARNED_NOTICE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+#[cfg(not(target_os = "android"))]
 const LEARNED_NOTICE_TTL: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl CoreEditObservationSink {
@@ -7829,9 +7832,15 @@ impl OpenLessBackend {
         }
         self.disarm_edit_observation();
         let preferences = self.get_preferences();
+        // The external host still has to commit the result. Its observer must
+        // verify the anchor, and only editors cleared for learning get a key.
+        let external_editor = context.insertion.external_insertion
+            && context.output_target == DictationOutputTarget::ForegroundApp
+            && insert_outcome.is_none()
+            && context.insertion.learning_window_key.is_some();
         if !enabled
             || !preferences.vocabulary_learning_enabled
-            || !matches!(insert_outcome, Some(InsertOutcome::Inserted))
+            || !(matches!(insert_outcome, Some(InsertOutcome::Inserted)) || external_editor)
             || typed_text.trim().is_empty()
         {
             return;
@@ -8209,6 +8218,17 @@ impl OpenLessBackend {
         output_target: DictationOutputTarget,
         capture_key: Option<PendingAudioCaptureKey>,
     ) -> Result<DictationReservation, BackendError> {
+        self.reserve_dictation_session_with_host(insert_text, false, output_target, capture_key, None)
+    }
+
+    fn reserve_dictation_session_with_host(
+        &self,
+        insert_text: bool,
+        external_insertion: bool,
+        output_target: DictationOutputTarget,
+        capture_key: Option<PendingAudioCaptureKey>,
+        host_override: Option<Arc<dyn HostContextAdapter>>,
+    ) -> Result<DictationReservation, BackendError> {
         {
             let state = self.state.read().expect("backend state lock poisoned");
             ensure_running(&state)?;
@@ -8241,7 +8261,10 @@ impl OpenLessBackend {
                 Arc::clone(&self.deps.services.host_context),
             )
         };
-        if !insert_text || !self.deps.services.edit_observation.before_dictation() {
+        let host_context = host_override.unwrap_or(host_context);
+        let can_observe_editor = insert_text
+            || (external_insertion && output_target == DictationOutputTarget::ForegroundApp);
+        if !can_observe_editor || !self.deps.services.edit_observation.before_dictation() {
             self.disarm_edit_observation();
         }
         // Context capture can await AX, a keyring, or another host service.
@@ -8297,8 +8320,31 @@ impl OpenLessBackend {
         &self,
         options: DictationStartOptions,
     ) -> Result<SessionId, BackendError> {
-        let reservation =
-            self.reserve_dictation_session(options.insert_text, options.output_target, None)?;
+        let reservation = self.reserve_dictation_session_with_host(
+            options.insert_text,
+            options.external_insertion,
+            options.output_target,
+            None,
+            None,
+        )?;
+        self.start_reserved_dictation(reservation, options).await
+    }
+
+    /// Android IME commands already carry context from their own editor at key-down.
+    /// Keep the supplied reader with this reservation through stop or cancel.
+    #[cfg(target_os = "android")]
+    pub async fn start_dictation_with_host_context(
+        &self,
+        options: DictationStartOptions,
+        host_context: Arc<dyn HostContextAdapter>,
+    ) -> Result<SessionId, BackendError> {
+        let reservation = self.reserve_dictation_session_with_host(
+            options.insert_text,
+            options.external_insertion,
+            options.output_target,
+            None,
+            Some(host_context),
+        )?;
         self.start_reserved_dictation(reservation, options).await
     }
 
@@ -8809,7 +8855,9 @@ impl OpenLessBackend {
             None => (context, context_changed),
         };
 
-        let temp_terms = if context.insertion.enabled && context.insertion.observe_edits {
+        let temp_terms = if (context.insertion.enabled || context.insertion.external_insertion)
+            && context.insertion.observe_edits
+        {
             context
                 .insertion
                 .learning_window_key
@@ -9933,7 +9981,7 @@ impl OpenLessBackend {
         let preferences = self.get_preferences();
         let capture_learning_key = preferences.vocabulary_learning_enabled
             && purpose == DictationContextPurpose::Dictation
-            && options.insert_text
+            && (options.insert_text || options.external_insertion)
             && options.output_target == DictationOutputTarget::ForegroundApp;
         let mut captured_options = options.clone();
         if !capture_learning_key {
@@ -10612,8 +10660,13 @@ mod tests {
         let records = backend.pending_auto_learned();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].phrase, "SideStore");
-        assert!(records[0].expires_at_ms >= before + 3_000);
-        assert!(records[0].expires_at_ms <= chrono::Utc::now().timestamp_millis() + 3_000);
+        let ttl_ms = LEARNED_NOTICE_TTL.as_millis() as i64;
+        assert!(records[0].expires_at_ms >= before + ttl_ms);
+        assert!(records[0].expires_at_ms <= chrono::Utc::now().timestamp_millis() + ttl_ms);
+        let rendered = serde_json::to_value(&records[0]).unwrap();
+        assert_eq!(rendered["dictionaryId"], records[0].dictionary_id);
+        assert_eq!(rendered["phrase"], "SideStore");
+        assert_eq!(rendered["expiresAtMs"], records[0].expires_at_ms);
         assert_eq!(backend.decoder_hint_phrases(), ["Codex"]);
         assert!(backend.list_correction_rules().unwrap().is_empty());
         assert!(backend
@@ -10934,6 +10987,7 @@ mod tests {
     struct FakeEditObservation {
         typed_texts: Mutex<Vec<String>>,
         sinks: Mutex<Vec<Arc<dyn EditObservationSink>>>,
+        boundary_calls: Option<std::sync::atomic::AtomicUsize>,
     }
 
     impl FakeEditObservation {
@@ -10954,6 +11008,14 @@ mod tests {
         }
 
         fn disarm(&self) {}
+
+        fn before_dictation(&self) -> bool {
+            let Some(calls) = self.boundary_calls.as_ref() else {
+                return false;
+            };
+            calls.fetch_add(1, Ordering::AcqRel);
+            !self.sinks.lock().unwrap().is_empty()
+        }
     }
 
     struct FakeEngine;
@@ -14871,6 +14933,110 @@ mod tests {
             .unwrap();
         observation.publish(0, edit);
         assert!(backend.pending_corrections().is_empty());
+    }
+
+    #[tokio::test]
+    async fn external_editor_completion_arms_learning_and_non_editor_destinations_do_not() {
+        let data_dir = TestDataDir::new("external-edit-observation");
+        let observation = Arc::new(FakeEditObservation {
+            boundary_calls: Some(std::sync::atomic::AtomicUsize::new(0)),
+            ..FakeEditObservation::default()
+        });
+        let engine = crate::testing::FixtureDictationEngine::successful("raw", "polished");
+        let mut services = crate::domains::BackendServices::unsupported();
+        services.edit_observation = observation.clone();
+        let backend = OpenLessBackend::new(
+            BackendConfig {
+                data_dir: data_dir.path().to_path_buf(),
+                ..BackendConfig::default()
+            },
+            BackendDependencies {
+                host_actions: Arc::new(FakeHost::default()),
+                // No TextInserter: the keyboard owns committing this result.
+                dictation_engine: Arc::new(engine.clone()),
+                credential_store: Arc::new(crate::credentials::InMemoryCredentialStore::default()),
+                services,
+                ..BackendDependencies::unsupported()
+            },
+        )
+        .unwrap();
+        let mut preferences = backend.get_preferences();
+        preferences.vocabulary_learning_enabled = true;
+        preferences.cursor_context_enabled = false;
+        backend.set_preferences(preferences).unwrap();
+        backend.start().await.unwrap();
+
+        let options = DictationStartOptions {
+            insert_text: false,
+            external_insertion: true,
+            front_app: Some("example.editor".into()),
+            learning_window_key: Some("opaque-window".into()),
+            ..DictationStartOptions::default()
+        };
+        backend
+            .start_dictation_with_options(options.clone())
+            .await
+            .unwrap();
+        let result = backend.stop_dictation().await.unwrap();
+        assert_eq!(result.inserted, crate::types::InsertStatus::NotRequested);
+        assert_eq!(*observation.typed_texts.lock().unwrap(), ["polished"]);
+        assert_eq!(
+            observation.sinks.lock().unwrap()[0].learning_window_key(),
+            Some("opaque-window"),
+        );
+
+        let boundaries = observation.boundary_calls.as_ref().unwrap();
+        assert_eq!(boundaries.load(Ordering::Acquire), 1);
+        backend
+            .start_dictation_with_options(options.clone())
+            .await
+            .unwrap();
+        assert_eq!(boundaries.load(Ordering::Acquire), 2);
+        backend.window_temp_vocab.lock().unwrap().add(
+            "opaque-window",
+            "VocaLoom".into(),
+            std::time::Instant::now(),
+        );
+        backend.stop_dictation().await.unwrap();
+        assert_eq!(
+            engine.contexts().last().unwrap().polish.recent_session_terms,
+            ["VocaLoom"]
+        );
+
+        let cloud = backend
+            .start_dictation_with_options(options.clone())
+            .await
+            .unwrap();
+        backend.set_dictation_cloud_note(cloud, true).unwrap();
+        backend.stop_dictation().await.unwrap();
+        assert!(engine.contexts().last().unwrap().polish.recent_session_terms.is_empty());
+
+        let quick = backend
+            .start_dictation_with_options(options.clone())
+            .await
+            .unwrap();
+        backend
+            .stop_dictation_session_with_options(
+                Some(quick),
+                DictationStopOptions {
+                    quick_note: Some(true),
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .unwrap();
+
+        let mut private_editor = options;
+        private_editor.front_app = None;
+        private_editor.learning_window_key = None;
+        backend
+            .start_dictation_with_options(private_editor)
+            .await
+            .unwrap();
+        backend.stop_dictation().await.unwrap();
+        assert_eq!(*observation.typed_texts.lock().unwrap(), ["polished", "polished"]);
+        backend.shutdown().await.unwrap();
     }
 
     #[tokio::test]

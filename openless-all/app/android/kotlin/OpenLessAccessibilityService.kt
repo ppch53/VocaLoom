@@ -1,20 +1,40 @@
 package com.openless.app
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.database.ContentObserver
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.ResultReceiver
+import android.os.SystemClock
 import android.provider.Settings
+import android.text.Spanned
+import android.text.TextUtils
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.Keep
+import androidx.annotation.RequiresApi
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -23,17 +43,73 @@ import java.util.concurrent.atomic.AtomicReference
 class OpenLessAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val keyboardRefreshRunnable = Runnable { updateKeyboardOverlayState() }
+    private val candidateTileWindowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+    private val candidateTileRefresh = Runnable { updateCandidateBarSwitchTile(findInputMethodBounds()) }
+    private val defaultImeObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            updateCandidateBarSwitchTile(findInputMethodBounds())
+        }
+    }
+    private var observingDefaultIme = false
+    private var candidateTileActive = false
+    private var candidateTileEpoch = 0L
+    private var candidateTile: CandidateBarWaveTileView? = null
+    private var candidateTileEnabled = false
+    private var candidateTileOffsetDp = 0
+    private var lastCandidatePrefsRequest = -CANDIDATE_PREFS_REFRESH_MS
+    private data class ScreenContextTarget(val packageName: String, val windowIdentity: String)
+    private val screenContextKeyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private var screenContextTarget: ScreenContextTarget? = null
+    private var lastScreenContextCapture = -ScreenContextCache.COLLECT_MIN_INTERVAL_MS
+    private var screenContextCaptureScheduled = false
+    private val screenContextCapture = Runnable {
+        screenContextCaptureScheduled = false
+        captureScreenContext()
+    }
+    private val screenContextExpiry = Runnable { discardScreenContextSnapshot() }
     private var lastEditableFocus: AccessibilityNodeInfo? = null
     private var selectionGeneration = 0L
     private var capturedSelection: OpenLessAccessibilitySelection? = null
     private var capturedSelectionNode: AccessibilityNodeInfo? = null
     private var vocabularyGeneration = 0L
     private var vocabularyNode: AccessibilityNodeInfo? = null
-    private var vocabularyDeadline = 0L
-    private var vocabularyStarted = 0L
+    private var vocabularyPendingWindow: ScreenContextTarget? = null
+    private var vocabularyWindow: ScreenContextTarget? = null
+    private var vocabularyWindowGeneration = 0L
+    private var learningWindowIdentity: ScreenContextTarget? = null
+    private var vocabularyAnchorUntil = 0L
     private var vocabularyCard: android.view.View? = null
-    private val vocabularyRead = Runnable { readVocabularyText() }
-    private val vocabularyTimeout = Runnable { stopVocabularyObservation() }
+    private val badgeWindowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+    private val badgePowerManager by lazy { getSystemService(PowerManager::class.java) }
+    private var learnedBadge: TextView? = null
+    private var badgeNotices: List<LearnedBadgePolicy.Notice> = emptyList()
+    private var badgeRequest = 0L
+    private var badgeInsetsProbe: View? = null
+    private var legacyBadgeInsets: WindowInsets? = null
+    private val badgeInsetsTimeout = Runnable { removeBadgeInsetsProbe() }
+    private val badgeFade = Runnable {
+        val view = learnedBadge ?: return@Runnable
+        view.animate().alpha(0f).setDuration(LearnedBadgePolicy.FADE_MS).withEndAction {
+            if (learnedBadge === view) hideLearnedBadge()
+        }.start()
+    }
+    private val badgeVisibilityCheck = object : Runnable {
+        override fun run() {
+            if (learnedBadge == null) return
+            if (learnedBadgePlacement() == null) hideLearnedBadge()
+            else mainHandler.postDelayed(this, BADGE_VISIBILITY_INTERVAL_MS)
+        }
+    }
+    private val vocabularyRead = Runnable { readVocabularyText(anchoring = false) }
+    private val vocabularyAnchorRead = Runnable { readVocabularyText(anchoring = true) }
+    private val vocabularyTimeout = Runnable { detachVocabularyNode() }
+    private val vocabularyWindowRecheck = Runnable {
+        val target = withScreenContextWindow { _, window, pkg ->
+            ScreenContextTarget(pkg, window.id.toString())
+        }
+        updateLearningWindowIdentity(target)
+        vocabularyForegroundChanged(target, blocked = target == null)
+    }
     private var vocabularyCardTimeout: Runnable? = null
     @Volatile private var vocabularyEpoch = 0L
 
@@ -46,8 +122,12 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
     private fun invalidateVocabularyLifecycle() {
         vocabularyEpoch++
-        stopVocabularyObservation()
+        badgeRequest++
+        stopVocabularyObservation(closeWindow = true)
+        updateLearningWindowIdentity(null)
         hideVocabularyCard()
+        hideLearnedBadge()
+        removeBadgeInsetsProbe()
     }
 
     private var vocabularyCardRequest = 0L
@@ -63,6 +143,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     private fun refreshVocabularyCard() {
+        refreshLearnedBadge()
         val request = ++vocabularyCardRequest
         if (!OpenLessAndroidPreferences.overlayDisplayAllowed(this)) {
             hideVocabularyCard()
@@ -73,96 +154,426 @@ class OpenLessAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun refreshLearnedBadge() {
+        val request = ++badgeRequest
+        if (learnedBadgePlacement() == null) {
+            hideLearnedBadge()
+            return
+        }
+        requestVocabulary("pending_learned") { ok, response ->
+            if (request != badgeRequest) return@requestVocabulary
+            val json = if (ok) response?.getString("json").orEmpty() else ""
+            updateLearnedBadge(LearnedBadgePolicy.select(json, System.currentTimeMillis()))
+        }
+    }
+
+    private fun updateLearnedBadge(notices: List<LearnedBadgePolicy.Notice>) {
+        if (notices.isEmpty()) {
+            hideLearnedBadge()
+            return
+        }
+        val placement = learnedBadgePlacement()
+        if (placement == null) {
+            hideLearnedBadge()
+            return
+        }
+        val previous = learnedBadge
+        val view = previous ?: TextView(this).apply {
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 10.5f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(voiceDp(7), 0, voiceDp(7), 0)
+            setOnClickListener { undoLearnedBadge() }
+        }
+        val hasNewNotice = notices.any { it !in badgeNotices }
+        val terms = LearnedBadgePolicy.terms(notices)
+        val zh = resources.configuration.locales[0]?.language == "zh"
+        view.text = if (zh) "已学 $terms" else "Learned $terms"
+        view.contentDescription = if (zh) "撤销学词 $terms" else "Undo learned words $terms"
+        view.maxWidth = placement.maxWidth
+        styleLearnedBadge(view)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            voiceDp(20),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = placement.x
+            y = placement.y
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
+            setTitle("VocaLoom learned vocabulary")
+        }
+        try {
+            if (previous == null) {
+                badgeWindowManager.addView(view, params)
+                learnedBadge = view
+            } else {
+                val current = view.layoutParams as WindowManager.LayoutParams
+                if (current.x != params.x || current.y != params.y || current.height != params.height) {
+                    badgeWindowManager.updateViewLayout(view, params)
+                }
+            }
+        } catch (_: RuntimeException) {
+            hideLearnedBadge()
+            return
+        }
+        badgeNotices = notices
+        if (hasNewNotice) {
+            view.animate().withEndAction(null).cancel()
+            view.alpha = 1f
+            view.isEnabled = true
+            mainHandler.removeCallbacks(badgeFade)
+            val remaining = notices.maxOf { it.expiresAtMs } - System.currentTimeMillis()
+            val lifetime = minOf(LearnedBadgePolicy.DISPLAY_MS, remaining).coerceAtLeast(0L)
+            mainHandler.postDelayed(badgeFade, (lifetime - LearnedBadgePolicy.FADE_MS).coerceAtLeast(0L))
+        }
+        mainHandler.removeCallbacks(badgeVisibilityCheck)
+        mainHandler.postDelayed(badgeVisibilityCheck, BADGE_VISIBILITY_INTERVAL_MS)
+    }
+
+    private fun styleLearnedBadge(view: TextView) {
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        view.setTextColor(if (dark) 0xffe4f5eb.toInt() else 0xff214b36.toInt())
+        view.background = GradientDrawable().apply {
+            cornerRadius = voiceDp(10).toFloat()
+            setColor(if (dark) 0xeb263d32.toInt() else 0xf0e4f4e9.toInt())
+            setStroke(voiceDp(1), if (dark) 0xff547563.toInt() else 0xffb7d6c3.toInt())
+        }
+        val dot = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (dark) 0xff85e4ab.toInt() else 0xff288354.toInt())
+            setBounds(0, 0, voiceDp(4), voiceDp(4))
+        }
+        view.setCompoundDrawablesRelative(dot, null, null, null)
+        view.compoundDrawablePadding = voiceDp(4)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun learnedBadgePlacement(): LearnedBadgePolicy.Placement? {
+        if (!OpenLessAndroidPreferences.vocabularyLearningEnabled(this) ||
+            screenContextKeyguard?.isKeyguardLocked != false || badgePowerManager?.isInteractive != true
+        ) return null
+        return runCatching {
+            val width: Int
+            val statusHeight: Int
+            val cutoutBounds: List<Rect>
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val metrics = badgeWindowManager.currentWindowMetrics
+                val insets = metrics.windowInsets
+                if (!insets.isVisible(WindowInsets.Type.statusBars())) return null
+                width = metrics.bounds.width()
+                statusHeight = insets.getInsets(WindowInsets.Type.statusBars()).top
+                cutoutBounds = insets.displayCutout?.boundingRects.orEmpty()
+            } else {
+                val display = badgeWindowManager.defaultDisplay
+                width = android.util.DisplayMetrics().also(display::getRealMetrics).widthPixels
+                val config = resources.getIdentifier("status_bar_height", "dimen", "android")
+                if (config == 0) return null
+                statusHeight = resources.getDimensionPixelSize(config)
+                val activeWindows = windows
+                val statusVisible = try {
+                    activeWindows.any { window ->
+                        if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM) return@any false
+                        val bounds = Rect().also(window::getBoundsInScreen)
+                        bounds.top == 0 && bounds.width() >= width / 2 && bounds.height() in 1..statusHeight * 2
+                    }
+                } finally {
+                    activeWindows.forEach { it.recycle() }
+                }
+                if (!statusVisible) return null
+                cutoutBounds = when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> display.cutout?.boundingRects.orEmpty()
+                    Build.VERSION.SDK_INT == Build.VERSION_CODES.P -> {
+                        val insets = legacyBadgeInsets ?: run {
+                            requestLegacyBadgeInsets()
+                            return null
+                        }
+                        insets.displayCutout?.boundingRects.orEmpty()
+                    }
+                    else -> emptyList()
+                }
+            }
+            LearnedBadgePolicy.place(
+                width, statusHeight, voiceDp(20), voiceDp(78), voiceDp(112), voiceDp(42), voiceDp(4),
+                cutoutBounds.filter { it.top < statusHeight && it.bottom > 0 }
+                    .map { LearnedBadgePolicy.Cutout(it.left, it.right) },
+            )
+        }.getOrNull()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun requestLegacyBadgeInsets() {
+        if (badgeInsetsProbe != null) return
+        // Android 9 exposes the cutout through attached window insets.
+        val probe = View(this).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnApplyWindowInsetsListener { view, insets ->
+                mainHandler.post {
+                    if (badgeInsetsProbe === view) {
+                        legacyBadgeInsets = insets
+                        removeBadgeInsetsProbe()
+                        refreshLearnedBadge()
+                    }
+                }
+                insets
+            }
+        }
+        badgeInsetsProbe = probe
+        val params = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            alpha = 0f
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (runCatching { badgeWindowManager.addView(probe, params) }.isSuccess) {
+            mainHandler.postDelayed(badgeInsetsTimeout, 800L)
+        } else {
+            removeBadgeInsetsProbe()
+        }
+    }
+
+    private fun removeBadgeInsetsProbe() {
+        mainHandler.removeCallbacks(badgeInsetsTimeout)
+        val probe = badgeInsetsProbe ?: return
+        badgeInsetsProbe = null
+        runCatching { badgeWindowManager.removeView(probe) }
+    }
+
+    private fun undoLearnedBadge() {
+        val view = learnedBadge ?: return
+        if (learnedBadgePlacement() == null) {
+            hideLearnedBadge()
+            return
+        }
+        val notices = badgeNotices
+        view.isEnabled = false
+        requestVocabulary("undo_learned", Bundle().apply {
+            putStringArray("dictionaryIds", notices.map { it.dictionaryId }.toTypedArray())
+        }) { ok, response ->
+            if (ok) {
+                val ids = response?.getStringArray("undoneIds").orEmpty()
+                val words = LearnedBadgePolicy.terms(notices.filter { it.dictionaryId in ids })
+                if (learnedBadge === view && badgeNotices == notices) hideLearnedBadge()
+                val zh = resources.configuration.locales[0]?.language == "zh"
+                Toast.makeText(this, if (zh) "已撤销学习 $words" else "Learning undone for $words", Toast.LENGTH_SHORT).show()
+            } else {
+                if (learnedBadge === view) view.isEnabled = true
+                refreshLearnedBadge()
+            }
+        }
+    }
+
+    private fun hideLearnedBadge() {
+        mainHandler.removeCallbacks(badgeFade)
+        mainHandler.removeCallbacks(badgeVisibilityCheck)
+        badgeNotices = emptyList()
+        val view = learnedBadge ?: return
+        learnedBadge = null
+        view.animate().withEndAction(null).cancel()
+        view.visibility = View.GONE
+        runCatching { badgeWindowManager.removeView(view) }
+    }
+
     private fun startVocabularyObservation(generation: Long) {
         if (generation == 0L || vocabularyGeneration == generation) return
         stopVocabularyObservation()
         vocabularyGeneration = generation
-        requestVocabulary("active", Bundle().apply { putLong("generation", generation) }, true) { active, response ->
-            val deadline = response?.getLong("deadline") ?: 0L
-            if (active && deadline > android.os.SystemClock.elapsedRealtime()) {
-                captureVocabularyNode(generation, deadline)
-            } else stopVocabularyObservation()
+        val target = withScreenContextWindow { root, window, pkg ->
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (focused == null) null else {
+                val node = if (focused === root) AccessibilityNodeInfo.obtain(root) else focused
+                if (!node.isEditable || !node.isFocused || node.packageName?.toString() != pkg ||
+                    node.windowId != window.id || isScreenContextPassword(node)
+                ) {
+                    node.recycle()
+                    null
+                } else {
+                    vocabularyNode = node
+                    ScreenContextTarget(pkg, window.id.toString())
+                }
+            }
         }
-    }
-
-    private fun captureVocabularyNode(generation: Long, deadline: Long) {
-        val root = rootInActiveWindow ?: run { stopVocabularyObservation(); return }
-        val node = try { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } finally { root.recycle() }
-        if (node == null) { stopVocabularyObservation(); return }
-        val packageName = node.packageName?.toString()?.lowercase().orEmpty()
-        if (!node.isEditable || node.isPassword || packageName.isEmpty() || packageName == this.packageName ||
-            ImePrivacyPolicy.isSensitivePackage(packageName)) {
-            node.recycle()
+        if (target == null) {
             stopVocabularyObservation()
             return
         }
-        vocabularyGeneration = generation
-        vocabularyNode = node
-        vocabularyStarted = android.os.SystemClock.elapsedRealtime()
-        vocabularyDeadline = deadline
-        val remaining = deadline - vocabularyStarted
-        if (remaining <= 0L) { stopVocabularyObservation(); return }
-        mainHandler.post(vocabularyRead)
-        mainHandler.postDelayed(vocabularyTimeout, remaining)
+        vocabularyPendingWindow = target
+        requestVocabulary("active", Bundle().apply {
+            putLong("generation", generation)
+            putString("packageName", target.packageName)
+            putString("windowIdentity", target.windowIdentity)
+        }, true) { active, response ->
+            val now = SystemClock.elapsedRealtime()
+            val deadline = response?.getLong("deadline") ?: 0L
+            if (!active || deadline <= now) {
+                stopVocabularyObservation()
+                return@requestVocabulary
+            }
+            vocabularyPendingWindow = null
+            vocabularyWindow = target
+            vocabularyWindowGeneration = generation
+            vocabularyAnchorUntil = now + VOCABULARY_ANCHOR_POLL_MS
+            mainHandler.post(vocabularyAnchorRead)
+            mainHandler.postDelayed(vocabularyTimeout, deadline - now)
+        }
     }
 
-    private fun stopVocabularyObservation() {
-        val generation = vocabularyGeneration
+    private fun detachVocabularyNode() {
         mainHandler.removeCallbacks(vocabularyRead)
+        mainHandler.removeCallbacks(vocabularyAnchorRead)
         mainHandler.removeCallbacks(vocabularyTimeout)
         vocabularyNode?.recycle()
         vocabularyNode = null
         vocabularyGeneration = 0L
-        if (generation != 0L) {
-            OpenLessVocabularyIpc.request(this, "stop", Bundle().apply { putLong("generation", generation) }) { _, _ -> }
+        vocabularyPendingWindow = null
+    }
+
+    private fun stopVocabularyObservation(closeWindow: Boolean = false) {
+        val active = vocabularyGeneration
+        val bound = if (closeWindow) vocabularyWindowGeneration else 0L
+        detachVocabularyNode()
+        if (closeWindow) {
+            vocabularyWindow = null
+            vocabularyWindowGeneration = 0L
+            mainHandler.removeCallbacks(vocabularyWindowRecheck)
+        }
+        for (generation in setOf(active, bound)) {
+            if (generation == 0L) continue
+            requestVocabulary("stop", Bundle().apply {
+                putLong("generation", generation)
+                putBoolean("closeWindow", closeWindow)
+            }) { _, _ -> }
         }
     }
 
-    private fun readVocabularyText() {
-        if (vocabularyNode == null) return
-        requestVocabulary("active", Bundle().apply { putLong("generation", vocabularyGeneration) }, true) { active, _ ->
-            if (active) readConfirmedVocabularyText() else stopVocabularyObservation()
-        }
-    }
-
-    private fun readConfirmedVocabularyText() {
+    private fun readVocabularyText(anchoring: Boolean) {
+        if (vocabularyPendingWindow != null) return
         val node = vocabularyNode ?: return
-        if (android.os.SystemClock.elapsedRealtime() >= vocabularyDeadline || !node.refresh() || !node.isFocused || node.isPassword) {
+        if (!node.refresh() || !node.isFocused) {
+            // The foreground event owns this boundary and can tell an IME transition from focus loss.
+            if (anchoring && SystemClock.elapsedRealtime() < vocabularyAnchorUntil) {
+                mainHandler.postDelayed(vocabularyAnchorRead, VOCABULARY_ANCHOR_STEP_MS)
+            }
+            return
+        }
+        if (isScreenContextPassword(node) || isScreenContextBlockedPackage(node.packageName?.toString().orEmpty())) {
+            stopVocabularyObservation(closeWindow = true)
+            return
+        }
+        val text = if (node.isShowingHintText) "" else node.text
+        if ((text?.length ?: 0) > VOCABULARY_MAX_FIELD) {
             stopVocabularyObservation()
             return
         }
-        val root = rootInActiveWindow
-        val sameWindow = root != null && root.windowId == node.windowId
-        root?.recycle()
-        if (!sameWindow) { stopVocabularyObservation(); return }
-        val text = node.text?.toString()
-        if (text == null || text.length > 20_000) { stopVocabularyObservation(); return }
+        val snapshot = vocabularyText(text)
+        if (snapshot != null) {
+            reportVocabularySnapshot(snapshot, anchoring = anchoring)
+        } else if (anchoring && SystemClock.elapsedRealtime() < vocabularyAnchorUntil) {
+            mainHandler.postDelayed(vocabularyAnchorRead, VOCABULARY_ANCHOR_STEP_MS)
+        }
+    }
+
+    private fun vocabularyText(text: CharSequence?): String? {
+        if (text == null || text.length > VOCABULARY_MAX_FIELD) return null
+        if (text is Spanned && text.getSpans(0, text.length, Any::class.java).any {
+                text.getSpanFlags(it) and Spanned.SPAN_COMPOSING != 0
+            }) return null
+        return text.toString()
+    }
+
+    private fun reportVocabularySnapshot(text: String, previousText: String? = null, anchoring: Boolean = false) {
         requestVocabulary("observe", Bundle().apply {
             putLong("generation", vocabularyGeneration)
             putString("text", text)
-        }, true) { alive, _ ->
-            if (!alive) stopVocabularyObservation()
-            else if (android.os.SystemClock.elapsedRealtime() - vocabularyStarted < 1_000L) {
-                mainHandler.postDelayed(vocabularyRead, 100L)
+            previousText?.let { putString("previousText", it) }
+        }, true) { alive, response ->
+            if (!alive) {
+                detachVocabularyNode()
+            } else if (response?.getBoolean("anchored") == true) {
+                mainHandler.removeCallbacks(vocabularyAnchorRead)
+            } else if (anchoring && SystemClock.elapsedRealtime() < vocabularyAnchorUntil) {
+                mainHandler.postDelayed(vocabularyAnchorRead, VOCABULARY_ANCHOR_STEP_MS)
             }
         }
     }
 
     private fun vocabularyEvent(event: AccessibilityEvent) {
         val node = vocabularyNode ?: return
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            if (!node.refresh() || !node.isFocused || node.isPassword) stopVocabularyObservation()
-        }
-        if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
+        if (vocabularyPendingWindow != null || event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return
         val source = event.source ?: return
         try {
             if (source != node) return
-            if (event.isPassword || source.isPassword) { stopVocabularyObservation(); return }
+            if (event.isPassword || isScreenContextPassword(source)) {
+                stopVocabularyObservation(closeWindow = true)
+                return
+            }
             mainHandler.removeCallbacks(vocabularyRead)
-            mainHandler.postDelayed(vocabularyRead, 700L)
-        } finally { source.recycle() }
+            if (source.isShowingHintText || source.text?.isEmpty() == true || event.text.firstOrNull()?.isEmpty() == true) {
+                reportVocabularySnapshot("", vocabularyText(event.beforeText))
+            } else {
+                mainHandler.postDelayed(vocabularyRead, VOCABULARY_SETTLE_DEBOUNCE_MS)
+            }
+        } finally {
+            if (source !== node) source.recycle()
+        }
+    }
+
+    private fun vocabularyForegroundChanged(target: ScreenContextTarget?, blocked: Boolean, event: AccessibilityEvent? = null) {
+        if (blocked) {
+            stopVocabularyObservation(closeWindow = true)
+            return
+        }
+        if (target == null) {
+            if (vocabularyWindow != null || vocabularyPendingWindow != null) {
+                mainHandler.removeCallbacks(vocabularyWindowRecheck)
+                mainHandler.postDelayed(vocabularyWindowRecheck, VOCABULARY_ANCHOR_STEP_MS)
+            }
+            return
+        }
+        mainHandler.removeCallbacks(vocabularyWindowRecheck)
+        val pending = vocabularyPendingWindow
+        if (pending != null && pending != target) stopVocabularyObservation(closeWindow = true)
+        val window = vocabularyWindow ?: return
+        if (window != target) {
+            finishVocabularyBoundary(windowClosed = true)
+        } else if (vocabularyPendingWindow == null && event?.windowId?.toString() == window.windowIdentity &&
+            vocabularyNode?.let { !it.refresh() || !it.isFocused } == true
+        ) {
+            finishVocabularyBoundary(windowClosed = false)
+        }
+    }
+
+    private fun finishVocabularyBoundary(windowClosed: Boolean) {
+        val active = vocabularyGeneration
+        val generation = if (windowClosed) vocabularyWindowGeneration else active
+        if (generation == 0L) return
+        val node = vocabularyNode
+        val endingText = if (active == generation && node != null && node.refresh() &&
+            !isScreenContextPassword(node) && !isScreenContextBlockedPackage(node.packageName?.toString().orEmpty())
+        ) {
+            vocabularyText(if (node.isShowingHintText) "" else node.text)
+        } else null
+        if (active == generation) detachVocabularyNode()
+        if (windowClosed) {
+            vocabularyWindow = null
+            vocabularyWindowGeneration = 0L
+        }
+        requestVocabulary(if (windowClosed) "window_closed" else "focus_lost", Bundle().apply {
+            putLong("generation", generation)
+            endingText?.let { putString("text", it) }
+        }) { _, _ -> }
     }
 
     private fun hideVocabularyCard() {
@@ -232,6 +643,24 @@ class OpenLessAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        clearScreenContext()
+        updateLearningWindowIdentity(null)
+        updateLearningWindowIdentity(withScreenContextWindow { _, window, pkg ->
+            ScreenContextTarget(pkg, window.id.toString())
+        })
+        serviceInfo = serviceInfo.apply {
+            eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
+                AccessibilityEvent.TYPE_VIEW_SCROLLED
+        }
+        scheduleScreenContextCapture()
+        candidateTileActive = true
+        if (!observingDefaultIme) {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, defaultImeObserver,
+            )
+            observingDefaultIme = true
+        }
+        requestCandidateTilePreferences(force = true)
         vocabularyEpoch++
         refreshVocabularyCard()
         requestVocabulary("current") { ok, response ->
@@ -244,9 +673,14 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+        screenContextEvent(event)
+        candidateTileActive = instance === this
         vocabularyEvent(event)
         when (event.eventType) {
-            AccessibilityEvent.TYPE_VIEW_CLICKED -> rememberFocusedEditable(event)
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                rememberFocusedEditable(event)
+                updateCandidateBarSwitchTile(findInputMethodBounds())
+            }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 rememberFocusedEditable(event)
@@ -263,11 +697,19 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        clearScreenContext()
+        stopCandidateTile()
         invalidateVocabularyLifecycle()
         invalidateSelectionTarget()
     }
 
     override fun onDestroy() {
+        clearScreenContext()
+        stopCandidateTile()
+        if (observingDefaultIme) {
+            contentResolver.unregisterContentObserver(defaultImeObserver)
+            observingDefaultIme = false
+        }
         invalidateVocabularyLifecycle()
         mainHandler.removeCallbacks(keyboardRefreshRunnable)
         invalidateEditableCache()
@@ -278,6 +720,18 @@ class OpenLessAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        candidateTile?.refreshAppearance()
+        updateCandidateBarSwitchTile(findInputMethodBounds())
+        legacyBadgeInsets = null
+        if (badgeInsetsProbe != null || learnedBadge != null) {
+            removeBadgeInsetsProbe()
+            hideLearnedBadge()
+            refreshLearnedBadge()
+        }
+    }
+
     private fun scheduleKeyboardOverlayRefresh() {
         mainHandler.removeCallbacks(keyboardRefreshRunnable)
         for (delayMs in KEYBOARD_REFRESH_DELAYS_MS) {
@@ -286,13 +740,14 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     private fun updateKeyboardOverlayState() {
-        if (!shouldTrackKeyboard()) {
+        val imeBounds = findInputMethodBounds()
+        updateCandidateBarSwitchTile(imeBounds)
+        if (!OpenLessAndroidPreferences.overlayDisplayAllowed(this) || !shouldTrackKeyboard()) {
             return
         }
         if (!canDrawOverlays()) {
             return
         }
-        val imeBounds = findInputMethodBounds()
         val intent =
             Intent(this, OpenLessOverlayService::class.java).apply {
                 action = OpenLessOverlayService.ACTION_KEYBOARD_CHANGED
@@ -311,17 +766,433 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     private fun findInputMethodBounds(): Rect? {
-        for (window in windows) {
-            if (window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
-                continue
+        val currentWindows = windows
+        return try {
+            currentWindows.firstNotNullOfOrNull { window ->
+                if (window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) null
+                else Rect().also(window::getBoundsInScreen).takeUnless { it.isEmpty }
             }
-            val bounds = Rect()
-            window.getBoundsInScreen(bounds)
-            if (!bounds.isEmpty) {
-                return bounds
+        } finally {
+            currentWindows.forEach { it.recycle() }
+        }
+    }
+
+    private fun screenContextEvent(event: AccessibilityEvent) {
+        if (event.isPassword) {
+            clearScreenContext()
+            updateLearningWindowIdentity(null)
+            stopVocabularyObservation(closeWindow = true)
+            return
+        }
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_CLICKED -> {
+                var blocked = false
+                val target = withScreenContextWindow(onBlocked = { blocked = true }) { _, window, pkg ->
+                    ScreenContextTarget(pkg, window.id.toString())
+                }
+                updateLearningWindowIdentity(target)
+                vocabularyForegroundChanged(target, blocked, event)
+                val foregroundChanged = target != screenContextTarget
+                if (target == null || foregroundChanged) {
+                    clearScreenContext()
+                    screenContextTarget = target
+                }
+                if (target != null && (foregroundChanged || event.isFromScreenContextTarget(target))) {
+                    scheduleScreenContextCapture()
+                }
+            }
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                if (screenContextTarget?.let { event.isFromScreenContextTarget(it) } == true) {
+                    scheduleScreenContextCapture()
+                }
             }
         }
-        return null
+    }
+
+    private fun AccessibilityEvent.isFromScreenContextTarget(target: ScreenContextTarget): Boolean =
+        windowId.toString() == target.windowIdentity && packageName?.toString() == target.packageName
+
+    private fun scheduleScreenContextCapture() {
+        if (instance !== this || screenContextCaptureScheduled) return
+        screenContextCaptureScheduled = true
+        val remaining = lastScreenContextCapture + ScreenContextCache.COLLECT_MIN_INTERVAL_MS -
+            SystemClock.uptimeMillis()
+        mainHandler.postDelayed(screenContextCapture, maxOf(250L, remaining))
+    }
+
+    private fun captureScreenContext() {
+        if (instance !== this || !OpenLessAndroidPreferences.cursorContextEnabled(this)) {
+            clearScreenContext()
+            return
+        }
+        val captured = withScreenContextWindow { root, window, pkg ->
+            lastScreenContextCapture = SystemClock.uptimeMillis()
+            val viewport = Rect().also(window::getBoundsInScreen)
+            ScreenContextTarget(pkg, window.id.toString()) to collectVisibleScreenText(root, viewport, pkg)
+        }
+        if (captured == null) {
+            clearScreenContext()
+            return
+        }
+        val (target, text) = captured
+        mainHandler.removeCallbacks(screenContextExpiry)
+        screenContextTarget = target
+        val snapshot = text?.let {
+            ScreenContextCache.Snapshot(target.packageName, target.windowIdentity, System.currentTimeMillis(), it)
+        }
+        if (snapshot == null || !ScreenContextCache.writeSnapshot(noBackupFilesDir, snapshot)) {
+            discardScreenContextSnapshot()
+            return
+        }
+        mainHandler.postDelayed(screenContextExpiry, ScreenContextCache.TTL_MS)
+    }
+
+    private fun clearScreenContext() {
+        mainHandler.removeCallbacks(screenContextCapture)
+        mainHandler.removeCallbacks(screenContextExpiry)
+        screenContextCaptureScheduled = false
+        screenContextTarget = null
+        discardScreenContextSnapshot()
+    }
+
+    private fun discardScreenContextSnapshot() {
+        ScreenContextCache.clearSnapshot(noBackupFilesDir)
+    }
+
+    private fun updateLearningWindowIdentity(target: ScreenContextTarget?) {
+        if (target == null) {
+            ScreenContextCache.clearWindowIdentity(noBackupFilesDir)
+            learningWindowIdentity = null
+        } else if (target != learningWindowIdentity && OpenLessAndroidPreferences.vocabularyLearningEnabled(this) &&
+            ScreenContextCache.writeWindowIdentity(noBackupFilesDir, target.packageName, target.windowIdentity)
+        ) {
+            learningWindowIdentity = target
+        }
+    }
+
+    private fun <T> withScreenContextWindow(
+        onBlocked: () -> Unit = {},
+        read: (AccessibilityNodeInfo, AccessibilityWindowInfo, String) -> T,
+    ): T? = runCatching {
+        if (screenContextKeyguard?.isKeyguardLocked != false) {
+            onBlocked()
+            return null
+        }
+        val currentWindows = windows
+        try {
+            // Touches on the IME or its switch tile may temporarily change the active window.
+            // A focused system window, unlike the keyboard, blocks capture of the app behind it.
+            val foreground = currentWindows.asSequence().filterNot {
+                it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                    it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+            }
+            val focusedWindow = foreground.firstOrNull { it.isFocused }
+            if (focusedWindow != null && focusedWindow.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                onBlocked()
+                return null
+            }
+            val window = (foreground.firstOrNull { it.isActive } ?: focusedWindow) ?: return null
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                onBlocked()
+                return null
+            }
+            val root = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) window.getRoot(0)
+                else window.root) ?: return null
+            try {
+                val pkg = root.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return null
+                if (isScreenContextBlockedPackage(pkg) || isScreenContextPassword(root)) {
+                    onBlocked()
+                    return null
+                }
+                val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (focused != null) {
+                    try {
+                        val focusedPkg = focused.packageName?.toString() ?: return null
+                        if (focusedPkg != pkg || isScreenContextPassword(focused)) {
+                            onBlocked()
+                            return null
+                        }
+                    } finally {
+                        if (focused !== root) focused.recycle()
+                    }
+                }
+                read(root, window, pkg)
+            } finally {
+                root.recycle()
+            }
+        } finally {
+            currentWindows.forEach { it.recycle() }
+        }
+    }.getOrNull()
+
+    private fun isScreenContextBlockedPackage(pkg: String): Boolean =
+        pkg.isBlank() || pkg == packageName || pkg == "com.vocaloom.app" || pkg == "com.openless.app" ||
+            pkg == "android" || pkg == "com.android.systemui" || pkg == "com.android.settings" ||
+            pkg == "com.miui.securitycenter" || pkg.endsWith(".permissioncontroller") ||
+            pkg.endsWith(".packageinstaller") || ImePrivacyPolicy.isSensitivePackage(pkg)
+
+    private fun isScreenContextPassword(node: AccessibilityNodeInfo): Boolean =
+        node.isPassword || ImeLearningPolicy.isPassword(node.inputType)
+
+    private fun collectVisibleScreenText(root: AccessibilityNodeInfo, viewport: Rect, pkg: String): String? {
+        val text = ScreenContextCache.VisibleText()
+        val bounds = Rect()
+        val pending = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>().apply { addLast(root to 0) }
+        var remainingNodes = ScreenContextCache.MAX_NODES - 1
+        try {
+            while (pending.isNotEmpty() && !text.isFull) {
+                val (node, depth) = pending.removeFirst()
+                try {
+                    if (!node.isVisibleToUser || node.packageName?.toString() != pkg) continue
+                    node.getBoundsInScreen(bounds)
+                    if (!Rect.intersects(bounds, viewport)) continue
+                    if (isScreenContextPassword(node)) return null
+                    if (node.isEditable) continue
+                    node.text?.let(text::add)
+                    if (depth == 10 || text.isFull) continue
+                    for (index in 0 until minOf(node.childCount, remainingNodes)) {
+                        remainingNodes--
+                        // Disable platform subtree prefetch so the node budget also bounds retrieval.
+                        val child = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                            node.getChild(index, 0) else node.getChild(index)
+                        if (child != null) pending.addLast(child to depth + 1)
+                    }
+                } finally {
+                    if (node !== root) node.recycle()
+                }
+            }
+            return text.result().takeIf { it.isNotBlank() }
+        } finally {
+            pending.forEach { (node, _) -> if (node !== root) node.recycle() }
+        }
+    }
+
+    private fun requestCandidateTilePreferences(force: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastCandidatePrefsRequest < CANDIDATE_PREFS_REFRESH_MS) return
+        lastCandidatePrefsRequest = now
+        val epoch = candidateTileEpoch
+        OpenLessVocabularyIpc.request(this, "tile_prefs") { ok, response ->
+            if (!candidateTileActive || epoch != candidateTileEpoch || instance !== this) return@request
+            candidateTileEnabled = ok && response?.getBoolean("enabled") == true
+            candidateTileOffsetDp = if (ok) {
+                VocaLoomSwitchBridge.clampCandidateTileYOffsetDp(response?.getInt("yOffsetDp") ?: 0)
+            } else 0
+            updateCandidateBarSwitchTile(findInputMethodBounds())
+        }
+    }
+
+    private fun defaultInputMethod(): String? = runCatching {
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+    }.getOrNull()
+
+    private fun isVocaLoomCurrentlyActiveIme(defaultIme: String?): Boolean =
+        CandidateBarTilePolicy.isOwnIme(defaultIme, packageName)
+
+    private fun isFocusedNodeSensitiveOrPassword(): Boolean {
+        val root = rootInActiveWindow ?: return true
+        return try {
+            if (root.isPassword || ImePrivacyPolicy.isSensitivePackage(root.packageName?.toString())) return true
+            val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: return true
+            try {
+                val targetPackage = focused.packageName?.toString()
+                focused.isPassword || ImeLearningPolicy.isPassword(focused.inputType) ||
+                    targetPackage.isNullOrBlank() || ImePrivacyPolicy.isSensitivePackage(targetPackage)
+            } finally {
+                if (focused !== root) focused.recycle()
+            }
+        } finally {
+            root.recycle()
+        }
+    }
+
+    private fun canShowCandidateTile(imeBounds: Rect?, defaultIme: String?): Boolean {
+        if (!candidateTileEnabled || imeBounds == null) return false
+        return CandidateBarTilePolicy.shouldShowTile(
+            enabled = true,
+            imeTop = imeBounds.top,
+            imeBottom = imeBounds.bottom,
+            defaultIme = defaultIme,
+            ownPackageName = packageName,
+            sensitiveOrPassword = isFocusedNodeSensitiveOrPassword(),
+        )
+    }
+
+    private fun updateCandidateBarSwitchTile(imeBounds: Rect?) {
+        mainHandler.removeCallbacks(candidateTileRefresh)
+        if (!candidateTileActive || imeBounds == null) {
+            removeCandidateTile()
+            return
+        }
+        val defaultIme = defaultInputMethod()
+        if (defaultIme.isNullOrBlank() || isVocaLoomCurrentlyActiveIme(defaultIme)) {
+            removeCandidateTile()
+            return
+        }
+        requestCandidateTilePreferences()
+        val untilRefresh = lastCandidatePrefsRequest + CANDIDATE_PREFS_REFRESH_MS - SystemClock.uptimeMillis()
+        mainHandler.postDelayed(candidateTileRefresh, untilRefresh.coerceAtLeast(1L))
+        if (!canShowCandidateTile(imeBounds, defaultIme)) {
+            removeCandidateTile()
+            return
+        }
+        val params = candidateTileLayout(imeBounds)
+        if (params == null) {
+            removeCandidateTile()
+            return
+        }
+        try {
+            val view = candidateTile
+            if (view == null) {
+                val tile = CandidateBarWaveTileView(this).apply {
+                    setOnClickListener { switchFromCandidateTile(this) }
+                }
+                candidateTileWindowManager.addView(tile, params)
+                candidateTile = tile
+            } else {
+                val current = view.layoutParams as WindowManager.LayoutParams
+                if (current.x != params.x || current.y != params.y ||
+                    current.width != params.width || current.height != params.height
+                ) candidateTileWindowManager.updateViewLayout(view, params)
+            }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not place the voice switch tile", error)
+            removeCandidateTile()
+        }
+    }
+
+    private fun candidateTileLayout(imeBounds: Rect): WindowManager.LayoutParams? {
+        val display = Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        val safe = Rect(display)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = candidateTileWindowManager.maximumWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            display.set(metrics.bounds)
+            safe.set(display.left + insets.left, display.top + insets.top,
+                display.right - insets.right, display.bottom - insets.bottom)
+        }
+        val width = voiceDp(44)
+        val height = voiceDp(36)
+        val margin = voiceDp(4)
+        val right = minOf(safe.right, imeBounds.right) - margin
+        val maxTop = minOf(safe.bottom, imeBounds.bottom) - height
+        if (right - width < maxOf(safe.left, imeBounds.left) || maxTop < safe.top) return null
+
+        return WindowManager.LayoutParams(
+            width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = display.right - right
+            y = CandidateBarTilePolicy.computeTileTopPx(
+                imeBounds.top, voiceDp(3), voiceDp(candidateTileOffsetDp), safe.top, maxTop,
+            ) - display.top
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
+            setTitle("VocaLoom voice switch")
+        }
+    }
+
+    private fun switchFromCandidateTile(tile: CandidateBarWaveTileView) {
+        if (!candidateTileActive || candidateTile !== tile ||
+            !canShowCandidateTile(findInputMethodBounds(), defaultInputMethod())
+        ) {
+            removeCandidateTile()
+            return
+        }
+        tile.isEnabled = false
+        OpenLessVocabularyIpc.request(this, "switch_to_vocaloom") { _, _ ->
+            if (candidateTile === tile) {
+                tile.isEnabled = true
+                updateCandidateBarSwitchTile(findInputMethodBounds())
+            }
+        }
+    }
+
+    private fun stopCandidateTile() {
+        candidateTileActive = false
+        candidateTileEpoch++
+        candidateTileEnabled = false
+        lastCandidatePrefsRequest = -CANDIDATE_PREFS_REFRESH_MS
+        mainHandler.removeCallbacks(candidateTileRefresh)
+        removeCandidateTile()
+    }
+
+    private fun removeCandidateTile() {
+        val tile = candidateTile ?: return
+        candidateTile = null
+        tile.visibility = View.GONE
+        try {
+            candidateTileWindowManager.removeView(tile)
+        } catch (_: IllegalArgumentException) { /* The system already removed the window. */ }
+    }
+
+    private class CandidateBarWaveTileView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var keyColor = Color.WHITE
+        private var waveColor = 0xff1f2937.toInt()
+        private var shadowColor = Color.argb(42, 0, 0, 0)
+
+        init {
+            layoutDirection = LAYOUT_DIRECTION_LTR
+            isFocusable = true
+            refreshAppearance()
+        }
+
+        fun refreshAppearance() {
+            val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+            val fallback = if (dark) 0xff45474a.toInt() else Color.WHITE
+            keyColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val color = if (dark) android.R.color.system_neutral2_700 else android.R.color.system_neutral1_0
+                runCatching { context.getColor(color) }.getOrDefault(fallback)
+            } else fallback
+            waveColor = if (dark) 0xffe8eaed.toInt() else 0xff1f2937.toInt()
+            shadowColor = Color.argb(if (dark) 85 else 42, 0, 0, 0)
+            contentDescription = if (resources.configuration.locales[0]?.language == "zh")
+                "切换到 VocaLoom 语音键盘" else "Switch to VocaLoom voice keyboard"
+            invalidate()
+        }
+
+        override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+
+        override fun drawableStateChanged() {
+            super.drawableStateChanged()
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val density = resources.displayMetrics.density
+            val radius = 6.5f * density
+            val faceBottom = height - density
+            paint.style = Paint.Style.FILL
+            paint.color = shadowColor
+            canvas.drawRoundRect(0f, density, width.toFloat(), height.toFloat(), radius, radius, paint)
+            paint.color = keyColor
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), faceBottom, radius, radius, paint)
+            if (isPressed) {
+                paint.color = (waveColor and 0x00ffffff) or 0x26000000
+                canvas.drawRoundRect(0f, 0f, width.toFloat(), faceBottom, radius, radius, paint)
+            }
+            paint.color = waveColor
+            paint.strokeWidth = 2f * density
+            paint.strokeCap = Paint.Cap.ROUND
+            val centerY = faceBottom / 2f
+            for (bar in -2..2) {
+                val centerX = width / 2f + bar * 4f * density
+                val amplitude = (7 - 2 * kotlin.math.abs(bar)) * density
+                canvas.drawLine(centerX, centerY - amplitude, centerX, centerY + amplitude, paint)
+            }
+        }
     }
 
     private fun shouldTrackKeyboard(): Boolean {
@@ -773,7 +1644,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
             service.postVocabulary {
                 when (intent.getStringExtra("operation")) {
                     "arm" -> service.startVocabularyObservation(generation)
-                    "disarm" -> if (service.vocabularyGeneration == generation) service.stopVocabularyObservation()
+                    "disarm" -> if (service.vocabularyGeneration == generation) service.detachVocabularyNode()
                     "refresh" -> service.refreshVocabularyCard()
                 }
             }
@@ -781,7 +1652,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
         @Keep @JvmStatic fun armVocabularyObservation(generation: Long) = sendVocabularyCommand("arm", generation)
         @Keep @JvmStatic fun disarmVocabularyObservation(generation: Long) = sendVocabularyCommand("disarm", generation)
-        @Keep @JvmStatic fun showVocabularySuggestions(json: String) = sendVocabularyCommand("refresh")
+        @Keep @JvmStatic fun refreshVocabularyNotices() = sendVocabularyCommand("refresh")
         /** Matches [isEnabled] / Settings.Secure component id format (full class name). */
         @JvmStatic
         fun serviceComponentId(): String =
@@ -1073,6 +1944,12 @@ class OpenLessAccessibilityService : AccessibilityService() {
             }
         }
 
+        private const val CANDIDATE_PREFS_REFRESH_MS = 3_500L
+        private const val BADGE_VISIBILITY_INTERVAL_MS = 150L
+        private const val VOCABULARY_ANCHOR_POLL_MS = 1_800L
+        private const val VOCABULARY_ANCHOR_STEP_MS = 120L
+        private const val VOCABULARY_SETTLE_DEBOUNCE_MS = 700L
+        private const val VOCABULARY_MAX_FIELD = 20_000
         private val KEYBOARD_REFRESH_DELAYS_MS = longArrayOf(120L, 360L, 900L, 1600L)
         private const val PASTE_INITIAL_DELAY_MS = 50L
         private const val PASTE_VERIFY_DELAY_MS = 80L

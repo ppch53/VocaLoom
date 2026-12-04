@@ -1,8 +1,8 @@
 package com.openless.app;
 
 /**
- * Privileged UserService for accessibility recovery and paste-key injection.
- * Single typed entry points — no generic shell or arbitrary secure-settings API.
+ * Privileged UserService with typed operations for accessibility recovery,
+ * paste-key injection, and input method switching.
  */
 interface IOpenLessShizukuUserService {
     void destroy() = 16777114;
@@ -15,4 +15,7 @@ interface IOpenLessShizukuUserService {
 
     /** Inject KEYCODE_PASTE (279) via shell input. */
     boolean injectPasteKey() = 2;
+
+    /** Select an enabled input method by flattened component name. */
+    boolean switchInputMethod(String imeId) = 3;
 }

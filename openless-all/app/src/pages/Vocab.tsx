@@ -30,7 +30,7 @@ import {
   restoreVocabCleanup,
   type VocabularyCleanupSummary,
 } from '../lib/ipc/vocab';
-import type { DictionaryEntry, VocabPreset } from '../lib/types';
+import type { DictionaryEntry, PlatformKind, VocabPreset } from '../lib/types';
 import { DEFAULT_VOCAB_PRESETS, loadVocabPresets, persistVocabPresets } from '../lib/vocabPresets';
 import { useExitMount } from '../lib/useExitMount';
 import { useOverlayMotion } from '../lib/motion';
@@ -44,10 +44,14 @@ const LEARNED_NOTE = '从手改中自动收集';
 
 type SourceFilter = 'all' | 'auto' | 'manual';
 
-export function Vocab() {
+export function Vocab({
+  platform,
+  onOpenCorrections,
+}: { platform?: PlatformKind; onOpenCorrections?: () => void } = {}) {
   const { t } = useTranslation();
   const mobile = useMobileLayout();
-  const isMac = detectOS() === 'mac';
+  const android = platform === 'android';
+  const supportsMaintenance = android || detectOS() === 'mac';
   const [entries, setEntries] = useState<DictionaryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -127,7 +131,7 @@ export function Vocab() {
   }, []);
 
   useEffect(() => {
-    if (!isMac || !isTauri) return;
+    if (!supportsMaintenance || !isTauri) return;
     let cancelled = false;
     let cleanupObserved = false;
     let unlisten: (() => void) | undefined;
@@ -149,7 +153,7 @@ export function Vocab() {
       cancelled = true;
       unlisten?.();
     };
-  }, [isMac]);
+  }, [supportsMaintenance]);
 
   const flashSaved = (message = t('common.saved')) => {
     setSaveMessage(message);
@@ -486,7 +490,12 @@ export function Vocab() {
         desc={t('vocab.desc')}
         right={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {isMac && (
+            {android && onOpenCorrections && (
+              <Btn variant="ghost" onClick={onOpenCorrections}>
+                {t('vocab.corrections.title')}
+              </Btn>
+            )}
+            {supportsMaintenance && (
               <>
                 <Btn disabled={maintenanceBusy} onClick={() => void runMaintenance(false)}>
                   {t('vocab.cleanUp')}

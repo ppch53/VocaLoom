@@ -34,18 +34,15 @@ export function visibleAdvancedPages(
   enabled = false,
 ): AdvancedPage[] {
   return ADVANCED_PAGES.filter((page) => {
+    if (platform === 'android')
+      return page.id === 'vocabularyLearning' || page.id === 'customSyncServer';
     if (page.id === 'localModels') return platform === 'desktop' && os === 'mac';
     if (isTestingFeaturePage(page.id) && !enabled) return false;
     if (page.id === 'lessComputer') return platform === 'desktop' && (os === 'mac' || os === 'win');
     if (page.id === 'claudeConsole') return platform === 'desktop' && os === 'mac';
     if (page.id === 'vocabularyLearning')
-      return (
-        platform === 'android' ||
-        platform === 'harmony' ||
-        (platform === 'desktop' && (os === 'win' || os === 'mac'))
-      );
-    if (page.id === 'debug')
-      return platform === 'desktop' || platform === 'android' || platform === 'harmony';
+      return platform === 'harmony' || (platform === 'desktop' && (os === 'win' || os === 'mac'));
+    if (page.id === 'debug') return platform === 'desktop' || platform === 'harmony';
     return true;
   });
 }
@@ -71,7 +68,7 @@ export function visibleSettingsSections(
   platform?: PlatformKind,
 ): SettingsNavigationItem[] {
   return SETTINGS_SECTIONS.filter((item) => {
-    if (item.id === 'shortcuts') return supportsDesktopHotkey;
+    if (item.id === 'shortcuts') return platform !== 'android' && supportsDesktopHotkey;
     if (item.id === 'inputMethod') return platform === 'android';
     return true;
   });
@@ -97,12 +94,16 @@ export function searchSettingsSections<T extends SearchableSettingsSection>(
 
 export type ServiceViewId = 'llm' | 'asr' | 'omni' | 'models' | 'connections';
 
-export function availableServiceViews(localModels: boolean, os?: OS): ServiceViewId[] {
+export function availableServiceViews(
+  localModels: boolean,
+  os?: OS,
+  platform?: PlatformKind,
+): ServiceViewId[] {
   return [
     'llm',
     'asr',
     'omni',
-    ...(localModels || os === 'mac' ? (['models'] as const) : []),
+    ...(platform !== 'android' && (localModels || os === 'mac') ? (['models'] as const) : []),
     'connections',
   ];
 }

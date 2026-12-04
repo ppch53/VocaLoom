@@ -49,7 +49,11 @@ import {
   useConservativeLayout,
 } from '../../lib/useMobileLayout';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
-import { getPlatformCapabilities } from '../../lib/platform';
+import {
+  getCachedPlatformCapabilities,
+  getPlatformCapabilities,
+  type PlatformKind,
+} from '../../lib/platform';
 import { Btn, Pill } from '../_atoms';
 import {
   ChannelCredentialFields,
@@ -63,6 +67,20 @@ import { ASR_LABELS, inputStyle } from './shared';
 import { ChannelEditorHostContext } from './ChannelEditorHostContext';
 
 type ChannelKind = 'llm' | 'asr';
+
+export function isVisibleChannelProvider(
+  kind: ChannelKind,
+  providerType: string,
+  platform?: PlatformKind,
+): boolean {
+  if (platform !== 'android' || kind !== 'asr') return true;
+  return (
+    !LOCAL_MODEL_CHANNEL_PROVIDERS.has(providerType) &&
+    !isExperimentalAsrProvider(providerType) &&
+    providerType !== 'foundry-local-whisper' &&
+    providerType !== 'apple-speech'
+  );
+}
 
 interface PresetOption {
   id: string;
@@ -85,18 +103,21 @@ export function presetsFor(
   currentProviderId?: string,
   descriptors: ProviderDescriptor[] = [],
   supportsLocalAsr = true,
+  platform?: PlatformKind,
 ): PresetOption[] {
-  const descriptorPresets = descriptors.map((descriptor) => ({
-    id: descriptor.providerType,
-    nameKey: descriptor.labelKey,
-    defaultEndpoint: descriptor.defaultEndpoint ?? undefined,
-    endpointPresets: descriptor.endpointPresets,
-    defaultModel: descriptor.defaultModel ?? undefined,
-    authRequirement: descriptor.authRequirement,
-    staticModels: descriptor.staticModels,
-    defaultRequestFormat: descriptor.defaultRequestFormat,
-    supportedRequestFormats: descriptor.supportedRequestFormats,
-  }));
+  const descriptorPresets = descriptors
+    .filter((descriptor) => isVisibleChannelProvider(kind, descriptor.providerType, platform))
+    .map((descriptor) => ({
+      id: descriptor.providerType,
+      nameKey: descriptor.labelKey,
+      defaultEndpoint: descriptor.defaultEndpoint ?? undefined,
+      endpointPresets: descriptor.endpointPresets,
+      defaultModel: descriptor.defaultModel ?? undefined,
+      authRequirement: descriptor.authRequirement,
+      staticModels: descriptor.staticModels,
+      defaultRequestFormat: descriptor.defaultRequestFormat,
+      supportedRequestFormats: descriptor.supportedRequestFormats,
+    }));
   if (kind === 'llm') return descriptorPresets;
   const available = descriptorPresets;
   const visible = available.filter((p) => {
@@ -293,8 +314,17 @@ export function ChannelList({
   // opens, then remove it asynchronously. On Apple Silicon the MLX option appears one frame late — acceptable.
   const [supportsQwen3Mlx, setSupportsQwen3Mlx] = useState(false);
   const [supportsLocalAsr, setSupportsLocalAsr] = useState(false);
+  const [platform, setPlatform] = useState(getCachedPlatformCapabilities()?.platform);
   const [descriptors, setDescriptors] = useState<ProviderDescriptor[]>([]);
-  const presets = presetsFor(kind, os, supportsQwen3Mlx, undefined, descriptors, supportsLocalAsr);
+  const presets = presetsFor(
+    kind,
+    os,
+    supportsQwen3Mlx,
+    undefined,
+    descriptors,
+    supportsLocalAsr,
+    platform,
+  );
   const [channels, setChannels] = useState<Channel[]>([]);
   const [models, setModels] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
@@ -311,6 +341,7 @@ export function ChannelList({
     void getPlatformCapabilities().then((caps) => {
       setSupportsQwen3Mlx(caps.supportsLocalQwen3Mlx);
       setSupportsLocalAsr(caps.supportsLocalAsr);
+      setPlatform(caps.platform);
     });
   }, []);
 
@@ -322,7 +353,9 @@ export function ChannelList({
 
   const refresh = useCallback(async () => {
     try {
-      const list = await listChannels(kind);
+      const list = (await listChannels(kind)).filter((channel) =>
+        isVisibleChannelProvider(kind, channel.providerType, platform),
+      );
       setChannels(list);
       setLoaded(true);
       // Broadcast to the service tabs: language models / speech recognition are required config, and the
@@ -345,7 +378,7 @@ export function ChannelList({
       console.error('[channels] failed to load', error);
       setLoaded(true);
     }
-  }, [kind]);
+  }, [kind, platform]);
 
   useEffect(() => {
     void refresh();
@@ -785,6 +818,7 @@ export function ChannelList({
             dialogChannel.providerType,
             descriptors,
             supportsLocalAsr,
+            platform,
           )}
           isDraft={dialogIsDraft}
           mobile={mobile}

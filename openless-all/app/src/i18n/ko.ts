@@ -1367,6 +1367,8 @@ export const ko: typeof zhCN = {
       title: '데이터 저장',
       desc: '이 기기에 보관되는 대화 기록과 컨텍스트.',
       cursorContextLabel: '커서 문맥 (실험적)',
+      androidCursorContextDesc:
+        '커서 주변 내용과 화면에 보이는 텍스트의 요약을 선택한 다듬기 서비스로 보냅니다. 비밀번호 입력란과 알려진 민감한 앱은 보호됩니다. 단어 학습은 별도로 설정합니다.',
       cursorContextDesc:
         '다듬기 요청 시 커서 주변의 짧은 텍스트를 참고 자료로 모델에 보내 고유명사, 동음이의어, 지시어 판단에 사용합니다(macOS / Windows / Android). 받아쓰기, 빠른 메모, 클라우드 메모 모두 참고하지만 컨텍스트 자체는 메모, 기록, 로그에 저장되지 않습니다. 클라우드 모델을 사용하면 다듬기 요청과 함께 해당 제공업체로 전송됩니다. 기기 내 단어 학습과 별도 설정입니다. 비밀번호 입력란, 터미널, 알려진 민감한 앱은 제외됩니다.',
     },
@@ -2132,6 +2134,7 @@ export const ko: typeof zhCN = {
       androidImeDisabled: '비활성',
       androidOverlayLabel: '플로팅 오버레이',
       androidAccessibilityLabel: '접근성 서비스',
+      androidVoiceKeyboardAccessibility: '추천 단어 막대의 전환 버튼을 활성화합니다. 학습이 켜져 있으면 VocaLoom이 수동 수정도 감지할 수 있습니다.',
       androidAccessibilityImpact:
         '켜면 키보드를 전환하지 않고 현재 입력칸에 결과를 출력합니다. 끄면 클립보드에 복사되며 직접 붙여넣어야 합니다.',
       androidAccessibilityGrantedStale: '승인됨, 연결 안 됨',
@@ -2284,7 +2287,10 @@ export const ko: typeof zhCN = {
     inputMethod: {
       guidanceTitle: 'VocaLoom 입력 방법',
       enableSystemIme:
-        'Android 설정 → 키보드 / 입력 방법에서 OpenLess Voice를 활성화하고 필요할 때 선택하세요.',
+        'Android 설정 → 키보드 / 입력 방법에서 VocaLoom를 활성화하고 필요할 때 선택하세요.',
+      openVoiceKeyboard: 'VocaLoom 키보드 설정 열기',
+      voiceKeyboardSwitching:
+        '돌아올 때 자동 녹음과 추천 표시줄의 전환 버튼을 설정하세요. Shizuku를 사용하면 VocaLoom으로 바로 돌아올 수 있습니다.',
       longPressLogo:
         'VocaLoom 키보드의 왼쪽 위 로고를 길게 누르면 기본 키보드 설정을 열 수 있습니다.',
     },
@@ -2524,7 +2530,7 @@ export const ko: typeof zhCN = {
     },
     descriptions: {
       general: '마이크, 녹음 방식, 텍스트 입력을 설정하고 휴대폰 입력을 연결합니다.',
-      inputMethod: 'Android 오버레이와 입력 방법을 설정합니다.',
+      inputMethod: 'VocaLoom 음성 키보드를 활성화하고 키보드 전환을 설정합니다.',
       shortcuts: '기능별 단축키와 텍스트 선택 후 동작을 설정합니다.',
       services: '음성 인식과 텍스트 처리 서비스, 채널, 로컬 모델 및 연결을 관리합니다.',
       appearance: '테마, 페이지 배치, 인터페이스 언어를 편하게 읽도록 조정합니다.',

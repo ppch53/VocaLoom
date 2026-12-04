@@ -4,6 +4,7 @@ import {
   channelRowViewportTop,
   channelTestMode,
   defaultChannelNameForProvider,
+  isVisibleChannelProvider,
   presetsFor,
   shouldRecycleDraft,
 } from './ChannelList';
@@ -104,6 +105,26 @@ const unsupportedAndroidIds = new Set(
 );
 if (unsupportedAndroidIds.has('sherpa-onnx-local')) {
   throw new Error('sherpa-onnx must stay hidden on Android ABIs without the native runtime');
+}
+const androidCloudPresets = presetsFor(
+  'asr',
+  'android',
+  true,
+  'sherpa-onnx-local',
+  descriptors,
+  true,
+  'android',
+);
+if (androidCloudPresets.some((preset) => localProviders.some((local) => local === preset.id))) {
+  throw new Error(
+    'VocaLoom Android excludes local providers, including channels restored from desktop',
+  );
+}
+if (
+  !isVisibleChannelProvider('asr', 'openai-compatible', 'android') ||
+  !isVisibleChannelProvider('asr', 'sherpa-onnx-local', 'desktop')
+) {
+  throw new Error('cloud providers and desktop provider visibility must be preserved');
 }
 
 const legacyQwenEditIds = new Set(

@@ -16,9 +16,16 @@ class OpenLessOverlayStateTest {
 
     @Test
     fun neverTriggerBlocksOverlayDisplayButOtherModesRemainAvailable() {
-        assertFalse(OpenLessAndroidPreferences.shouldDisplayOverlay("never"))
-        assertTrue(OpenLessAndroidPreferences.shouldDisplayOverlay("background"))
-        assertTrue(OpenLessAndroidPreferences.shouldDisplayOverlay("always"))
-        assertTrue(OpenLessAndroidPreferences.shouldDisplayOverlay(null))
+        assertFalse(OpenLessAndroidPreferences.shouldDisplayOverlay("com.openless.app", "never"))
+        assertTrue(OpenLessAndroidPreferences.shouldDisplayOverlay("com.openless.app", "background"))
+        assertTrue(OpenLessAndroidPreferences.shouldDisplayOverlay("com.openless.app", "always"))
+        assertTrue(OpenLessAndroidPreferences.shouldDisplayOverlay("com.openless.app", null))
+    }
+
+    @Test
+    fun vocaloomSuppressesOldGlobalOverlayPreferencesOnNewAndExistingInstalls() {
+        for (trigger in listOf(null, "background", "always", "never")) {
+            assertFalse(OpenLessAndroidPreferences.shouldDisplayOverlay("com.vocaloom.app", trigger))
+        }
     }
 }

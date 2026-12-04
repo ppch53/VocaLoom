@@ -469,7 +469,7 @@ fn current_clipboard_text() -> Option<String> {
     macos_pasteboard::current_text()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "android", target_os = "ios")))]
 fn current_clipboard_text() -> Option<String> {
     arboard::Clipboard::new()
         .ok()

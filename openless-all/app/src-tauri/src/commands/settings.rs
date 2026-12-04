@@ -538,28 +538,6 @@ mod tests {
         assert_eq!(stale_payload.update_channel, UpdateChannel::Stable);
         assert!(stale_payload.update_channel_explicit);
     }
-
-    #[test]
-    fn android_update_url_validation_requires_exact_https_release_hosts() {
-        assert!(is_allowed_android_update_url(
-            "https://dl.aeoform.com/releases/v2.0.2-tauri/OpenLess_aarch64.app.tar.gz"
-        ));
-        assert!(is_allowed_android_update_url(
-            "https://github.com/Open-Less/openless/releases/latest/download/OpenLess.apk"
-        ));
-        assert!(is_allowed_android_update_url(
-            "https://fastgit.cc/https://github.com/Open-Less/openless/releases/latest/download/OpenLess.apk"
-        ));
-        assert!(!is_allowed_android_update_url(
-            "https://dl.aeoform.com@attacker.example/package.apk"
-        ));
-        assert!(!is_allowed_android_update_url(
-            "https://dl.aeoform.com.attacker.example/package.apk"
-        ));
-        assert!(!is_allowed_android_update_url(
-            "http://dl.aeoform.com/releases/v2.0.2-tauri/OpenLess.apk"
-        ));
-    }
 }
 
 // ─────────────────────────── release channel (Beta opt-in) ───────────────────────────
@@ -646,6 +624,7 @@ pub struct LatestBetaRelease {
 ///
 /// `Ok(None)` = no Beta release published yet; `Err(String)` = network/parse failure.
 #[tauri::command]
+#[cfg(not(target_os = "android"))]
 pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, String> {
     let resp = net::send_with_retry(|| {
         net::http()
@@ -662,6 +641,12 @@ pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, St
         .await
         .map_err(|e| format!("read atom body: {e}"))?;
     Ok(parse_latest_beta_from_atom(&body))
+}
+
+#[tauri::command]
+#[cfg(target_os = "android")]
+pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, String> {
+    Ok(None)
 }
 
 /// Minimal string parsing of the atom feed to avoid an XML dependency. Each
@@ -840,35 +825,13 @@ pub async fn app_check_update_with_channel(
 ) -> Result<Option<AppUpdateMetadata>, String> {
     #[cfg(target_os = "android")]
     {
-        let prefs = coord.backend().get_preferences();
-        let channel = effective_update_channel(channel, &prefs, env!("CARGO_PKG_VERSION"));
-        return crate::android::updater::check_update(channel).await;
+        let _ = (coord, channel);
+        return crate::android::updater::check_update().await;
     }
     #[cfg(not(target_os = "android"))]
     {
         let _ = (coord, channel);
         Err("应用内更新仅支持 Android".to_string())
-    }
-}
-
-fn is_allowed_android_update_url(raw: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(raw) else {
-        return false;
-    };
-    if parsed.scheme() != "https"
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.port().is_some()
-    {
-        return false;
-    }
-    match (parsed.host_str(), parsed.path()) {
-        (Some("dl.aeoform.com"), path) => path.starts_with("/releases/"),
-        (Some("github.com"), path) => path.starts_with("/Open-Less/openless/releases/"),
-        (Some("fastgit.cc"), path) => {
-            path.starts_with("/https://github.com/Open-Less/openless/releases/")
-        }
-        _ => false,
     }
 }
 
@@ -880,11 +843,6 @@ pub async fn app_download_and_install_android_update(
     signature: String,
     version: String,
 ) -> Result<(), String> {
-    // Parse and validate the host before downloading so userinfo and hostname-prefix tricks
-    // cannot turn the signed update fetch into an SSRF primitive.
-    if !is_allowed_android_update_url(&url) {
-        return Err(format!("不信任的更新 URL，拒绝下载: {url}"));
-    }
     #[cfg(target_os = "android")]
     {
         return crate::android::updater::download_and_install(app, url, signature, version).await;

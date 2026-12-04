@@ -1375,6 +1375,8 @@ export const ja: typeof zhCN = {
       title: 'データ保存',
       desc: 'この端末に保存される会話履歴とコンテキスト。',
       cursorContextLabel: 'カーソル文脈（実験的）',
+      androidCursorContextDesc:
+        'カーソル周辺のテキストと画面に表示された内容の抜粋を、選択した推敲サービスに送信します。パスワード欄と既知の機密アプリは保護されます。単語学習は別の設定です。',
       cursorContextDesc:
         '推敲時にカーソル付近の短い文章を参考情報としてモデルへ送信し、固有名詞・同音語・指示語の判断に使います（macOS / Windows / Android）。音声入力、クイックメモ、クラウドメモのいずれも参照しますが、コンテキスト自体がメモ・履歴・ログに書き込まれることはありません。クラウドモデル使用時は、推敲リクエストとともにそのプロバイダーへ送信されます。端末内の単語学習とは独立した設定です。パスワード欄、ターミナル、既知の機密アプリは除外します。',
     },
@@ -2147,6 +2149,7 @@ export const ja: typeof zhCN = {
       androidImeDisabled: '無効',
       androidOverlayLabel: 'フローティングオーバーレイ',
       androidAccessibilityLabel: 'アクセシビリティ',
+      androidVoiceKeyboardAccessibility: '候補バーの切り替えボタンを有効にします。学習がオンの場合は、手動で修正した箇所も検出できます。',
       androidAccessibilityImpact:
         '有効にすると、キーボードを切り替えずに現在の入力欄へ結果を出力します。無効の場合はクリップボードへコピーし、手動で貼り付けます。',
       androidAccessibilityGrantedStale: '許可済み・未接続',
@@ -2301,7 +2304,10 @@ export const ja: typeof zhCN = {
     inputMethod: {
       guidanceTitle: 'VocaLoom 入力方法',
       enableSystemIme:
-        'Android の設定 → キーボード / 入力方法で OpenLess Voice を有効にし、必要に応じて切り替えてください。',
+        'Android の設定 → キーボード / 入力方法で VocaLoom を有効にし、必要に応じて切り替えてください。',
+      openVoiceKeyboard: 'VocaLoom のキーボード設定を開く',
+      voiceKeyboardSwitching:
+        '切り替え時の自動録音と候補欄の切り替えボタンを設定します。Shizuku を許可すると VocaLoom に直接戻れます。',
       longPressLogo:
         'VocaLoom キーボードの左上にあるロゴを長押しすると、端末のキーボード設定を開けます。',
     },
@@ -2544,7 +2550,7 @@ export const ja: typeof zhCN = {
     },
     descriptions: {
       general: 'マイク、録音方法、文字入力を設定し、スマートフォンからの入力を接続します。',
-      inputMethod: 'Android のオーバーレイと入力方法を設定します。',
+      inputMethod: 'VocaLoom 音声キーボードを有効にし、キーボードの切り替えを設定します。',
       shortcuts: '各機能のショートカットと、テキスト選択後の操作を設定します。',
       services: '音声認識と文章処理のサービス、チャンネル、ローカルモデル、接続を管理します。',
       appearance: 'テーマ、レイアウト、表示言語を読みやすく調整します。',

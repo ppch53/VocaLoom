@@ -18,6 +18,7 @@ import {
 } from '../lib/ipc';
 import { useHotkeySettings } from '../state/HotkeySettingsContext';
 import type {
+  PlatformKind,
   PolishMode,
   StylePack,
   StylePackExample,
@@ -142,7 +143,8 @@ function modeTone(mode: PolishMode): 'default' | 'blue' | 'ok' | 'outline' | 'da
   return mode === 'raw' ? 'outline' : 'default';
 }
 
-export function Style() {
+export function Style({ platform }: { platform?: PlatformKind } = {}) {
+  const android = platform === 'android';
   const { t } = useTranslation();
   const mobile = useMobileLayout();
   const reducedMotion = useReducedMotion();
@@ -154,7 +156,7 @@ export function Style() {
   const { prefs: marketplacePrefs, updatePrefs: updateMarketplacePrefs } = useHotkeySettings();
   const marketplaceDisplayLogin = (marketplacePrefs?.marketplaceDevLogin ?? '').trim();
   const [marketplaceSignedIn, setMarketplaceSignedIn] = useState(false);
-  const canPublish = marketplaceSignedIn;
+  const canPublish = !android && marketplaceSignedIn;
 
   const [packs, setPacks] = useState<StylePack[]>([]);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
@@ -184,6 +186,7 @@ export function Style() {
   const [runtimePreviewError, setRuntimePreviewError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (android) return;
     let cancelled = false;
     void marketplaceAuthStatus()
       .then(async (status) => {
@@ -199,7 +202,7 @@ export function Style() {
     return () => {
       cancelled = true;
     };
-  }, [marketplaceDisplayLogin, updateMarketplacePrefs]);
+  }, [android, marketplaceDisplayLogin, updateMarketplacePrefs]);
 
   useEffect(() => {
     mounted.current = true;
@@ -940,15 +943,17 @@ export function Style() {
                 width: stackLayout ? '100%' : undefined,
               }}
             >
-              <ChoiceChips
-                label={t('style.pack.listTitle')}
-                value={workflowView}
-                onChange={setWorkflowView}
-                options={[
-                  { value: 'dictation', label: t('style.pack.dictationTab') },
-                  { value: 'selection', label: t('style.pack.selectionTab') },
-                ]}
-              />
+              {!android && (
+                <ChoiceChips
+                  label={t('style.pack.listTitle')}
+                  value={workflowView}
+                  onChange={setWorkflowView}
+                  options={[
+                    { value: 'dictation', label: t('style.pack.dictationTab') },
+                    { value: 'selection', label: t('style.pack.selectionTab') },
+                  ]}
+                />
+              )}
               <Pill tone="outline">{t('style.pack.listCount', { count: packs.length })}</Pill>
             </div>
           </div>
@@ -1407,28 +1412,30 @@ export function Style() {
                         >
                           {t('style.pack.exportZip')}
                         </Btn>
-                        <span
-                          title={
-                            draft?.kind === 'builtin'
-                              ? t('style.pack.publishBuiltinRejected')
-                              : !canPublish
-                                ? t('style.pack.publishDisabledHint')
-                                : ''
-                          }
-                        >
-                          <Btn
-                            variant="ghost"
-                            icon="cloud"
-                            onClick={() => void handlePublishToMarketplace()}
-                            disabled={
-                              !canPublish || draft?.kind === 'builtin' || busy === 'exporting'
+                        {!android && (
+                          <span
+                            title={
+                              draft?.kind === 'builtin'
+                                ? t('style.pack.publishBuiltinRejected')
+                                : !canPublish
+                                  ? t('style.pack.publishDisabledHint')
+                                  : ''
                             }
                           >
-                            {draft?.originPackId
-                              ? t('style.pack.updateMarketplace')
-                              : t('style.pack.publishMarketplace')}
-                          </Btn>
-                        </span>
+                            <Btn
+                              variant="ghost"
+                              icon="cloud"
+                              onClick={() => void handlePublishToMarketplace()}
+                              disabled={
+                                !canPublish || draft?.kind === 'builtin' || busy === 'exporting'
+                              }
+                            >
+                              {draft?.originPackId
+                                ? t('style.pack.updateMarketplace')
+                                : t('style.pack.publishMarketplace')}
+                            </Btn>
+                          </span>
+                        )}
                         <Btn
                           variant={draft.active ? 'soft' : 'blue'}
                           icon="check"

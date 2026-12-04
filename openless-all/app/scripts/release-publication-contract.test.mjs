@@ -15,14 +15,11 @@ for (const name of ['release-tauri.yml', 'android-apk.yml']) {
     `${name}: no channel may publish a partially built release`,
   );
   assert.match(publishers[0].with.prerelease, /OPENLESS_RELEASE_CHANNEL == 'beta'/);
-  // Updater manifests belong to the CDN, not to the release assets: current clients read
-  // `/updates/{stable,beta}/` (see src-tauri/src/update_source.rs), and cloning them into the
-  // release produced fourteen near-identical files per tag.
-  assert.doesNotMatch(
-    publishers[0].with.files,
-    /latest-[^\s]*\.json/,
-    `${name}: updater manifests must not be attached to the release`,
-  );
+  if (name === 'android-apk.yml') {
+    assert.match(publishers[0].with.files, /latest-android-\*\.json/);
+  } else {
+    assert.doesNotMatch(publishers[0].with.files, /latest-[^\s]*\.json/);
+  }
   const manifestUploads = steps.filter(
     (step) =>
       step.uses?.startsWith('actions/upload-artifact@') &&
@@ -31,7 +28,7 @@ for (const name of ['release-tauri.yml', 'android-apk.yml']) {
   assert.equal(
     manifestUploads.length,
     1,
-    `${name}: exactly one artifact must carry the updater manifests for the CDN sync`,
+    `${name}: exactly one artifact must carry updater manifests`,
   );
 }
 const sync = workflow('sync-homebrew-cask.yml');

@@ -901,10 +901,10 @@ pub trait EditObservationSink: Send + Sync {
         crate::host_document::TrackerConfig::default()
     }
 
-    /// Incremental path: one edit inside the inserted span (Windows, Android).
+    /// Incremental path: one edit inside the inserted span (Windows).
     fn publish(&self, edit: crate::host_document::EditPair) -> bool;
 
-    /// Tracker path (macOS): the whole field at a semantic boundary. The host has
+    /// Tracker path (macOS and Android): the whole field at a semantic boundary. The host has
     /// already applied the two local gates, so this only has to decide which
     /// vocabulary candidate the pair yields.
     fn settled(&self, settlement: &crate::host_document::Settlement) -> bool {

@@ -4,12 +4,18 @@ use super::*;
 pub async fn get_platform_capabilities(
     core: CoreState<'_>,
 ) -> Result<crate::types::PlatformCapabilities, String> {
-    Ok(core
+    let capabilities = core
         .services()
         .platform
         .capabilities()
         .await
-        .unwrap_or_default())
+        .unwrap_or_default();
+    #[cfg(target_os = "android")]
+    let capabilities = crate::types::PlatformCapabilities {
+        supports_auto_update: crate::vocaloom_update::public_key().is_some(),
+        ..capabilities
+    };
+    Ok(capabilities)
 }
 
 #[tauri::command]
@@ -43,6 +49,24 @@ pub fn open_android_local_migration() -> Result<(), String> {
     #[cfg(not(target_os = "android"))]
     {
         Err("Android local migration is unavailable on this platform".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn open_android_keyboard_settings() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::jni::android::with_android_env(|env, context| {
+            crate::android::jni::android::start_activity_class(
+                env,
+                context,
+                "com.openless.app.OpenLessKeyboardSettingsActivity",
+            )
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("Android voice keyboard settings are unavailable on this platform".to_owned())
     }
 }
 

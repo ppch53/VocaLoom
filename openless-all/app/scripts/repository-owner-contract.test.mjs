@@ -79,4 +79,20 @@ for (const endpoint of updaterEndpoints) {
   );
 }
 
+const nativeUpdater = await readFile(join(repoRoot, 'openless-all/app/src-tauri/src/android/updater.rs'), 'utf8');
+const source = await readFile(join(repoRoot, 'openless-all/app/src-tauri/src/vocaloom_update.rs'), 'utf8');
+assert(source.includes('https://github.com/ppch53/VocaLoom/releases/'));
+assert(!nativeUpdater.includes('Open-Less/openless'));
+assert.match(nativeUpdater, /vocaloom_update::validate_artifact/);
+const nativeInstaller = await readFile(join(repoRoot, 'openless-all/app/android/kotlin/OpenLessUpdateInstaller.kt'), 'utf8');
+assert.match(nativeInstaller, /APPLICATION_ID = "com\.vocaloom\.app"/);
+assert.match(nativeInstaller, /installedSigners == signers\(bundle\)/);
+assert.match(nativeInstaller, /context\.packageName}\.vocaloom\.updates/);
+const handlers = await readFile(join(repoRoot, 'openless-all/app/src-tauri/src/lib.rs'), 'utf8');
+const mobileCommands = handlers.slice(
+  handlers.indexOf('macro_rules! app_invoke_handler_mobile'),
+  handlers.indexOf('fn run_desktop'),
+);
+assert.match(mobileCommands, /commands::app_check_update_with_channel/);
+assert.match(mobileCommands, /commands::app_download_and_install_android_update/);
 console.log('repository-owner-contract.test.mjs passed');

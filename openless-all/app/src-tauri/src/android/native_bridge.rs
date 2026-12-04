@@ -657,7 +657,7 @@ static IME_REQUEST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64:
 static IME_SESSION: std::sync::Mutex<Option<(i64, openless_core::SessionId)>> =
     std::sync::Mutex::new(None);
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", test))]
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ImeCommand {
@@ -679,6 +679,10 @@ struct ImeCommand {
     cursor_before: Option<String>,
     #[serde(default)]
     cursor_after: Option<String>,
+    #[serde(default)]
+    window_visible: Option<String>,
+    #[serde(default)]
+    window_identity: Option<String>,
 }
 
 #[cfg(target_os = "android")]
@@ -716,34 +720,98 @@ fn ime_command(json: &str) -> Result<(), String> {
                     );
                     return;
                 }
+                if IME_REQUEST.load(Ordering::SeqCst) != request {
+                    return;
+                }
+                let preferences = backend.get_preferences();
+                let cursor_context_enabled = preferences.cursor_context_enabled;
                 // Core owns the window budget and the envelope format; Kotlin only hands
                 // over the two sides of the caret. Metadata only in the log, never the text.
-                let cursor_context = openless_core::host_document::window_from_split(
-                    command.cursor_before.as_deref().unwrap_or_default(),
-                    command.cursor_after.as_deref().unwrap_or_default(),
-                    crate::host_document::DEFAULT_BUDGET_CHARS,
-                )
-                .map(|window| {
-                    log::info!(
-                        "[cursor-context] status=ok source=input_connection chars_before={} chars_after={} app={:?}",
-                        window.before().chars().count(),
-                        window.after().chars().count(),
-                        command.front_app,
-                    );
-                    openless_core::prompts::cursor_context_input(window.before(), window.after())
-                });
-                let mut starting =
-                    Box::pin(backend.start_dictation_with_options(DictationStartOptions {
+                let cursor_context = if cursor_context_enabled {
+                    openless_core::host_document::window_from_split(
+                        command.cursor_before.as_deref().unwrap_or_default(),
+                        command.cursor_after.as_deref().unwrap_or_default(),
+                        crate::host_document::DEFAULT_BUDGET_CHARS,
+                    )
+                    .map(|window| {
+                        log::info!(
+                            "[cursor-context] status=ok source=input_connection chars_before={} chars_after={} app={:?}",
+                            window.before().chars().count(),
+                            window.after().chars().count(),
+                            command.front_app,
+                        );
+                        openless_core::prompts::cursor_context_input(window.before(), window.after())
+                    })
+                } else {
+                    None
+                };
+                let enriched = command
+                    .window_visible
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|text| cursor_context_enabled && !text.is_empty())
+                    .map(|text| {
+                        use openless_core::dictation_context::{CaptureScope, EnrichedContext};
+                        log::info!(
+                            "[window-context] status=ok source=accessibility_cache chars={} app={:?}",
+                            text.chars().count(),
+                            command.front_app,
+                        );
+                        EnrichedContext {
+                            window_visible: Some(text.to_owned()),
+                            scope: CaptureScope::Full,
+                            layers: "window=1".to_string(),
+                            ..EnrichedContext::default()
+                        }
+                    });
+                let window_key = command
+                    .front_app
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|app| cursor_context_enabled && !app.is_empty())
+                    .map(|app| {
+                        crate::core_adapters::android_window_key(
+                            app,
+                            command.window_identity.as_deref().unwrap_or_default(),
+                        )
+                    });
+                let external_insertion = !command.cloud && !command.quick_note;
+                let learning_window_key = command
+                    .front_app
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|app| {
+                        preferences.vocabulary_learning_enabled
+                            && external_insertion
+                            && !app.is_empty()
+                            && !matches!(*app, "com.vocaloom.app" | "com.openless.app")
+                    })
+                    .map(|app| {
+                        crate::core_adapters::android_window_key(
+                            app,
+                            command.window_identity.as_deref().unwrap_or_default(),
+                        )
+                    });
+                let host_context = crate::core_adapters::android_ime_host_context(&backend, enriched);
+                let mut starting = Box::pin(backend.start_dictation_with_host_context(
+                    DictationStartOptions {
                         insert_text: false,
+                        external_insertion,
                         output_target: if command.cloud {
                             openless_core::DictationOutputTarget::CloudNote
+                        } else if command.quick_note {
+                            openless_core::DictationOutputTarget::QuickNote
                         } else {
                             openless_core::DictationOutputTarget::ForegroundApp
                         },
                         front_app: command.front_app.clone(),
                         cursor_context,
+                        window_key,
+                        learning_window_key,
                         ..Default::default()
-                    }));
+                    },
+                    Arc::clone(&host_context),
+                ));
                 // The first poll reserves the Core session before any async preparation.
                 // Acknowledge that identity now so gestures can classify a Starting session.
                 let initial = futures_util::poll!(&mut starting);
@@ -759,6 +827,7 @@ fn ime_command(json: &str) -> Result<(), String> {
                             serde_json::json!({"kind":"started","requestId":request,"sessionId":id}),
                         );
                     } else {
+                        host_context.cancel_enriched();
                         let _ = backend.cancel_dictation(Some(id)).await;
                     }
                 }
@@ -768,11 +837,15 @@ fn ime_command(json: &str) -> Result<(), String> {
                 };
                 match result {
                     Ok(id) if IME_REQUEST.load(Ordering::SeqCst) != request => {
+                        host_context.cancel_enriched();
                         let _ = backend.cancel_dictation(Some(id)).await;
                     }
-                    Err(error) => notify_ime_session(
-                        serde_json::json!({"kind":"error","requestId":request,"error":format!("{:?}",error.code)}),
-                    ),
+                    Err(error) => {
+                        host_context.cancel_enriched();
+                        notify_ime_session(
+                            serde_json::json!({"kind":"error","requestId":request,"error":format!("{:?}",error.code)}),
+                        );
+                    }
                     _ => {}
                 }
             });
@@ -1203,12 +1276,45 @@ mod jni_exports {
     ) -> jstring {
         let pending = CORE_BACKEND
             .get()
+            .filter(|backend| backend.snapshot().dictation.phase == openless_core::DictationPhase::Idle)
             .map(|b| b.pending_corrections())
             .unwrap_or_default();
         let json = serde_json::to_string(&pending).unwrap_or_else(|_| "[]".to_string());
         env.new_string(json)
             .map(|s| s.into_raw())
             .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_openless_app_OpenLessNative_nativePendingAutoLearned(
+        env: JniEnv,
+        _: JClass,
+    ) -> jstring {
+        let pending = CORE_BACKEND
+            .get()
+            .filter(|backend| backend.snapshot().dictation.phase == openless_core::DictationPhase::Idle)
+            .map(|backend| backend.pending_auto_learned())
+            .unwrap_or_default();
+        let json = serde_json::to_string(&pending).unwrap_or_else(|_| "[]".to_owned());
+        env.new_string(json)
+            .map(|value| value.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_openless_app_OpenLessNative_nativeUndoAutoLearned(
+        mut env: JniEnv,
+        _: JClass,
+        id: JString,
+    ) -> jboolean {
+        let Some(backend) = CORE_BACKEND.get() else {
+            return 0;
+        };
+        let Ok(id) = env.get_string(&id) else {
+            return 0;
+        };
+        let id: String = id.into();
+        backend.undo_auto_learned(&id).unwrap_or(false) as jboolean
     }
 
     #[no_mangle]
@@ -1886,6 +1992,39 @@ mod tests {
         assert_eq!(value["ok"], false);
         assert!(value["payload"].is_null());
         assert_eq!(value["error"], "backend unavailable");
+    }
+
+    #[test]
+    fn android_ime_command_accepts_independent_optional_window_fields() {
+        let legacy: ImeCommand = serde_json::from_str(r#"{"action":"start","requestId":7}"#).unwrap();
+        assert_eq!(legacy.action, "start");
+        assert_eq!(legacy.request_id, 7);
+        assert!(legacy.session_id.is_none());
+        assert!(!legacy.raw && !legacy.quick_note && !legacy.cloud);
+        assert!(legacy.front_app.is_none());
+        assert!(legacy.cursor_before.is_none() && legacy.cursor_after.is_none());
+        assert!(legacy.window_visible.is_none() && legacy.window_identity.is_none());
+
+        let empty_editor: ImeCommand = serde_json::from_str(
+            r#"{"action":"start","requestId":8,"frontApp":"example.editor","windowVisible":"页面正文","windowIdentity":"42"}"#,
+        )
+        .unwrap();
+        assert_eq!(empty_editor.front_app.as_deref(), Some("example.editor"));
+        assert_eq!(empty_editor.window_visible.as_deref(), Some("页面正文"));
+        assert_eq!(empty_editor.window_identity.as_deref(), Some("42"));
+        assert!(empty_editor.cursor_before.is_none() && empty_editor.cursor_after.is_none());
+    }
+
+    #[test]
+    fn android_window_key_is_stable_and_scoped_to_app_and_window() {
+        use crate::core_adapters::android_window_key;
+
+        let key = android_window_key("example.editor", "42");
+        assert_eq!(key, "43a4038e3dc3916c");
+        assert_ne!(key, android_window_key("example.editor", "43"));
+        assert_ne!(key, android_window_key("example.other", "42"));
+        assert_ne!(android_window_key("ab", "c"), android_window_key("a", "bc"));
+        assert_eq!(android_window_key("example.editor", "").len(), 16);
     }
 
     #[tokio::test]

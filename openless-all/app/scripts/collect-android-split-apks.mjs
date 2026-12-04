@@ -13,7 +13,6 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -22,6 +21,7 @@ import { join, relative } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { entryForGradleAbi } from './android-abi-matrix.mjs';
+import { androidReleaseVersion } from './android-release-version.mjs';
 
 const appRoot = fileURLToPath(new URL('..', import.meta.url));
 const KNOWN_ABIS = new Set(['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86']);
@@ -173,7 +173,7 @@ function main() {
   if (!runnerTemp) {
     throw new Error('RUNNER_TEMP is required');
   }
-  const version = JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')).version;
+  const { version } = androidReleaseVersion();
   const outDir = join(runnerTemp, `openless-android-${mode}-split`);
   const { outputs } = collectSplitApks({
     mode,

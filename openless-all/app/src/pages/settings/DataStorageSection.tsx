@@ -3,6 +3,7 @@
 import { useTranslation } from 'react-i18next';
 import { detectOS } from '../../components/WindowChrome';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
+import type { PlatformKind } from '../../lib/types';
 import { Card } from '../_atoms';
 import { SettingRow, SectionTitle, Toggle, inputStyle } from './shared';
 
@@ -10,9 +11,10 @@ import { SettingRow, SectionTitle, Toggle, inputStyle } from './shared';
 // for real conversation scenarios and just burn tokens).
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 
-export function DataStorageSection() {
+export function DataStorageSection({ platform }: { platform?: PlatformKind } = {}) {
   const { t } = useTranslation();
   const { prefs, updatePrefs: savePrefs } = useHotkeySettings();
+  const android = platform === 'android';
 
   if (!prefs) {
     return (
@@ -104,10 +106,14 @@ export function DataStorageSection() {
       {/* Cursor context. Placing it under "Privacy" rather than "Polish" is deliberate: this
           toggle's real cost is not tokens but "sending text from other apps to the LLM provider".
           Shown on macOS, Windows and Android — Linux has no implementation. */}
-      {(detectOS() === 'mac' || detectOS() === 'win' || detectOS() === 'android') && (
+      {(android || detectOS() === 'mac' || detectOS() === 'win') && (
         <SettingRow
           label={t('settings.dataStorage.cursorContextLabel')}
-          desc={t('settings.dataStorage.cursorContextDesc')}
+          desc={t(
+            android
+              ? 'settings.dataStorage.androidCursorContextDesc'
+              : 'settings.dataStorage.cursorContextDesc',
+          )}
         >
           <Toggle
             on={prefs.cursorContextEnabled}
