@@ -29,6 +29,7 @@ const API_KEY: &str = "test-gemini-secret";
 /// Fake-server credentials stay on loopback and never contact the Gemini service.
 fn config(endpoint: &str) -> GeminiLiveConfig {
     GeminiLiveConfig {
+        model: super::MODEL.to_string(),
         api_key: API_KEY.to_owned(),
         base_url: endpoint.to_owned(),
         languages: Vec::new(),

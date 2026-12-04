@@ -41,22 +41,12 @@ pub(super) async fn connect(config: &GeminiLiveConfig) -> Result<transport::Sock
 pub(super) async fn run(
     mut socket: transport::Socket,
     commands: mpsc::Receiver<Command>,
-    mut cancelled: watch::Receiver<Option<&'static str>>,
+    cancelled: watch::Receiver<Option<String>>,
     partials: Arc<dyn TextStreamSink>,
 ) -> Result<RawTranscript> {
-    let cancellation = async {
-        loop {
-            if let Some(reason) = *cancelled.borrow_and_update() {
-                break reason;
-            }
-            if cancelled.changed().await.is_err() {
-                break "Gemini Live session dropped";
-            }
-        }
-    };
     let result = tokio::select! {
         biased;
-        reason = cancellation => Err(anyhow::anyhow!(reason)),
+        reason = crate::asr::streaming_pcm::cancellation(cancelled, "Gemini Live") => Err(anyhow::anyhow!(reason)),
         result = transcribe(&mut socket, commands, partials) => result,
     };
     // Best-effort protocol close is bounded; dropping the socket always releases transport.

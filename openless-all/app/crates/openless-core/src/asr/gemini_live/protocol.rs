@@ -10,6 +10,8 @@ use crate::asr::gemini::TranscriptionMode;
 
 /// One recording is one manual activity, so pauses cannot finish dictation early.
 pub(super) fn setup(config: &GeminiLiveConfig) -> Message {
+    let model = super::model_id(&config.model);
+    let conversation = model != super::MODEL;
     let languages = config
         .languages
         .iter()
@@ -26,14 +28,17 @@ pub(super) fn setup(config: &GeminiLiveConfig) -> Message {
         TranscriptionMode::Verbatim => "VERBATIM",
         TranscriptionMode::Smart => "SMART",
     };
+    let transcription = if conversation {
+        json!({})
+    } else {
+        json!({"mode": mode, "languageCodes": languages, "customVocabulary": vocabulary})
+    };
     Message::text(
         json!({"setup": {
-            "model": format!("models/{}", super::MODEL),
-            "generationConfig": {"responseModalities": ["TEXT"]},
+            "model": format!("models/{model}"),
+            "generationConfig": {"responseModalities": [if conversation {"AUDIO"} else {"TEXT"}]},
             "realtimeInputConfig": {"automaticActivityDetection": {"disabled": true}},
-            "inputAudioTranscription": {
-                "mode": mode, "languageCodes": languages, "customVocabulary": vocabulary
-            }
+            "inputAudioTranscription": transcription
         }})
         .to_string(),
     )
@@ -112,7 +117,8 @@ impl Transcript {
             self.final_received = true;
         }
         if finishing {
-            self.generation_complete |= content["generationComplete"] == true;
+            self.generation_complete |=
+                content["generationComplete"] == true || content["turnComplete"] == true;
             self.activity_ended |= value["voiceActivity"]["type"] == "ACTIVITY_END";
         }
         let after = self.preview();

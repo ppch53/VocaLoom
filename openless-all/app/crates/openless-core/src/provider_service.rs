@@ -1598,7 +1598,7 @@ mod tests {
 
         assert_eq!(
             result.models,
-            vec!["qwen-audio-3.0-asr-flash", "fun-asr-flash-2026-06-15"]
+            vec!["qwen-audio-3.0-asr-flash", "fun-asr-flash-2026-06-15", "fun-asr-flash"]
         );
         let request = request
             .recv_timeout(Duration::from_secs(2))
@@ -2356,18 +2356,21 @@ mod tests {
     }
 
     #[test]
-    fn static_model_lists_match_legacy_provider_order_without_duplicates() {
+    fn static_model_lists_keep_preferred_provider_order_without_duplicates() {
         let expected = [
             (
                 "bailian",
                 vec![
                     "fun-asr-realtime",
+                    "fun-asr-realtime-2026-02-28",
                     "fun-asr-flash-8k-realtime",
+                    "fun-asr-flash-8k-realtime-2026-01-28",
                     "qwen3-asr-flash-realtime",
                     "qwen3-asr-flash-realtime-2026-02-10",
                     "qwen3-asr-flash-realtime-2025-10-27",
                     "qwen-audio-3.0-asr-flash",
                     "fun-asr-flash-2026-06-15",
+                    "fun-asr-flash",
                     "qwen3-asr-flash",
                     "fun-asr",
                     "fun-asr-2025-11-07",
@@ -2388,7 +2391,7 @@ mod tests {
             ("xiaomi-mimo-asr", vec!["mimo-v2.5-asr"]),
             (
                 "bailian-fun-asr-flash",
-                vec!["qwen-audio-3.0-asr-flash", "fun-asr-flash-2026-06-15"],
+                vec!["qwen-audio-3.0-asr-flash", "fun-asr-flash-2026-06-15", "fun-asr-flash"],
             ),
             ("elevenlabs", vec!["scribe_v2"]),
         ];

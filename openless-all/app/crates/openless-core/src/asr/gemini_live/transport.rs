@@ -1,17 +1,9 @@
-//! WebSocket upgrade using the shared proxy-aware credential HTTP client.
+//! Gemini Live endpoint and authentication.
 
 use anyhow::{bail, Result};
-use reqwest::header::{
-    HeaderValue, CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION,
-    UPGRADE,
-};
-use tokio_tungstenite::tungstenite::{
-    handshake::{client::generate_key, derive_accept_key},
-    protocol::{Role, WebSocketConfig},
-};
-use tokio_tungstenite::WebSocketStream;
+use reqwest::header::HeaderValue;
 
-pub(super) type Socket = WebSocketStream<reqwest::Upgraded>;
+pub(super) use crate::asr::websocket::Socket;
 const LIVE_PATH: &str =
     "ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
@@ -64,10 +56,7 @@ pub(super) async fn connect(config: &super::GeminiLiveConfig) -> Result<Socket> 
     let mut auth = HeaderValue::from_str(config.api_key.trim())
         .map_err(|_| anyhow::anyhow!("invalid Gemini API key"))?;
     auth.set_sensitive(true);
-    let nonce = generate_key();
-    let mut request = crate::net::credential_http_for_url(url.as_str())
-        .get(url)
-        .version(reqwest::Version::HTTP_11);
+    let mut request = crate::net::credential_http_for_url(url.as_str()).get(url);
     for (name, value) in &config.extra_headers {
         if !matches!(
             name.to_ascii_lowercase().as_str(),
@@ -83,48 +72,5 @@ pub(super) async fn connect(config: &super::GeminiLiveConfig) -> Result<Socket> 
             request = request.header(name, value);
         }
     }
-    let response = request
-        .header("x-goog-api-key", auth)
-        .header(CONNECTION, "Upgrade")
-        .header(UPGRADE, "websocket")
-        .header(SEC_WEBSOCKET_VERSION, "13")
-        .header(SEC_WEBSOCKET_KEY, &nonce)
-        .send()
-        .await
-        .map_err(|_| anyhow::anyhow!("Gemini Live connection failed"))?;
-    if response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
-        bail!(
-            "Gemini Live handshake failed (HTTP {})",
-            response.status().as_u16()
-        );
-    }
-    let expected = derive_accept_key(nonce.as_bytes());
-    let headers = response.headers();
-    let upgraded = headers
-        .get(UPGRADE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.eq_ignore_ascii_case("websocket"));
-    let accepted = headers
-        .get(SEC_WEBSOCKET_ACCEPT)
-        .and_then(|value| value.to_str().ok())
-        == Some(expected.as_str());
-    let connection = headers
-        .get(CONNECTION)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(',')
-                .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
-        });
-    if !upgraded || !accepted || !connection {
-        bail!("invalid Gemini Live WebSocket handshake");
-    }
-    let stream = response
-        .upgrade()
-        .await
-        .map_err(|_| anyhow::anyhow!("Gemini Live upgrade failed"))?;
-    let config = WebSocketConfig::default()
-        .max_message_size(Some(4 * 1024 * 1024))
-        .max_frame_size(Some(4 * 1024 * 1024));
-    Ok(WebSocketStream::from_raw_socket(stream, Role::Client, Some(config)).await)
+    crate::asr::websocket::upgrade(request.header("x-goog-api-key", auth), "Gemini Live").await
 }
