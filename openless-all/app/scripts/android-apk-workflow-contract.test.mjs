@@ -12,6 +12,7 @@ import {
   entryForAbi,
 } from './android-abi-matrix.mjs';
 import { collectSplitApks } from './collect-android-split-apks.mjs';
+import { parseApkBadging, previousAndroidReleaseAsset } from './android-release-version.mjs';
 
 const scriptDir = fileURLToPath(new URL('.', import.meta.url));
 const workflowPath = fileURLToPath(
@@ -120,7 +121,7 @@ const parsed = load(workflow);
 // This private Mac repository builds other platforms only on release tags or manual dispatch.
 assert.deepEqual(Object.keys(parsed.on).sort(), ['push', 'workflow_dispatch']);
 assert.equal(parsed.on.push.branches, undefined);
-assert.deepEqual(parsed.on.push.tags, ['v*-tauri', 'v*-android']);
+assert.deepEqual(parsed.on.push.tags, ['v*-android']);
 assert.equal(typeof parsed.concurrency.group, 'string');
 assert.equal(parsed.jobs['build-android-apk'].steps[0].with.submodules, false);
 assert.equal(parsed.on.workflow_dispatch.inputs.signed_debug.type, 'boolean');
@@ -157,6 +158,27 @@ assert.match(workflow, /apksigner/);
 assert.match(workflow, /Rust cache/);
 
 const steps = parsed.jobs['publish-android-release'].steps;
+const verify = steps.find((step) => step.name === 'Sign, verify and write VocaLoom Android update manifests');
+assert.ok(verify.run.indexOf('sign-android-apks.mjs') < verify.run.indexOf('write-vocaloom-update-manifest.mjs'));
+assert.match(verify.run, /arm64-v8a:aarch64 armeabi-v7a:armv7 x86:i686 x86_64:x86_64/);
+assert.match(verify.run, /"\$aapt" "\$previous_code"/);
+assert.match(verify.run, /releases\/assets\/\$asset_id/);
+assert.throws(() => parseApkBadging("package: name='com.openless.app' versionCode='2000003' versionName='2.0.2'"), /VocaLoom APK/);
+const release = (id, tag, date, draft = false, apk = true) => ({
+  tag_name: tag, published_at: date, draft, assets: apk ? [{ id, name: `VocaLoom_${tag}_arm64-v8a.apk` }] : [],
+});
+assert.equal(previousAndroidReleaseAsset([
+  release(1, 'previous', '2026-10-01'),
+  release(2, 'current', '2026-12-01'),
+  release(3, 'draft', '2026-11-01', true),
+  release(4, 'desktop', '2026-10-15', false, false),
+  release(5, 'older', '2026-09-01'),
+], 'current'), 1);
+assert.equal(previousAndroidReleaseAsset([], 'current'), '');
+const runtime = readFileSync(new URL('../src-tauri/src/android/updater.rs', import.meta.url), 'utf8');
+assert.doesNotMatch(runtime, /CARGO_PKG_VERSION/);
+assert.match(runtime, /installedRelease/);
+assert.match(runtime, /manifest\.version_code <= current_code/);
 const publisher = steps.find((step) => step.uses?.startsWith('softprops/action-gh-release@'));
 const uploaded = steps.find((step) => step.with?.name === 'vocaloom-android-updater');
 const globs = (paths) => paths.trim().split(/\r?\n/).map((path) => path.slice(path.lastIndexOf('/') + 1));

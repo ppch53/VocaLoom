@@ -1,7 +1,7 @@
 name: Android APK (debug)
 
 # Triggers:
-#   - push v*-tauri tag → signed release APK + minisign + updater manifest → GitHub Release
+#   - push v*-android tag → signed release APK + minisign + updater manifest → GitHub Release
 #   - workflow_dispatch → signed release APK when ANDROID_KEYSTORE_* secrets exist
 #     (overlay install + user data preserved); otherwise unsigned debug APK (annotated, non-blocking)
 #   - workflow_dispatch + signed_debug=true — debug APK signed with the release
@@ -20,7 +20,6 @@ on:
     # and duplicated the Gradle + Rust trees that `android-check` already keeps
     # warm. Tags, a weekly smoke build and explicit dispatch cover it.
     tags:
-      - 'v*-tauri'
       - 'v*-android'
   workflow_dispatch:
     inputs:
@@ -76,13 +75,13 @@ jobs:
         run: |
           set -euo pipefail
           is_tag=false
-          if [[ "${{ github.ref }}" == refs/tags/v* ]] && [[ "${{ github.ref_name }}" == *-tauri || "${{ github.ref_name }}" == *-android ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/v*-android ]]; then
             is_tag=true
           fi
           echo "is_tag_release=$is_tag" >> "$GITHUB_OUTPUT"
 
           channel=stable
-          if [[ "${{ github.ref_name }}" == *-beta-tauri ]] || [[ "${{ github.ref_name }}" == *-Beta.* ]]; then
+          if [[ "${GITHUB_REF_NAME,,}" == *-beta*-android ]]; then
             channel=beta
           fi
           echo "release_channel=$channel" >> "$GITHUB_OUTPUT"
@@ -97,7 +96,7 @@ jobs:
 
           if $is_tag; then
             echo "mode=release" >> "$GITHUB_OUTPUT"
-            echo "label=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "label=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
             echo "signing=tag-release" >> "$GITHUB_OUTPUT"
             echo "signing_label=Tag release with release keystore" >> "$GITHUB_OUTPUT"
           elif [[ "${INPUT_SIGNED_DEBUG:-false}" == "true" ]] && $has_keystore; then
@@ -432,6 +431,9 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    concurrency:
+      group: vocaloom-android-release-drafts
+      cancel-in-progress: false
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.VOCALOOM_UPDATER_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.VOCALOOM_UPDATER_PRIVATE_KEY_PASSWORD }}
@@ -451,6 +453,11 @@ jobs:
         working-directory: openless-all/app
         run: npm ci
 
+      - name: Set up aapt for the publish job
+        uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;35.0.0
+
       - name: Download all ABI artifacts
         uses: actions/download-artifact@v4
         with:
@@ -466,7 +473,7 @@ jobs:
           OPENLESS_STAGE_DIR: ${{ runner.temp }}/android-release-apks
         run: |
           set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
+          version="$(node scripts/android-release-version.mjs)"
           out_dir="${{ runner.temp }}/openless-android-release-split"
           mkdir -p "$out_dir"
           expected=(arm64-v8a armeabi-v7a x86 x86_64)
@@ -491,22 +498,35 @@ jobs:
           fi
           echo "out_dir=$out_dir" >> "$GITHUB_OUTPUT"
 
-      - name: Sign release APKs and write VocaLoom update manifests
+      - name: Sign, verify and write VocaLoom Android update manifests
         working-directory: openless-all/app
         env:
           VOCALOOM_UPDATE_ARTIFACT_BASE_URL: ${{ vars.VOCALOOM_UPDATE_ARTIFACT_BASE_URL }}
           RELEASE_TAG: ${{ github.ref_name }}
           OUT_DIR: ${{ steps.stage.outputs.out_dir }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$aapt"
+          version="$(node scripts/android-release-version.mjs)"
+          release_list="$RUNNER_TEMP/android-releases.json"
+          gh api --paginate --slurp "/repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$release_list"
+          asset_id="$(node scripts/android-release-version.mjs previous-asset "$release_list" "$RELEASE_TAG")"
+          if [ -n "$asset_id" ]; then
+            previous_apk="$RUNNER_TEMP/previous-vocaloom.apk"
+            gh api -H 'Accept: application/octet-stream' "/repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > "$previous_apk"
+            previous_code="$(node scripts/android-release-version.mjs previous-code "$aapt" "$previous_apk")"
+          else
+            previous_code="$(node scripts/android-release-version.mjs previous-code)"
+          fi
           node scripts/sign-android-apks.mjs "$OUT_DIR"/VocaLoom_*.apk
           set -- arm64-v8a:aarch64 armeabi-v7a:armv7 x86:i686 x86_64:x86_64
           for entry; do
             abi="${entry%:*}"
             arch="${entry#*:}"
             node scripts/write-vocaloom-update-manifest.mjs android "$arch" \
-              "$OUT_DIR/VocaLoom_${version}_${abi}.apk" "$version" "$RELEASE_TAG"
+              "$OUT_DIR/VocaLoom_${version}_${abi}.apk" "$version" "$RELEASE_TAG" "$aapt" "$previous_code"
           done
 
       - name: Upload VocaLoom APKs, signatures and update manifests
@@ -541,11 +561,9 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: VocaLoom ${{ github.ref_name }}
-          # The desktop and Android jobs share one Beta draft. Publish it only
-          # after all jobs and package verification have finished.
-          # Publication is administrator-controlled after both asset workflows pass.
+          # Publish this independent Android draft only after every split passes.
           draft: true
-          make_latest: ${{ endsWith(github.ref_name, '-android') && 'false' || 'legacy' }}
+          make_latest: false
           prerelease: ${{ env.OPENLESS_RELEASE_CHANNEL == 'beta' }}
           append_body: true
           body_path: ${{ runner.temp }}/android-release-body.md

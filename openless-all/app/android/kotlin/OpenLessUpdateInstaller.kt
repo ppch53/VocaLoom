@@ -23,6 +23,16 @@ object OpenLessUpdateInstaller {
     @Keep
     @JvmStatic
     @Suppress("DEPRECATION")
+    fun installedRelease(context: Context): String? {
+        if (context.packageName != APPLICATION_ID) return null
+        val installed = context.packageManager.getPackageInfo(APPLICATION_ID, 0)
+        val name = installed.versionName ?: return null
+        return "$name\n${PackageInfoCompat.getLongVersionCode(installed)}"
+    }
+
+    @Keep
+    @JvmStatic
+    @Suppress("DEPRECATION")
     fun matchesInstalledApp(context: Context, apkPath: String, expectedVersion: String): Boolean {
         if (context.packageName != APPLICATION_ID) return false
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

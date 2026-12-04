@@ -20,6 +20,8 @@ mod android_impl {
     #[derive(Debug, Deserialize)]
     struct UpdaterManifest {
         version: String,
+        #[serde(rename = "versionCode")]
+        version_code: u64,
         #[serde(default)]
         pub_date: Option<String>,
         url: String,
@@ -60,6 +62,29 @@ mod android_impl {
                 .into_owned();
             Ok(map_abi_to_arch(&abi))
         })
+    }
+
+    fn installed_release() -> Result<(String, u64), String> {
+        use crate::android::jni::android::{
+            call_static_string_with_context_class, with_android_env,
+        };
+        let release = with_android_env(|env, context| {
+            call_static_string_with_context_class(
+                env,
+                context,
+                "com.openless.app.OpenLessUpdateInstaller",
+                "installedRelease",
+                "(Landroid/content/Context;)Ljava/lang/String;",
+                &[jni::objects::JValue::Object(context)],
+            )
+        })?;
+        let (version, code) = release
+            .split_once('\n')
+            .ok_or("Missing APK release version")?;
+        let code = code
+            .parse::<u64>()
+            .map_err(|_| "Invalid installed APK versionCode")?;
+        Ok((version.to_owned(), code))
     }
 
     fn client(manifest: Url) -> Result<reqwest::Client, String> {
@@ -107,11 +132,13 @@ mod android_impl {
         if vocaloom_update::public_key().is_none() {
             return Ok(None);
         }
+        let (current, current_code) = installed_release()?;
         let url = vocaloom_update::manifest_url("android", device_arch()?)?;
-        let current = env!("CARGO_PKG_VERSION").to_string();
         match fetch_manifest(&url).await {
             Ok(manifest) => {
-                if !version_is_newer(&manifest.version, &current) {
+                if manifest.version_code <= current_code
+                    || !version_is_newer(&manifest.version, &current)
+                {
                     return Ok(None);
                 }
                 let artifact =
@@ -120,6 +147,7 @@ mod android_impl {
                 crate::android::updater_logic::parse_updater_signature(&manifest.signature)?;
                 let raw_json = serde_json::json!({
                     "version": manifest.version,
+                    "versionCode": manifest.version_code,
                     "url": manifest.url,
                     "signature": manifest.signature,
                     "pubDate": manifest.pub_date,
@@ -154,7 +182,8 @@ mod android_impl {
             .map_err(|_| "A VocaLoom update is already in progress")?;
         let public_key =
             vocaloom_update::public_key().ok_or("VocaLoom updater key is not configured")?;
-        if !version_is_newer(&version, env!("CARGO_PKG_VERSION")) {
+        let (current, _) = installed_release()?;
+        if !version_is_newer(&version, &current) {
             return Err("VocaLoom update version must be newer than the installed version".into());
         }
         let manifest = vocaloom_update::manifest_url("android", device_arch()?)?;

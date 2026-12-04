@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { apkReleaseVersion, verifyAndroidReleaseVersion } from './android-release-version.mjs';
 
 const releaseBase = 'https://github.com/ppch53/VocaLoom/releases/download';
 const platformFiles = {
@@ -8,12 +9,13 @@ const platformFiles = {
   android: { extension: '.apk', arches: ['aarch64', 'armv7', 'i686', 'x86_64'] },
 };
 
-export async function writeUpdateManifest({ target, arch, artifact, version, tag, notes, mirror }) {
+export async function writeUpdateManifest({ target, arch, artifact, version, tag, notes, mirror, android }) {
   const platform = platformFiles[target];
   if (!platform?.arches.includes(arch)) throw new Error('Unsupported VocaLoom update target');
   const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
   if (!versionPattern.test(version)) throw new Error('Update version must use semantic versioning');
-  if (!['android', 'tauri', 'mac'].some((suffix) => tag === `v${version}-${suffix}`)) {
+  const suffixes = target === 'android' ? ['android'] : ['tauri', 'mac'];
+  if (!suffixes.some((suffix) => tag === `v${version}-${suffix}`)) {
     throw new Error('The release tag must match the package version');
   }
 
@@ -31,18 +33,26 @@ export async function writeUpdateManifest({ target, arch, artifact, version, tag
   }
   const url = `${base.href.replace(/\/$/, '')}/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
   const manifest = { version, url, signature, notes: notes ?? '' };
+  if (target === 'android') {
+    if (!android) throw new Error('Expected aapt metadata and the previous Android versionCode');
+    manifest.versionCode = verifyAndroidReleaseVersion(version, android.apk, android.previousVersionCode);
+  }
   const output = join(dirname(artifact), `latest-${target}-${arch}.json`);
   await writeFile(output, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   return output;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const [target, arch, artifact, version, tag] = process.argv.slice(2);
+  const [target, arch, artifact, version, tag, aapt, previousVersionCode] = process.argv.slice(2);
   if (!target || !arch || !artifact || !version || !tag) {
-    throw new Error('Usage: write-vocaloom-update-manifest.mjs TARGET ARCH ARTIFACT VERSION TAG');
+    throw new Error('Usage: write-vocaloom-update-manifest.mjs TARGET ARCH ARTIFACT VERSION TAG [AAPT PREVIOUS_VERSION_CODE]');
   }
   console.log(await writeUpdateManifest({
     target, arch, artifact, version, tag,
+    android: target === 'android' && aapt ? {
+      apk: apkReleaseVersion(aapt, artifact),
+      previousVersionCode: Number(previousVersionCode),
+    } : undefined,
     mirror: process.env.VOCALOOM_UPDATE_ARTIFACT_BASE_URL,
     notes: process.env.VOCALOOM_UPDATE_NOTES,
   }));
