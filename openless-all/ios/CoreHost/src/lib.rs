@@ -375,7 +375,7 @@ struct Host {
     return_learning: Mutex<return_learning::ReturnLearning>,
     executor: Handle,
     developer_mode: bool,
-    initial_raw_style: AtomicBool,
+    initial_raw_style: Arc<AtomicBool>,
     translation_directory: PathBuf,
     recordings_directory: PathBuf,
     control_busy: AtomicBool,
@@ -447,6 +447,28 @@ impl Host {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(feature = "scoped-test-sync")]
+struct ScopedSyncRuntimeEffects {
+    backend: std::sync::Weak<OpenLessBackend>,
+    initial_raw_style: Arc<AtomicBool>,
+}
+
+#[cfg(feature = "scoped-test-sync")]
+impl openless_core::config::RestoreRuntimeEffects for ScopedSyncRuntimeEffects {
+    fn apply_target(&self, _: UserPreferences) -> BoxFuture<'static, Result<(), BackendError>> {
+        let backend = self.backend.clone();
+        let initial_raw_style = self.initial_raw_style.clone();
+        Box::pin(async move {
+            let backend = backend.upgrade().ok_or_else(|| {
+                error(BackendErrorCode::InvalidState, "restore runtime unavailable")
+            })?;
+            backend.reset_restored_runtime_preferences();
+            initial_raw_style.store(false, Ordering::Release);
+            Ok(())
+        })
     }
 }
 
@@ -606,6 +628,12 @@ fn create_with_marketplace(
         ..Default::default()
     };
     let backend = Arc::new(OpenLessBackend::new_with_repositories(config, deps, repos)?);
+    let initial_raw_style = Arc::new(AtomicBool::new(!has_saved_preferences));
+    #[cfg(feature = "scoped-test-sync")]
+    backend.bind_restore_runtime_effects(Arc::new(ScopedSyncRuntimeEffects {
+        backend: Arc::downgrade(&backend),
+        initial_raw_style: initial_raw_style.clone(),
+    }))?;
     runtime.block_on(backend.start())?;
     // Before publishing the Host handle; never scan an active capture.
     match recording_maintenance::at_startup(&backend, &recordings_directory) {
@@ -626,7 +654,7 @@ fn create_with_marketplace(
         return_learning: Mutex::new(Default::default()),
         executor: runtime.handle().clone(),
         developer_mode,
-        initial_raw_style: AtomicBool::new(!has_saved_preferences),
+        initial_raw_style,
         translation_directory,
         recordings_directory,
         control_busy: AtomicBool::new(false),

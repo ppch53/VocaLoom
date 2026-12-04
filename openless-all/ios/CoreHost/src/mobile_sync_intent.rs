@@ -1,12 +1,17 @@
 //! Durable user intent, consisting exclusively of approved field names and row IDs.
 use crate::{error, BackendError, BackendErrorCode};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, io::Write, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Write,
+    path::Path,
+};
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Intent {
     preferences: BTreeSet<String>,
+    style_values: BTreeMap<String, serde_json::Value>,
     deleted: BTreeSet<String>,
 }
 
@@ -43,16 +48,33 @@ fn modify(directory: &Path, edit: impl FnOnce(&mut Intent)) -> Result<(), Backen
     Ok(())
 }
 
-pub(super) fn style_change(directory: &Path) -> Result<(), BackendError> {
+pub(super) fn style_change(
+    directory: &Path,
+    preferences: &openless_core::UserPreferences,
+) -> Result<(), BackendError> {
     modify(directory, |intent| {
-        intent
-            .preferences
-            .extend(["activeStylePackId".into(), "defaultMode".into()]);
+        intent.style_values = BTreeMap::from([
+            (
+                "activeStylePackId".into(),
+                serde_json::json!(preferences.active_style_pack_id),
+            ),
+            (
+                "defaultMode".into(),
+                serde_json::json!(preferences.default_mode),
+            ),
+        ]);
     })
 }
 
-pub(super) fn dictionary_delete(directory: &Path, id: &str) -> Result<(), BackendError> {
+pub(super) fn dictionary_delete(
+    directory: &Path,
+    backend: &openless_core::OpenLessBackend,
+    id: &str,
+) -> Result<(), BackendError> {
+    let Some(key) = backend.ios_vocabulary_deletion_key(id) else {
+        return Ok(());
+    };
     modify(directory, |intent| {
-        intent.deleted.insert(id.into());
+        intent.deleted.insert(key);
     })
 }

@@ -394,7 +394,9 @@ impl Host {
             ControlAction::ActivateStyle { id } => {
                 let result = self.activate_style(&id).await?;
                 self.initial_raw_style.store(false, Ordering::Release);
-                crate::mobile_sync_intent::style_change(&self.translation_directory)?;
+                crate::mobile_sync_intent::style_change(
+                    &self.translation_directory, &self.backend.get_preferences(),
+                )?;
                 Ok(result)
             }
             ControlAction::RemoveStyle { id } => self.remove_style(&id),
@@ -498,10 +500,9 @@ impl Host {
             }
             ControlAction::RemoveVocabulary { id } => {
                 let directory = self.vocabulary_metadata_directory()?;
-                let confirmed = vocabulary_bridge::was_confirmed(directory, &id)?;
+                crate::mobile_sync_intent::dictionary_delete(directory, &self.backend, &id)?;
                 vocabulary_bridge::invalidate_entry(directory, &id)?;
                 self.backend.remove_vocabulary(&id)?;
-                if confirmed { crate::mobile_sync_intent::dictionary_delete(directory, &id)?; }
                 Ok(json!({}))
             }
             ControlAction::UpdateVocabulary { id, phrase } => {
@@ -625,7 +626,9 @@ impl Host {
                 )?;
                 if style_changed {
                     self.initial_raw_style.store(false, Ordering::Release);
-                    crate::mobile_sync_intent::style_change(&self.translation_directory)?;
+                    crate::mobile_sync_intent::style_change(
+                        &self.translation_directory, &self.backend.get_preferences(),
+                    )?;
                 }
                 serde_json::to_value(outcome).map_err(|_| invalid("invalid settings result"))
             }

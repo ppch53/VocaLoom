@@ -399,6 +399,7 @@ fn account_sync_host_control_is_correlated_and_available_in_normal_mode() {
     ));
     assert_eq!(state["authState"], "signed_out");
     assert_eq!(state["sync"]["available"], false);
+    assert_eq!(state["sync"]["testBuild"], cfg!(feature = "scoped-test-sync"));
     let rejected = control(
         handle,
         context,
@@ -413,11 +414,10 @@ fn account_sync_host_control_is_correlated_and_available_in_normal_mode() {
     );
     assert_eq!(invalid["ok"], false);
     assert_eq!(invalid["message"], "invalid_account_sync_request");
-    assert!(host(handle)
-        .unwrap()
-        .backend
-        .cloud_sync_e2ee_status()
-        .is_err());
+    assert_eq!(
+        host(handle).unwrap().backend.cloud_sync_e2ee_status().is_ok(),
+        cfg!(feature = "scoped-test-sync"),
+    );
     ol_ios_destroy(handle);
 }
 

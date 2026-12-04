@@ -48,6 +48,8 @@ jobs:
         run: cargo test --manifest-path openless-all/ios/CoreHost/Cargo.toml --workspace --lib --locked
       - name: Compile iOS Host without test adapters
         run: cargo check --manifest-path openless-all/ios/CoreHost/Cargo.toml -p openless-ios-host --lib --locked
+      - name: Test the opt-in iOS sync adapter
+        run: cargo test --manifest-path openless-all/ios/CoreHost/Cargo.toml -p openless-ios-host --lib --locked --features scoped-test-sync
       - name: Check mobile Core
         run: cargo clippy --manifest-path openless-all/ios/CoreHost/Cargo.toml -p openless-core --all-targets --locked -- -D warnings
       - name: Test interface resources and native audio

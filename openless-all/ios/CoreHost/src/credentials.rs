@@ -4,6 +4,7 @@ use super::*;
 use openless_core::credentials::*;
 use openless_core::provider_rules::{self, CredentialConfiguration};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 pub(crate) trait VaultStorage: Send + Sync {
     fn load(&self) -> Result<Option<Vec<u8>>, BackendError>;
@@ -48,11 +49,16 @@ impl VaultStorage for KeychainStorage {
 struct VaultDocument {
     metadata: CredentialMetadata,
     values: Vec<(CredentialKey, String)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sync_secrets: BTreeMap<String, String>,
 }
 impl Drop for VaultDocument {
     fn drop(&mut self) {
         use zeroize::Zeroize;
         for (_, value) in &mut self.values {
+            value.zeroize();
+        }
+        for value in self.sync_secrets.values_mut() {
             value.zeroize();
         }
     }
@@ -140,6 +146,92 @@ impl IosCredentialStore {
     }
 }
 impl CredentialStore for IosCredentialStore {
+    #[cfg(feature = "scoped-test-sync")]
+    fn export_sync_credentials_readonly(
+        &self,
+    ) -> BoxFuture<'static, Result<SyncCredentials, BackendError>> {
+        // The iOS restore transaction never captures provider credentials.
+        Box::pin(async {
+            Ok(SyncCredentials {
+                channels: Vec::new(),
+                credentials: Vec::new(),
+            })
+        })
+    }
+
+    #[cfg(feature = "scoped-test-sync")]
+    fn export_sync_credentials(
+        &self,
+        _: &ExclusivePermit,
+    ) -> BoxFuture<'static, Result<SyncCredentials, BackendError>> {
+        self.export_sync_credentials_readonly()
+    }
+
+    #[cfg(feature = "scoped-test-sync")]
+    fn replace_sync_credentials(
+        &self,
+        snapshot: SyncCredentials,
+        _: &ExclusivePermit,
+    ) -> BoxFuture<'static, Result<(), BackendError>> {
+        Box::pin(async move {
+            if !snapshot.channels.is_empty() || !snapshot.credentials.is_empty() {
+                return Err(error(
+                    BackendErrorCode::Unsupported,
+                    "sync_scope_unavailable",
+                ));
+            }
+            Ok(())
+        })
+    }
+
+    #[cfg(feature = "scoped-test-sync")]
+    fn read_sync_secret(
+        &self,
+        account: SyncSecretAccount,
+    ) -> BoxFuture<'static, Result<Option<SecretValue>, BackendError>> {
+        let value = self
+            .vault
+            .document
+            .lock()
+            .unwrap()
+            .sync_secrets
+            .get(account.as_str())
+            .map(|value| SecretValue::new(value.clone()));
+        Box::pin(async move { Ok(value) })
+    }
+
+    #[cfg(feature = "scoped-test-sync")]
+    fn write_sync_secret(
+        &self,
+        account: SyncSecretAccount,
+        value: SecretValue,
+    ) -> BoxFuture<'static, Result<(), BackendError>> {
+        let result = self.vault.update(|doc| {
+            let previous = doc
+                .sync_secrets
+                .insert(account.as_str().into(), value.expose_secret().into());
+            if let Some(mut previous) = previous {
+                zeroize::Zeroize::zeroize(&mut previous);
+            }
+            Ok(())
+        });
+        Box::pin(async move { result })
+    }
+
+    #[cfg(feature = "scoped-test-sync")]
+    fn remove_sync_secret(
+        &self,
+        account: SyncSecretAccount,
+    ) -> BoxFuture<'static, Result<(), BackendError>> {
+        let result = self.vault.update(|doc| {
+            if let Some(mut previous) = doc.sync_secrets.remove(account.as_str()) {
+                zeroize::Zeroize::zeroize(&mut previous);
+            }
+            Ok(())
+        });
+        Box::pin(async move { result })
+    }
+
     fn status(
         &self,
         preferences: UserPreferences,
@@ -308,4 +400,57 @@ impl VaultStorage for MemoryVault {
         *self.0.lock().unwrap() = Some(bytes.to_vec());
         Ok(())
     }
+}
+
+#[cfg(all(test, feature = "scoped-test-sync"))]
+#[tokio::test]
+async fn stores_local_sync_keys_without_exporting_provider_credentials() {
+    let storage = Arc::new(MemoryVault::default());
+    let store = IosCredentialStore::open(storage.clone()).unwrap();
+    let provider = CredentialKey::new(
+        CredentialNamespace::Llm,
+        Some("fixture".into()),
+        LLM_API_KEY_ACCOUNT,
+    )
+    .unwrap();
+    store
+        .write(
+            provider.clone(),
+            SecretValue::new("fixture-provider-secret"),
+        )
+        .await
+        .unwrap();
+    let account =
+        SyncSecretAccount::new(format!("cloud-sync.e2ee.local.{}", "a".repeat(64))).unwrap();
+    store
+        .write_sync_secret(
+            account.clone(),
+            SecretValue::new("fixture-local-encryption-key"),
+        )
+        .await
+        .unwrap();
+
+    let reopened = IosCredentialStore::open(storage).unwrap();
+    let snapshot = reopened.export_sync_credentials_readonly().await.unwrap();
+    assert!(snapshot.channels.is_empty() && snapshot.credentials.is_empty());
+    assert_eq!(
+        reopened
+            .read_sync_secret(account.clone())
+            .await
+            .unwrap()
+            .unwrap()
+            .expose_secret(),
+        "fixture-local-encryption-key"
+    );
+    reopened.remove_sync_secret(account.clone()).await.unwrap();
+    assert!(reopened.read_sync_secret(account).await.unwrap().is_none());
+    assert_eq!(
+        reopened
+            .read(provider)
+            .await
+            .unwrap()
+            .unwrap()
+            .expose_secret(),
+        "fixture-provider-secret"
+    );
 }
