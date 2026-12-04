@@ -22,7 +22,13 @@ import {
   type ActivityMetric,
   type ActivityPeriod,
 } from '../lib/activityMetrics';
-import type { ActivityDay, CredentialsStatus, DictationSession, PolishMode } from '../lib/types';
+import type {
+  ActivityDay,
+  CredentialsStatus,
+  DictationSession,
+  PlatformKind,
+  PolishMode,
+} from '../lib/types';
 import { useHotkeySettings } from '../state/HotkeySettingsContext';
 import { Btn, Card, PageHeader, Pill } from './_atoms';
 import { ASR_LABELS } from './settings/shared';
@@ -40,6 +46,7 @@ function useModeLabels(): Record<PolishMode, string> {
 }
 
 interface OverviewProps {
+  platform?: PlatformKind;
   onOpenHistory?: () => void;
   onOpenSettings?: (section: 'general' | 'services' | 'privacy' | 'shortcuts') => void;
 }
@@ -73,7 +80,7 @@ const LLM_NAME_KEY_BY_ID: Record<string, string> = {
   custom: 'custom',
 };
 
-export function Overview({ onOpenHistory, onOpenSettings }: OverviewProps) {
+export function Overview({ platform, onOpenHistory, onOpenSettings }: OverviewProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage || i18n.language;
   const mobile = useMobileLayout();
@@ -255,6 +262,11 @@ export function Overview({ onOpenHistory, onOpenSettings }: OverviewProps) {
   // credentials are loading / the fetch failed (providers empty), keep placeholder cards to avoid a blank flash.
   const pendingProviders = setup.providers.filter((p) => !p.configured);
   const showProvidersSection = setup.providers.length === 0 || pendingProviders.length > 0;
+  const refreshButton = (
+    <Btn size="sm" icon="refresh" onClick={refreshAll}>
+      {t('overview.refresh')}
+    </Btn>
+  );
 
   return (
     // Single-screen fixed page: no scrolling, fills the height given by the shell, dashboards share
@@ -274,9 +286,16 @@ export function Overview({ onOpenHistory, onOpenSettings }: OverviewProps) {
         compact
         title={t('overview.title')}
         right={
-          <Btn size="sm" icon="refresh" onClick={refreshAll}>
-            {t('overview.refresh')}
-          </Btn>
+          platform === 'android' && onOpenSettings ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <Btn size="sm" icon="shield" onClick={() => openSettings('privacy')}>
+                {t('settings.permissions.title')}
+              </Btn>
+              {refreshButton}
+            </div>
+          ) : (
+            refreshButton
+          )
         }
       />
 
@@ -413,7 +432,7 @@ export function Overview({ onOpenHistory, onOpenSettings }: OverviewProps) {
           display: 'grid',
           gridTemplateColumns: mobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1.4fr)',
           gap: 12,
-          flex: 1,
+          flex: platform === 'android' ? '0 0 auto' : 1,
           // Keep the chart readable; when the window is too short the page scrolls instead.
           minHeight: mobile ? 0 : 260,
         }}

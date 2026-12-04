@@ -196,7 +196,7 @@ test('reduced motion keeps model gates and removes the closing delay', async ({ 
   const dialog = page.getByRole('dialog', { name: '设置', exact: true });
   await dialog.getByRole('button', { name: 'AI 服务与模型', exact: true }).click();
   await expect(dialog.getByRole('button', { name: /^多模态模型/ })).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: '本地模型', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '本地模型', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: '多模态模式', exact: true }).click();
   for (const label of ['语言模型', '语音识别']) {
     await expect(dialog.getByRole('button', { name: new RegExp(`^${label}。`) })).toBeDisabled();
@@ -318,7 +318,7 @@ test('multimodal settings fit one desktop page and keep inactive notices below l
     });
     expect(bounds.verticalOverflow).toBeLessThanOrEqual(1);
     expect(bounds.horizontalOverflow).toBeLessThanOrEqual(1);
-    expect(bounds.entries).toBe(5);
+    expect(bounds.entries).toBe(4);
     expect(bounds.badgesBelowLabels).toBe(true);
     await expect(card.getByRole('button', { name: '验证', exact: true })).toBeInViewport({
       ratio: 1,

@@ -1118,6 +1118,11 @@ pub mod android {
         start_settings_intent(env, context, &action_obj, None)
     }
 
+    pub fn launch_input_method_settings(env: &mut JNIEnv, context: &JObject) -> Result<(), String> {
+        let action = jobject_str(env, "android.settings.INPUT_METHOD_SETTINGS")?;
+        start_settings_intent(env, context, &action, None)
+    }
+
     pub fn shizuku_get_status_json<'local>(
         env: &mut JNIEnv<'local>,
         context: &JObject<'local>,
@@ -1263,18 +1268,35 @@ pub mod android {
         }
     }
 
+    pub(crate) fn matches_installed_app<'local>(
+        env: &mut JNIEnv<'local>,
+        context: &JObject<'local>,
+        path_obj: &JObject<'local>,
+        version_obj: &JObject<'local>,
+    ) -> Result<bool, String> {
+        call_static_bool_with_context_class(
+            env,
+            context,
+            "com.openless.app.OpenLessUpdateInstaller",
+            "matchesInstalledApp",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[JValue::Object(context), JValue::Object(path_obj), JValue::Object(version_obj)],
+        )
+    }
+
     pub(crate) fn install_apk_from_path<'local>(
         env: &mut JNIEnv<'local>,
         context: &JObject<'local>,
         path_obj: &JObject<'local>,
+        version_obj: &JObject<'local>,
     ) -> Result<bool, String> {
         call_static_bool_with_context_class(
             env,
             context,
             "com.openless.app.OpenLessUpdateInstaller",
             "installApk",
-            "(Landroid/content/Context;Ljava/lang/String;)Z",
-            &[JValue::Object(context), JValue::Object(path_obj)],
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[JValue::Object(context), JValue::Object(path_obj), JValue::Object(version_obj)],
         )
     }
 

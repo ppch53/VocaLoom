@@ -4,6 +4,7 @@ import {
   channelRowViewportTop,
   channelTestMode,
   defaultChannelNameForProvider,
+  isVisibleChannelProvider,
   presetsFor,
   shouldRecycleDraft,
 } from './ChannelList';
@@ -36,7 +37,7 @@ const localProviders = [
 ] as const;
 
 const expectedByPlatform: Record<OS, readonly string[]> = {
-  mac: ['apple-speech'],
+  mac: [],
   win: ['foundry-local-whisper', 'sherpa-onnx-local'],
   // arm64 Android links sherpa-onnx; Foundry stays Windows-only.
   android: ['sherpa-onnx-local'],
@@ -105,12 +106,32 @@ const unsupportedAndroidIds = new Set(
 if (unsupportedAndroidIds.has('sherpa-onnx-local')) {
   throw new Error('sherpa-onnx must stay hidden on Android ABIs without the native runtime');
 }
+const androidCloudPresets = presetsFor(
+  'asr',
+  'android',
+  true,
+  'sherpa-onnx-local',
+  descriptors,
+  true,
+  'android',
+);
+if (androidCloudPresets.some((preset) => localProviders.some((local) => local === preset.id))) {
+  throw new Error(
+    'VocaLoom Android excludes local providers, including channels restored from desktop',
+  );
+}
+if (
+  !isVisibleChannelProvider('asr', 'openai-compatible', 'android') ||
+  !isVisibleChannelProvider('asr', 'sherpa-onnx-local', 'desktop')
+) {
+  throw new Error('cloud providers and desktop provider visibility must be preserved');
+}
 
 const legacyQwenEditIds = new Set(
   asrPresets('mac', true, 'local-qwen3').map((preset) => preset.id),
 );
-if (!legacyQwenEditIds.has('local-qwen3')) {
-  throw new Error('editing a legacy local-qwen3 channel must keep its current option visible');
+if (legacyQwenEditIds.has('local-qwen3')) {
+  throw new Error('Mac settings must not expose a legacy local ASR option');
 }
 
 const legacyBailianEditIds = new Set(

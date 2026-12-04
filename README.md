@@ -52,7 +52,7 @@ npm run tauri -- build --bundles app --config '{"bundle":{"macOS":{"signingIdent
 <p align="center">
   <a href="https://openless.top"><strong>Website</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Open-Less/openless/releases/latest"><strong>Download</strong></a>
+  <a href="https://github.com/ppch53/VocaLoom/releases/latest"><strong>Download</strong></a>
   &nbsp;·&nbsp;
   <a href="README.md">English</a>
   &nbsp;/&nbsp;
@@ -60,7 +60,7 @@ npm run tauri -- build --bundles app --config '{"bundle":{"macOS":{"signingIdent
 </p>
 
 <p align="center">
-  <a href="https://github.com/Open-Less/openless/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Open-Less/openless?style=flat-square&color=2c5282" /></a>
+  <a href="https://github.com/ppch53/VocaLoom/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/ppch53/VocaLoom?style=flat-square&color=2c5282" /></a>
   <a href="https://github.com/Open-Less/openless/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/Open-Less/openless?style=flat-square&color=2f855a" /></a>
   <a href="https://github.com/Open-Less/openless/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Open-Less/openless?style=flat-square&color=805ad5" /></a>
   <a href="https://discord.gg/vTZHTFGFm"><img alt="Discord" src="https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
@@ -260,39 +260,29 @@ Every item below is one more layer sedimented into a default — a capability yo
 - **Local model management** — manage on-disk local-ASR model storage from Settings.
 - **Multilingual UI** — Settings → Language switches between 简体中文 / 繁體中文 / English / 日本語 / 한국어 (auto-detected on first launch).
 - **In-app auto-update on the Tauri hosts** — Settings → About → Check; signed updater artifacts via the Tauri updater plugin on macOS, Windows, and Android. Linux deb/rpm packages have no in-app updater or AppImage manifest.
-- **Beta channel (opt-in)** — Settings → About & updates → Join Beta channel selects the Beta updater feed; packages are also available from Releases. Beta releases never reach Stable users automatically (see [Contributing workflow](#contributing-workflow)).
-- **Distribution channels** — direct DMG/EXE from [Releases](https://github.com/Open-Less/openless/releases), Homebrew Cask (add the project tap first; see installation below), and a Windows installer. Linux deb/rpm packages require independent device acceptance and an explicit administrator upload to an existing Release.
+- **Distribution** — VocaLoom macOS and Android packages and manual Windows and Linux installers are available from the project releases. [VocaLoom Releases](https://github.com/ppch53/VocaLoom/releases)
 - **Single-instance lock** — prevents two OpenLess processes from racing the same hotkey edge.
 - Dictionary entries are injected as Volcengine ASR `context.hotwords` and as semantic hints during polish; hits accumulate per session.
 - Platform-native global hotkey: CGEventTap on macOS, low-level keyboard hook (`WH_KEYBOARD_LL`) on Windows.
 
 ## Download & install (end users)
 
-Go to [Releases](https://github.com/Open-Less/openless/releases) and download:
+Go to [Releases](https://github.com/ppch53/VocaLoom/releases) and download:
 
-- **macOS**: `OpenLess_<version>_aarch64.dmg` (Apple Silicon) or `OpenLess_<version>_x64.dmg` (Intel). Open it, drag the app to `/Applications`, **then run the following once in Terminal to bypass the Gatekeeper "damaged" warning** (the build is ad-hoc signed, not Apple-notarized):
+- **macOS**: `VocaLoom_<version>_aarch64.dmg` (Apple Silicon) or `VocaLoom_<version>_x64.dmg` (Intel). Open it, drag the app to `/Applications`, **then run the following once in Terminal to bypass the Gatekeeper "damaged" warning** (the build is ad-hoc signed, not Apple-notarized):
   ```bash
-  xattr -cr /Applications/OpenLess.app
+  xattr -cr /Applications/VocaLoom.app
   ```
 - **Windows**: `OpenLess_<version>_x64-setup.exe` — run the installer.
 - **Android** (release APKs on GitHub Release; debug APKs via Actions artifacts):
-  - **Phones (recommended)**: `OpenLess_<version>_arm64-v8a.apk`
-  - **Older 32-bit ARM**: `OpenLess_<version>_armeabi-v7a.apk`
-  - **64-bit emulator**: `OpenLess_<version>_x86_64.apk`
-  - **32-bit emulator**: `OpenLess_<version>_x86.apk`
-  - In-app updates (Settings → About) read `https://dl.aeoform.com/updates/stable/latest-android-{arch}.json`; Beta users join Beta in Advanced settings and read the `.../updates/beta/latest-android-{arch}-beta.json` counterpart.
+  - **Phones (recommended)**: `VocaLoom_<version>_arm64-v8a.apk`
+  - **Older 32-bit ARM**: `VocaLoom_<version>_armeabi-v7a.apk`
+  - **64-bit emulator**: `VocaLoom_<version>_x86_64.apk`
+  - **32-bit emulator**: `VocaLoom_<version>_x86.apk`
+  - Settings → About checks the signed VocaLoom update source configured for your build.
   - Debug smoke builds: `OpenLess-android-debug-{abi}-*.apk` from workflow_dispatch artifacts.
   - If unsure, run `adb shell getprop ro.product.cpu.abi` and pick the matching APK.
 - **Linux**: the Tauri/WebView build has been retired. The native `eframe` host uses the shared Core 2.0 services. After CI and real Ubuntu audio, input, install, upgrade and rollback acceptance, the shared release includes deb/rpm packages and `SHA256SUMS`. Linux requires glibc ≥ 2.39 (Ubuntu 24.04 or a comparable distribution); there is no AppImage or in-app updater.
-- **macOS (Homebrew)**:
-  ```bash
-  brew tap Open-Less/openless https://github.com/Open-Less/openless
-  brew install --cask openless
-  xattr -cr /Applications/OpenLess.app
-
-  # Upgrade to the latest version
-  brew update && brew upgrade openless
-  ```
 
 On first launch, grant the permissions the app requests.
 
@@ -374,16 +364,7 @@ Rules of thumb:
 - **Beta work must not leak to Stable.** `main` receives merges only from `beta`, performed by maintainers after a successful two-platform smoke build. No direct pushes to `main`.
 - **Stable releases are cut from `main`** by pushing a `v<version>-tauri` tag — see the maintainer release checklist below.
 
-Beta release distribution (manual-download opt-in): the in-app updater's Stable channel only ever reads the Stable manifest path, so regular users never receive Beta builds via auto-update. Users who want to try Beta open **Settings → About**, enable "Join Beta channel", and download the latest Beta installer manually from the link the app fetches from GitHub. Tag convention: `v<version>-beta-tauri` produces the Beta release (marked as a GitHub pre-release), while `v<version>-tauri` produces the Stable release.
-
-Updater manifests are served from the project CDN, one rolling file per platform and channel:
-
-```text
-https://dl.aeoform.com/updates/stable/latest-{target}-{arch}.json
-https://dl.aeoform.com/updates/beta/latest-{target}-{arch}-beta.json
-```
-
-The channel split is the URL path (`/updates/stable/` vs `/updates/beta/`), so a Stable client cannot reach a Beta manifest even if it asked for the wrong URL. Artifact URLs inside the manifest point at the same CDN (`https://dl.aeoform.com/releases/{tag}/{asset}`), which is what mainland-China users download from. The manifests are generated by the release workflows as run artifacts and are **not** attached to the GitHub Release, so maintainers must upload them to the CDN after a build — see `RELEASING.md`. Clients built before this switch read the old `releases/latest/download/latest-*.json` assets and therefore cannot auto-update past the last release that still carries them; they need one manual download.
+VocaLoom macOS and Android builds use their configured, signed update sources. The Releases page lists preview installers for manual download. [Update configuration](docs/VOCALOOM-UPDATE.md)
 
 ## Credentials
 

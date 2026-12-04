@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 /// （`HELP_URL` / `RELEASE_NOTES_URL` 及仓库、issue 页）。
 pub(crate) const REPOSITORY_URL: &str = "https://github.com/Open-Less/openless";
 pub(crate) const HELP_URL: &str = "https://github.com/Open-Less/openless#readme";
-pub(crate) const RELEASE_NOTES_URL: &str = "https://github.com/Open-Less/openless/releases";
+pub(crate) const RELEASE_NOTES_URL: &str = "https://github.com/ppch53/VocaLoom/releases";
 pub(crate) const ISSUES_URL: &str = "https://github.com/Open-Less/openless/issues";
 
 type Patch = BTreeMap<String, Value>;
@@ -948,7 +948,7 @@ mod tests {
         assert_eq!(HELP_URL, "https://github.com/Open-Less/openless#readme");
         assert_eq!(
             RELEASE_NOTES_URL,
-            "https://github.com/Open-Less/openless/releases"
+            "https://github.com/ppch53/VocaLoom/releases"
         );
         assert_eq!(ISSUES_URL, "https://github.com/Open-Less/openless/issues");
     }

@@ -74,8 +74,29 @@ class OpenLessShizukuBridgeTest {
     @Test
     fun validatesServiceComponentFormat() {
         assertTrue(OpenLessShizukuBridge.isValidServiceComponent(serviceComponent))
+        assertTrue(
+            OpenLessShizukuBridge.isValidServiceComponent("com.openless.app/.OpenLessAccessibilityService")
+        )
         assertFalse(OpenLessShizukuBridge.isValidServiceComponent("bad"))
         assertFalse(OpenLessShizukuBridge.isValidServiceComponent("com.foo/.Svc\n"))
+    }
+
+    @Test
+    fun acceptsVocaLoomImeWithIndependentApplicationId() {
+        assertTrue(
+            OpenLessShizukuBridge.isValidServiceComponent(
+                "com.vocaloom.app/com.openless.app.OpenLessImeService"
+            )
+        )
+    }
+
+    @Test
+    fun rejectsInvalidImeComponents() {
+        val component = "com.vocaloom.app/com.openless.app.OpenLessImeService"
+        val invalidComponents = listOf("", "$component;other", "$component|other", "$component\nother", "$component/other")
+        for (invalid in invalidComponents) {
+            assertFalse(invalid, OpenLessShizukuBridge.isValidServiceComponent(invalid))
+        }
     }
 
     @Test

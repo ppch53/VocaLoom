@@ -17,7 +17,7 @@ async function expectReadableLayout(dialog: Locator) {
 for (const theme of ['dark', 'light'] as const) {
   test(`settings color and layout contracts · ${theme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-    await page.goto('/');
+    await page.goto('/?os=mac');
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '设置', exact: true });
     const navigation = dialog.getByRole('navigation', { name: '设置分类' });
@@ -43,7 +43,7 @@ for (const theme of ['dark', 'light'] as const) {
       if (section === '快捷键') {
         const rows = dialog.locator('.ol-shortcut-row');
         await expect(rows.first()).toBeVisible();
-        expect(await rows.count()).toBeGreaterThanOrEqual(9);
+        await expect(rows).toHaveCount(8);
         await expect(dialog.getByText('问任何问题', { exact: true })).toBeVisible();
         const bounds = await rows.evaluateAll((elements) =>
           elements.map((element) => {

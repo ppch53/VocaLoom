@@ -13,6 +13,7 @@ import { SavedToast } from './SavedToast';
 import { useSavedToastListener } from '../lib/savedEvent';
 import { openExternal } from '../lib/ipc';
 import { getPlatformCapabilities, getCachedPlatformCapabilities } from '../lib/platform';
+import { androidSettingsCopy } from '@android/lib/androidSettingsCopy';
 import { useMobileLayout, useConservativeLayout } from '../lib/useMobileLayout';
 import type { OS } from './WindowChrome';
 import {
@@ -30,10 +31,12 @@ import {
   visibleSettingsSections,
   visibleAdvancedPages,
   isTestingFeaturePage,
+  isMacDesktop,
   type AdvancedPageId,
   type ServiceViewId,
   type SettingsSectionId,
 } from '../pages/settings/navigation';
+import { macSettingsCopy, macSettingsSearchPlaceholder } from '../pages/settings/macSettingsCopy';
 import { ChannelEditorHostContext } from '../pages/settings/ChannelEditorHostContext';
 import { useHotkeySettings } from '../state/HotkeySettingsContext';
 import {
@@ -55,8 +58,8 @@ interface SettingsModalProps {
 }
 
 const LINKS = [
-  { id: 'helpCenter', icon: 'help', href: 'https://github.com/Open-Less/openless#readme' },
-  { id: 'releaseNotes', icon: 'doc', href: 'https://github.com/Open-Less/openless/releases' },
+  { id: 'helpCenter', icon: 'help', path: '#readme' },
+  { id: 'releaseNotes', icon: 'doc', path: '/releases' },
 ];
 
 export function SettingsModal({
@@ -65,7 +68,7 @@ export function SettingsModal({
   initialSettingsSection,
   closing = false,
 }: SettingsModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // The provider form's writes settle before close/section switch (async saves don't
   // lose drafts); the revision counter excludes credential content.
   const providerForm = useProviderForm();
@@ -78,7 +81,7 @@ export function SettingsModal({
   const [requestedServiceView, setRequestedServiceView] = useState<ServiceViewId | undefined>();
   const [query, setQuery] = useState('');
   const [platformCaps, setPlatformCaps] = useState(getCachedPlatformCapabilities);
-  const experimentalAsr = useExperimentalAsr(platformCaps?.platform === 'desktop' && os === 'mac');
+  const experimentalAsr = useExperimentalAsr(false);
   const { prefs, updatePrefs } = useHotkeySettings();
   const [asrNavigation, setAsrNavigation] = useState(0);
   const openExperimentalAsrChannels = async () => {
@@ -117,19 +120,31 @@ export function SettingsModal({
       onClose();
     });
   };
+  const platform = platformCaps?.platform ?? (os === 'android' ? 'android' : undefined);
+  const android = platform === 'android';
+  const mac = isMacDesktop(os, platform);
+  const androidCopy = android ? androidSettingsCopy(i18n.resolvedLanguage) : undefined;
+  const title = (id: SettingsSectionId) =>
+    mac ? macSettingsCopy(t, id).title
+      : id === 'advanced' && androidCopy ? androidCopy.advancedTitle : t(`modal.sections.${id}`);
+  const description = (id: SettingsSectionId) =>
+    mac ? macSettingsCopy(t, id).description
+      : androidCopy && id !== 'shortcuts' ? androidCopy.androidDescriptions[id] : t(`modal.descriptions.${id}`);
   const supportsShortcuts = platformCaps?.supportsDesktopHotkey ?? os !== 'android';
-  const sections = visibleSettingsSections(supportsShortcuts, platformCaps?.platform).map(
+  const sections = visibleSettingsSections(supportsShortcuts, platform).map(
     (item) => ({
       ...item,
-      title: t(`modal.sections.${item.id}`),
-      description: t(`modal.descriptions.${item.id}`),
-      keywords: t(`modal.searchKeywords.${item.id}`),
+      title: title(item.id),
+      description: description(item.id),
+      keywords: mac ? macSettingsCopy(t, item.id).keywords : androidCopy && item.id !== 'shortcuts'
+        ? androidCopy.androidSearchKeywords[item.id]
+        : t(`modal.searchKeywords.${item.id}`),
     }),
   );
   const searching = query.trim().length > 0;
   const results = searchSettingsSections(sections, query);
   const testingFeaturesEnabled = prefs?.testingFeaturesEnabled === true;
-  const advancedPages = visibleAdvancedPages(platformCaps?.platform, os, testingFeaturesEnabled);
+  const advancedPages = visibleAdvancedPages(platform, os, testingFeaturesEnabled);
   const activeAdvancedPage =
     section === 'advanced' && !searching
       ? advancedPages.find((page) => page.id === advancedPage)
@@ -138,12 +153,12 @@ export function SettingsModal({
     ? t('modal.searchResults')
     : activeAdvancedPage
       ? t(activeAdvancedPage.titleKey)
-      : t(`modal.sections.${section}`);
+      : title(section);
   const contentDescription = searching
     ? t('modal.searchCount', { count: results.length })
     : activeAdvancedPage
       ? t(`modal.advancedPages.${activeAdvancedPage.id}`)
-      : t(`modal.descriptions.${section}`);
+      : description(section);
 
   useEffect(() => {
     let cancelled = false;
@@ -187,7 +202,7 @@ export function SettingsModal({
 
   useEffect(() => {
     if (advancedPage && !advancedPages.some((page) => page.id === advancedPage))
-      setAdvancedPage(isTestingFeaturePage(advancedPage) ? 'testingFeatures' : null);
+      setAdvancedPage(!mac && isTestingFeaturePage(advancedPage) ? 'testingFeatures' : null);
   }, [advancedPage, platformCaps, os, testingFeaturesEnabled]);
 
   const openAdvancedPage = (page: AdvancedPageId) => {
@@ -283,7 +298,7 @@ export function SettingsModal({
           channelCloseRef.current?.();
           setQuery(event.target.value);
         }}
-        placeholder={t('modal.searchPlaceholder')}
+        placeholder={mac ? macSettingsSearchPlaceholder(i18n.resolvedLanguage) : t('modal.searchPlaceholder')}
         aria-label={t('modal.searchPlaceholder')}
         style={{
           width: '100%',
@@ -426,8 +441,9 @@ export function SettingsModal({
                 style={{
                   display: 'flex',
                   flexDirection: mobile ? 'row' : 'column',
+                  flexWrap: android && mobile ? 'wrap' : undefined,
                   gap: 4,
-                  overflowX: mobile ? 'auto' : undefined,
+                  overflowX: mobile && !android ? 'auto' : undefined,
                 }}
               >
                 {/* States (idle / hover / selected) come from .ol-settings-rail-btn, the
@@ -444,18 +460,22 @@ export function SettingsModal({
                       style={{
                         ...railButtonStyle,
                         padding: mobile ? '8px 10px' : '10px',
-                        whiteSpace: mobile ? 'nowrap' : 'normal',
+                        whiteSpace: mobile && !android ? 'nowrap' : 'normal',
+                        minHeight: android && mobile ? 44 : undefined,
+                        maxWidth: android && mobile ? '100%' : undefined,
                       }}
                     >
                       {!mobile && <Icon name={item.icon} size={16} />}
-                      <span style={{ minWidth: 0, overflowWrap: mobile ? undefined : 'anywhere' }}>
+                      <span
+                        style={{ minWidth: 0, overflowWrap: mobile && !android ? undefined : 'anywhere' }}
+                      >
                         {item.title}
                       </span>
                     </button>
                   );
                 })}
               </nav>
-              {!mobile && <HelpLinks />}
+              {!mobile && <HelpLinks vocaloom={android || mac} />}
             </aside>
             <div
               ref={setChannelContainer}
@@ -536,9 +556,10 @@ export function SettingsModal({
                           fontWeight: 650,
                           letterSpacing: '-0.025em',
                           outline: 'none',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                          overflow: mac ? undefined : 'hidden',
+                          overflowWrap: mac ? 'anywhere' : undefined,
+                          textOverflow: mac ? undefined : 'ellipsis',
+                          whiteSpace: mac ? 'normal' : 'nowrap',
                         }}
                       >
                         {contentTitle}
@@ -677,10 +698,10 @@ export function SettingsModal({
                       }}
                     >
                       {section === 'general' && (
-                        <GeneralTab os={os} onOpenLocalModels={openLocalModels} />
+                        <GeneralTab os={os} onOpenLocalModels={mac ? undefined : openLocalModels} />
                       )}
                       {section === 'inputMethod' && <InputMethodTab />}
-                      {section === 'shortcuts' && <ShortcutsTab />}
+                      {section === 'shortcuts' && <ShortcutsTab hideQuickNote={mac} />}
                       {section === 'appearance' && <AppearanceTab />}
                       {section === 'services' && (
                         <ServicesTab
@@ -698,9 +719,9 @@ export function SettingsModal({
                           onOpenAsr={openExperimentalAsrChannels}
                         />
                       )}
-                      {section === 'about' && <AboutTab />}
+                      {section === 'about' && <AboutTab mac={mac} />}
                     </div>
-                    {mobile && !searching && <HelpLinks />}
+                    {mobile && !searching && <HelpLinks vocaloom={android || mac} />}
                   </TransitionViewport>
                 </div>
               </ChannelEditorHostContext.Provider>
@@ -708,16 +729,17 @@ export function SettingsModal({
           </div>
         </div>
       </div>
-      <ExperimentalAsrGuidance
+      {!mac && <ExperimentalAsrGuidance
         controller={experimentalAsr}
         onOpenAsr={openExperimentalAsrChannels}
-      />
+      />}
     </ProviderLeaveContext.Provider>
   );
 }
 
-function HelpLinks() {
+function HelpLinks({ vocaloom }: { vocaloom: boolean }) {
   const { t } = useTranslation();
+  const repo = vocaloom ? 'https://github.com/ppch53/VocaLoom' : 'https://github.com/Open-Less/openless';
   return (
     <div
       style={{
@@ -733,7 +755,7 @@ function HelpLinks() {
         <button
           key={link.id}
           type="button"
-          onClick={() => void openExternal(link.href)}
+          onClick={() => void openExternal(repo + link.path)}
           className="ol-settings-rail-link"
           style={{ ...railButtonStyle, padding: '8px 10px' }}
         >

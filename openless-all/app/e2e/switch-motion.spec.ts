@@ -209,7 +209,7 @@ test('every settings switch slides between on and off', async ({ page }) => {
       await header.click();
       await expect(header).toHaveAttribute('aria-expanded', 'true');
     }
-    if (section === '实验与扩展') {
+    if (section === '手改学词') {
       const entries = dialog.locator('[data-ol-advanced-entry]');
       const visibleEntries = () =>
         entries.evaluateAll((items) =>

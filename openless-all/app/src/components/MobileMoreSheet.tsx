@@ -15,6 +15,7 @@ const MORE_TABS: Array<{ id: AppTab; icon: string }> = [
 
 interface MobileMoreSheetProps {
   open: boolean;
+  hideQuickNote?: boolean;
   currentTab: AppTab;
   onClose: () => void;
   onSelectTab: (tab: AppTab) => void;
@@ -23,6 +24,7 @@ interface MobileMoreSheetProps {
 
 export function MobileMoreSheet({
   open,
+  hideQuickNote = false,
   currentTab,
   onClose,
   onSelectTab,
@@ -92,7 +94,7 @@ export function MobileMoreSheet({
           </button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {MORE_TABS.map((item) => {
+          {MORE_TABS.filter((item) => !hideQuickNote || item.id !== 'quickNote').map((item) => {
             const active = currentTab === item.id;
             return (
               <button

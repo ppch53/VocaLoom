@@ -1,9 +1,8 @@
 // About → version info / check updates / font size / doc links.
 // "Personalization" was once its own tab but was left with only font size, so it merged into "About".
-// "Join the Beta channel" moved to the bottom of the Advanced page (see BetaChannelSection); here the
-// icon area keeps only the stable-channel "check updates" button.
 
 import { useEffect, useRef, useState } from 'react';
+import { getVersion } from '@tauri-apps/api/app';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { Row } from '../../components/ui/Row';
@@ -18,7 +17,7 @@ import { CheckUpdateButton } from './CheckUpdateButton';
 const HELP_URL = 'https://github.com/ppch53/VocaLoom#readme';
 const RELEASE_NOTES_URL = 'https://github.com/ppch53/VocaLoom/releases';
 
-export function AboutSection() {
+export function AboutSection({ mac = false }: { mac?: boolean } = {}) {
   const { t } = useTranslation();
   const baseLayoutStack = useLayoutStack();
   const conservativeLayout = useConservativeLayout();
@@ -26,10 +25,20 @@ export function AboutSection() {
   const appIconSize = compactLayout ? 36 : 56;
   const [qqCopied, setQqCopied] = useState(false);
   const [platformCaps, setPlatformCaps] = useState<PlatformCapabilities | null>(null);
+  const [versionLabel, setVersionLabel] = useState(APP_VERSION_LABEL);
   const qqCopiedRef = useRef<number | null>(null);
 
   useEffect(() => {
-    void getPlatformCapabilities().then(setPlatformCaps);
+    let mounted = true;
+    void getPlatformCapabilities().then(async (caps) => {
+      if (!mounted) return;
+      setPlatformCaps(caps);
+      if (caps.platform === 'android') {
+        const version = await getVersion().catch(() => null);
+        if (mounted && version) setVersionLabel('v' + version);
+      }
+    });
+    return () => { mounted = false; };
   }, []);
 
   useEffect(
@@ -93,10 +102,9 @@ export function AboutSection() {
                 whiteSpace: 'nowrap',
               }}
             >
-              {t('modal.about.tagline')} · {APP_VERSION_LABEL}
+              {t('modal.about.tagline')} · {versionLabel}
             </div>
           </div>
-          {/* Top right of the icon: stable-channel check-updates button. Beta channel lives on the Advanced page. */}
           {platformCaps?.supportsAutoUpdate === true && (
             <CheckUpdateButton channel="stable" compact={compactLayout} />
           )}
@@ -116,11 +124,11 @@ export function AboutSection() {
             GitHub
           </button>
         </Row>
-        <Row label={t('modal.about.docs')}>
+        {!mac && <Row label={t('modal.about.docs')}>
           <button style={btnGhostStyle} onClick={() => openExternal(HELP_URL)}>
             {t('modal.about.docsBtn')}
           </button>
-        </Row>
+        </Row>}
         <Row label={t('modal.sections.helpCenter')}>
           <button style={btnGhostStyle} onClick={() => openExternal(HELP_URL)}>
             {t('modal.sections.helpCenter')}

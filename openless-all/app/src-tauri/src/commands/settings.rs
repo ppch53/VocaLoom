@@ -538,45 +538,9 @@ mod tests {
         assert_eq!(stale_payload.update_channel, UpdateChannel::Stable);
         assert!(stale_payload.update_channel_explicit);
     }
-
-    #[test]
-    fn android_update_url_validation_requires_exact_https_release_hosts() {
-        assert!(is_allowed_android_update_url(
-            "https://dl.aeoform.com/releases/v2.0.2-tauri/OpenLess_aarch64.app.tar.gz"
-        ));
-        assert!(is_allowed_android_update_url(
-            "https://github.com/Open-Less/openless/releases/latest/download/OpenLess.apk"
-        ));
-        assert!(is_allowed_android_update_url(
-            "https://fastgit.cc/https://github.com/Open-Less/openless/releases/latest/download/OpenLess.apk"
-        ));
-        assert!(!is_allowed_android_update_url(
-            "https://dl.aeoform.com@attacker.example/package.apk"
-        ));
-        assert!(!is_allowed_android_update_url(
-            "https://dl.aeoform.com.attacker.example/package.apk"
-        ));
-        assert!(!is_allowed_android_update_url(
-            "http://dl.aeoform.com/releases/v2.0.2-tauri/OpenLess.apk"
-        ));
-    }
 }
 
-// ─────────────────────────── release channel (Beta opt-in) ───────────────────────────
-//
-// Channel preference writes reuse persist_settings (as set_settings does) so hotkey
-// fallback normalization stays consistent with other prefs writes, and "prefs:changed" is
-// emitted afterwards to sync the frontend across webviews.
-//
-// Update: plugin-updater 2.10.1's Builder now exposes the .endpoints() runtime API (the
-// "unsupported" note recorded in CLAUDE.md no longer holds). This section, together with
-// the `app_check_update_with_channel` command, implements Beta auto-update: Stable channel →
-// tauri.conf's default endpoints; Beta channel → fetch_latest_beta_release gets the latest
-// prerelease tag → build the -beta manifest URL →
-// builder.endpoints(vec![url]).build().check(). Stable users can never hit a Beta package
-// (Beta-tag manifests carry a `-beta` filename suffix, physically separated from Stable
-// manifests in the GitHub Release assets).
-
+// Keep saved channel preferences readable for existing installations.
 fn effective_update_channel(
     requested: Option<UpdateChannel>,
     prefs: &UserPreferences,
@@ -629,128 +593,6 @@ pub fn set_update_channel(
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LatestBetaRelease {
-    pub tag_name: String,
-    pub html_url: String,
-    pub published_at: String,
-}
-
-/// Fetches the GitHub Releases atom feed to find the latest Beta release.
-///
-/// History: this used the `api.github.com/repos/.../releases` REST endpoint, which allows
-/// only **60 unauthenticated req/h/IP**; many users toggling Beta repeatedly easily hit the
-/// 403 rate limit (the reported "failed to get Beta version info"). `releases.atom` is a
-/// public page with CDN cache and no equivalent rate limit.
-/// The Atom feed doesn't explicitly mark prereleases, so filter by the current
-/// `-Beta.N-tauri` convention while also accepting the historical `-beta-tauri` suffix.
-///
-/// `Ok(None)` = no Beta release published yet; `Err(String)` = network/parse failure.
-#[tauri::command]
-pub async fn fetch_latest_beta_release() -> Result<Option<LatestBetaRelease>, String> {
-    let resp = net::send_with_retry(|| {
-        net::http()
-            .get("https://github.com/Open-Less/openless/releases.atom")
-            .timeout(std::time::Duration::from_secs(15))
-    })
-    .await
-    .map_err(|e| format!("fetch releases.atom: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("releases.atom status {}", resp.status()));
-    }
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| format!("read atom body: {e}"))?;
-    Ok(parse_latest_beta_from_atom(&body))
-}
-
-/// Minimal string parsing of the atom feed to avoid an XML dependency. Each
-/// `<entry>...</entry>` contains one
-/// `<link rel="alternate" type="text/html" href=".../releases/tag/<tag>"/>` line; grab the
-/// tag via the unique `/releases/tag/` anchor.
-pub(crate) fn parse_latest_beta_from_atom(body: &str) -> Option<LatestBetaRelease> {
-    for entry in body.split("<entry>").skip(1) {
-        let entry_body = entry
-            .split_once("</entry>")
-            .map(|(b, _)| b)
-            .unwrap_or(entry);
-        let needle = "/releases/tag/";
-        let tag_start = match entry_body.find(needle) {
-            Some(i) => i + needle.len(),
-            None => continue,
-        };
-        let tag_after = &entry_body[tag_start..];
-        let tag_end = tag_after
-            .find(|c: char| c == '"' || c == '<' || c == ' ' || c == '/')
-            .unwrap_or(tag_after.len());
-        let tag_name = tag_after[..tag_end].to_string();
-        if !is_beta_release_tag(&tag_name) {
-            continue;
-        }
-        let html_url = format!("https://github.com/Open-Less/openless/releases/tag/{tag_name}");
-        let published_at =
-            extract_between(entry_body, "<updated>", "</updated>").unwrap_or_default();
-        return Some(LatestBetaRelease {
-            tag_name,
-            html_url,
-            published_at,
-        });
-    }
-    None
-}
-
-fn is_beta_release_tag(tag_name: &str) -> bool {
-    if tag_name.ends_with("-beta-tauri") {
-        return true;
-    }
-
-    let Some((version, beta_number)) = tag_name
-        .strip_prefix('v')
-        .and_then(|tag| tag.strip_suffix("-tauri"))
-        .and_then(|tag| tag.split_once("-Beta."))
-    else {
-        return false;
-    };
-
-    if beta_number.is_empty() || !beta_number.chars().all(|c| c.is_ascii_digit()) {
-        return false;
-    }
-
-    let mut version_parts = version.split('.');
-    (0..3).all(|_| {
-        version_parts
-            .next()
-            .is_some_and(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
-    }) && version_parts.next().is_none()
-}
-
-fn extract_between(haystack: &str, open: &str, close: &str) -> Option<String> {
-    let start = haystack.find(open)? + open.len();
-    let end = haystack[start..].find(close)?;
-    Some(haystack[start..start + end].to_string())
-}
-
-// ─────────────────────── Channel-aware updater check ────────────────────────
-//
-// Replaces the frontend's previous direct import('@tauri-apps/plugin-updater').check() path:
-// - Stable channel: the builder keeps the Windows Stable manifest endpoint untouched, which
-//   is `https://dl.aeoform.com/updates/stable/latest-{{target}}-{{arch}}.json`.
-// - Beta channel: swap in `https://dl.aeoform.com/updates/beta/...-beta.json` through
-//   builder.endpoints(vec![url])?.build()?.check().
-//
-// Manifests live on the project CDN instead of the GitHub Release assets (see
-// `crate::update_source`), so a release no longer accumulates fourteen `latest-*.json` copies.
-// The channel split is now a URL *path* (`/updates/stable/` vs `/updates/beta/`) instead of a
-// filename suffix, and artifact URLs inside the manifest point at the same CDN — a Stable
-// client can never reach a Beta package, and mainland-China downloads never touch github.com.
-//
-// The returned Metadata shape exactly matches plugin-updater's JS UpdateMetadata (rid +
-// currentVersion and other camelCase fields), so the frontend can call
-// `new Update(metadata)` directly and reuse the plugin's download / install / close
-// implementations instead of writing our own download and signature verification.
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct AppUpdateMetadata {
     #[cfg(not(mobile))]
     pub rid: tauri::ResourceId,
@@ -764,36 +606,57 @@ pub struct AppUpdateMetadata {
     pub raw_json: serde_json::Value,
 }
 
-/// Resolves the update endpoint, then runs plugin-updater's standard check flow.
-/// Channel: uses an explicitly passed `channel` (the About page always checks Stable, the
-/// advanced page's Beta section checks Beta); when absent, uses the user's explicit
-/// channel choice; when none chosen yet, follows the current build type.
-/// Returns None = already up to date; Some(metadata) = an update is available.
 #[tauri::command]
-#[cfg(not(mobile))]
 pub async fn app_check_update_with_channel<R: tauri::Runtime>(
-    coord: CoordinatorState<'_>,
     webview: tauri::Webview<R>,
     timeout_ms: Option<u64>,
     channel: Option<UpdateChannel>,
 ) -> Result<Option<AppUpdateMetadata>, String> {
+    // Older callers still send a channel. This build has a single release source.
+    let _ = channel;
+    let route =
+        crate::update_policy::current_route(webview.app_handle().config().product_name.as_deref());
+    match (route, timeout_ms) {
+        #[cfg(target_os = "macos")]
+        (crate::update_policy::UpdateRoute::Mac, timeout) => {
+            check_macos_update(webview, timeout).await
+        }
+        #[cfg(target_os = "android")]
+        (crate::update_policy::UpdateRoute::Android, _) => {
+            crate::android::updater::check_update().await
+        }
+        _ => Ok(None),
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn check_macos_update<R: tauri::Runtime>(
+    webview: tauri::Webview<R>,
+    timeout_ms: Option<u64>,
+) -> Result<Option<AppUpdateMetadata>, String> {
     use tauri_plugin_updater::UpdaterExt;
 
-    // Private macOS builds are updated from the authenticated Releases page.
-    if cfg!(target_os = "macos") {
-        return Ok(None);
-    }
-
-    let prefs = coord.backend().get_preferences();
-    let channel = effective_update_channel(channel, &prefs, env!("CARGO_PKG_VERSION"));
-    let mut builder = webview.updater_builder();
+    let public_key =
+        crate::update_policy::public_key().ok_or("VocaLoom updater key is not configured")?;
+    let manifest = crate::vocaloom_update::manifest_url("darwin", std::env::consts::ARCH)?;
+    let redirect_manifest = manifest.clone();
+    let mut builder = webview
+        .updater_builder()
+        .pubkey(public_key)
+        .endpoints(vec![manifest.clone()])
+        .map_err(|error| format!("set VocaLoom update source: {error}"))?
+        .configure_client(move |client| {
+            let manifest = redirect_manifest.clone();
+            client.redirect(tauri_updater_http::redirect::Policy::custom(move |attempt| {
+                if crate::vocaloom_update::allows_redirect(&manifest, attempt.url(), attempt.previous()) {
+                    attempt.follow()
+                } else {
+                    attempt.error("VocaLoom update redirect left the release source")
+                }
+            }))
+        });
     if let Some(ms) = timeout_ms {
         builder = builder.timeout(std::time::Duration::from_millis(ms));
-    }
-    if matches!(channel, UpdateChannel::Beta) {
-        builder = builder
-            .endpoints(vec![beta_manifest_endpoint()?])
-            .map_err(|e| format!("set beta endpoint: {e}"))?;
     }
     let updater = builder.build().map_err(|e| format!("build updater: {e}"))?;
     let update = updater
@@ -804,6 +667,7 @@ pub async fn app_check_update_with_channel<R: tauri::Runtime>(
     let Some(update) = update else {
         return Ok(None);
     };
+    crate::vocaloom_update::validate_artifact(&update.download_url, &manifest, ".app.tar.gz")?;
     // Passing through the date field would require the time crate; the frontend
     // AutoUpdate.tsx never uses date, so set it to None here and avoid pulling a new dep
     // into src-tauri/Cargo.toml.
@@ -818,60 +682,6 @@ pub async fn app_check_update_with_channel<R: tauri::Runtime>(
     Ok(Some(metadata))
 }
 
-/// The Beta manifest endpoint, with `{{target}}` / `{{arch}}` left in place for
-/// `tauri-plugin-updater` to substitute at check time.
-///
-/// Beta is a URL *path* on the CDN (`/updates/beta/`), so there is no tag discovery step and
-/// no dependency on `releases.atom` or the GitHub Release assets.
-#[cfg(not(mobile))]
-fn beta_manifest_endpoint() -> Result<url::Url, String> {
-    let template = crate::update_source::endpoint_template(UpdateChannel::Beta);
-    // `url` percent-encodes the `{{target}}` / `{{arch}}` braces; the plugin substitutes both
-    // the literal and the `%7B%7B…%7D%7D` form, so either spelling works at check time.
-    url::Url::parse(&template).map_err(|e| format!("parse beta manifest url: {e}"))
-}
-
-#[cfg(mobile)]
-#[tauri::command]
-pub async fn app_check_update_with_channel(
-    coord: CoordinatorState<'_>,
-    _timeout_ms: Option<u64>,
-    channel: Option<UpdateChannel>,
-) -> Result<Option<AppUpdateMetadata>, String> {
-    #[cfg(target_os = "android")]
-    {
-        let prefs = coord.backend().get_preferences();
-        let channel = effective_update_channel(channel, &prefs, env!("CARGO_PKG_VERSION"));
-        return crate::android::updater::check_update(channel).await;
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (coord, channel);
-        Err("应用内更新仅支持 Android".to_string())
-    }
-}
-
-fn is_allowed_android_update_url(raw: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(raw) else {
-        return false;
-    };
-    if parsed.scheme() != "https"
-        || !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.port().is_some()
-    {
-        return false;
-    }
-    match (parsed.host_str(), parsed.path()) {
-        (Some("dl.aeoform.com"), path) => path.starts_with("/releases/"),
-        (Some("github.com"), path) => path.starts_with("/Open-Less/openless/releases/"),
-        (Some("fastgit.cc"), path) => {
-            path.starts_with("/https://github.com/Open-Less/openless/releases/")
-        }
-        _ => false,
-    }
-}
-
 #[cfg(mobile)]
 #[tauri::command]
 pub async fn app_download_and_install_android_update(
@@ -880,14 +690,14 @@ pub async fn app_download_and_install_android_update(
     signature: String,
     version: String,
 ) -> Result<(), String> {
-    // Parse and validate the host before downloading so userinfo and hostname-prefix tricks
-    // cannot turn the signed update fetch into an SSRF primitive.
-    if !is_allowed_android_update_url(&url) {
-        return Err(format!("不信任的更新 URL，拒绝下载: {url}"));
-    }
     #[cfg(target_os = "android")]
     {
-        return crate::android::updater::download_and_install(app, url, signature, version).await;
+        if crate::update_policy::current_route(app.config().product_name.as_deref())
+            != crate::update_policy::UpdateRoute::Android
+        {
+            return Err("VocaLoom Android updates are disabled in this build".to_owned());
+        }
+        crate::android::updater::download_and_install(app, url, signature, version).await
     }
     #[cfg(not(target_os = "android"))]
     {

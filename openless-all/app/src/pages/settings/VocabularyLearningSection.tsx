@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { detectOS } from '../../components/WindowChrome';
 import { SelectLite } from '../../components/ui/SelectLite';
-import type { UserPreferences } from '../../lib/types';
+import type { PlatformKind, UserPreferences } from '../../lib/types';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
 import { Card } from '../_atoms';
 import { DecisionProviderSettings } from './DecisionProviderSettings';
@@ -23,7 +23,7 @@ const parameters = [
   { key: 'maxPhraseChars', min: 2, max: 32, unit: 'characters' },
 ] as const;
 
-export function VocabularyLearningSection() {
+export function VocabularyLearningSection({ platform }: { platform?: PlatformKind } = {}) {
   const { t } = useTranslation();
   const { prefs, updatePrefs } = useHotkeySettings();
   const saving = useRef(false);
@@ -45,8 +45,10 @@ export function VocabularyLearningSection() {
   };
   if (!prefs) return <Card>{t('common.loading')}</Card>;
   const settings = prefs.vocabularyLearningSettings ?? defaults;
-  const isMac = detectOS() === 'mac';
-  const visibleParameters = parameters.filter(({ key }) => !isMac || key !== 'observationSeconds');
+  const usesEditTracker = platform === 'android' || detectOS() === 'mac';
+  const visibleParameters = parameters.filter(
+    ({ key }) => !usesEditTracker || key !== 'observationSeconds',
+  );
   return (
     <Card>
       <ExperimentalSectionTitle badge={t('common.experimental')}>
@@ -62,7 +64,7 @@ export function VocabularyLearningSection() {
           }
         />
       </SettingRow>
-      {isMac && (
+      {usesEditTracker && (
         <SettingRow label={t('settings.vocabularyLearning.autoLearn')}>
           <Toggle
             label={t('settings.vocabularyLearning.autoLearn')}
@@ -80,7 +82,7 @@ export function VocabularyLearningSection() {
           />
         </SettingRow>
       )}
-      {isMac && <DecisionProviderSettings />}
+      {usesEditTracker && <DecisionProviderSettings />}
       {visibleParameters.map(({ key, min, max, unit }) => (
         <SettingRow
           key={key}

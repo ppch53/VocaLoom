@@ -171,7 +171,11 @@ for (const fragment of [
   assert.ok(gate.includes(fragment));
 const build = steps.find((step) => step.name === 'Build (Windows)').run;
 assert.match(build, /diagnostic_args=\(--features issue-1266-diagnostics\)/);
-assert.equal((build.match(/build "\$\{diagnostic_args\[@\]\}" --bundles/g) ?? []).length, 4);
+assert.deepEqual(
+  [...build.matchAll(/build "\$\{diagnostic_args\[@\]\}" --bundles (\w+)/g)]
+    .map((match) => match[1]),
+  ['nsis', 'msi'],
+);
 const verify = steps.find((step) => step.name === 'Verify Windows diagnostic symbols');
 assert.match(verify.run, /windows-symbol-pair\.py/);
 const symbolTooling = steps.find((step) => step.name === 'Fetch symbol-pair verification tooling');

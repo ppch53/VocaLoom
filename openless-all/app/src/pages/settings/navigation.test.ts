@@ -6,6 +6,7 @@ import {
   resolveServiceView,
   visibleAdvancedPages,
 } from './navigation';
+import { ANDROID_MAIN_TABS, visibleShellTab } from '../../lib/navLabels';
 
 const assert = {
   deepEqual(actual: unknown, expected: unknown, message: string) {
@@ -91,8 +92,43 @@ assert.equal(
 );
 assert.deepEqual(
   visibleAdvancedPages('android', 'android').map((item) => item.id),
-  ['testingFeatures', 'vocabularyLearning', 'customSyncServer', 'debug'],
-  'the pipeline switch lives in Services on every platform',
+  ['vocabularyLearning', 'customSyncServer'],
+  'Android retains vocabulary learning and the custom E2EE server entry',
+);
+assert.equal(
+  visibleSettingsSections(true, 'android').some((item) => item.id === 'shortcuts'),
+  false,
+  'Android hides desktop shortcuts even with inconsistent capability flags',
+);
+assert.deepEqual(
+  availableServiceViews(true, 'mac', 'android'),
+  ['llm', 'asr', 'omni', 'connections'],
+  'Android services only show cloud providers and connections',
+);
+assert.equal(
+  availableServiceViews(true, 'mac', 'desktop').includes('models'),
+  false,
+  'macOS hides its model navigation',
+);
+assert.deepEqual(
+  ANDROID_MAIN_TABS.map((item) => item.id),
+  ['overview', 'history', 'vocab', 'style'],
+  'Android navigation uses the core pages and the settings action',
+);
+for (const tab of [
+  'marketplace',
+  'translation',
+  'selectionAsk',
+  'quickNote',
+  'localAsr',
+] as const) {
+  assert.equal(visibleShellTab(tab, 'android'), 'overview', `Android does not navigate to ${tab}`);
+  assert.equal(visibleShellTab(tab, 'desktop'), tab, `desktop still navigates to ${tab}`);
+}
+assert.equal(
+  visibleShellTab('corrections', 'android'),
+  'corrections',
+  'manual replacements remain reachable from the dictionary',
 );
 console.log('settings navigation tests passed');
 
@@ -109,8 +145,8 @@ assert.equal(
 
 assert.equal(
   visibleAdvancedPages('desktop', 'mac')[0].id,
-  'localModels',
-  'macOS experiments entry is first',
+  'vocabularyLearning',
+  'macOS exposes vocabulary learning first',
 );
 assert.equal(
   visibleAdvancedPages('desktop', 'win').some((page) => page.id === 'localModels'),
@@ -119,8 +155,8 @@ assert.equal(
 );
 assert.equal(
   availableServiceViews(false, 'mac').includes('models'),
-  true,
-  'macOS retains only a disabled retirement placeholder',
+  false,
+  'macOS has no retired placeholder in navigation',
 );
 assert.equal(
   availableServiceViews(true, 'win').includes('models'),
@@ -217,7 +253,7 @@ assert.deepEqual(
   ['testingFeatures', 'vocabularyLearning', 'customSyncServer', 'debug'],
   'Harmony retains shared utility settings without desktop coding-agent controls',
 );
-for (const os of ['mac', 'win', 'android'] as const) {
+for (const os of ['win', 'android'] as const) {
   assert.equal(
     visibleAdvancedPages('desktop', os).some((item) =>
       ['lessComputer', 'claudeConsole'].includes(item.id),
@@ -232,12 +268,11 @@ for (const os of ['mac', 'win', 'android'] as const) {
   );
 }
 assert.deepEqual(
-  visibleAdvancedPages('desktop', 'mac', true)
-    .filter((item) => ['lessComputer', 'claudeConsole'].includes(item.id))
-    .map((item) => item.id),
-  ['lessComputer', 'claudeConsole'],
-  'macOS exposes both testing features after opt-in',
+  visibleAdvancedPages('desktop', 'mac', true).map((item) => item.id),
+  ['vocabularyLearning', 'customSyncServer'],
+  'macOS hides retired features even after a previous opt-in',
 );
+assert.equal(visibleShellTab('quickNote', 'desktop', 'mac'), 'overview', 'Mac hides Quick Note routes');
 
 assert.equal(
   resolveServiceView('models', serviceViews, true, 'win', true),

@@ -3,16 +3,19 @@
 import { useTranslation } from 'react-i18next';
 import { detectOS } from '../../components/WindowChrome';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
+import type { PlatformKind } from '../../lib/types';
 import { Card } from '../_atoms';
 import { SettingRow, SectionTitle, Toggle, inputStyle } from './shared';
+import { isMacDesktop } from './navigation';
 
 // Range limits: retention 0-365 days, context window 0-60 minutes (larger values are meaningless
 // for real conversation scenarios and just burn tokens).
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 
-export function DataStorageSection() {
-  const { t } = useTranslation();
+export function DataStorageSection({ platform }: { platform?: PlatformKind } = {}) {
+  const { t, i18n } = useTranslation();
   const { prefs, updatePrefs: savePrefs } = useHotkeySettings();
+  const android = platform === 'android';
 
   if (!prefs) {
     return (
@@ -104,10 +107,16 @@ export function DataStorageSection() {
       {/* Cursor context. Placing it under "Privacy" rather than "Polish" is deliberate: this
           toggle's real cost is not tokens but "sending text from other apps to the LLM provider".
           Shown on macOS, Windows and Android — Linux has no implementation. */}
-      {(detectOS() === 'mac' || detectOS() === 'win' || detectOS() === 'android') && (
+      {(android || detectOS() === 'mac' || detectOS() === 'win') && (
         <SettingRow
           label={t('settings.dataStorage.cursorContextLabel')}
-          desc={t('settings.dataStorage.cursorContextDesc')}
+          desc={isMacDesktop(detectOS(), platform)
+            ? (i18n.resolvedLanguage?.startsWith('zh')
+                ? '听写润色时，将光标附近文字和经提炼的当前窗口可见内容发给所选服务，用于识别专有词与指代。密码框、终端及已知敏感应用不参与；上下文不写入历史或日志。'
+                : 'When polishing dictation, VocaLoom sends nearby cursor text and a distilled view of the current window to the selected provider. Password fields, terminals, and known sensitive apps are excluded. Context is not saved to history or logs.')
+            : t(android
+                ? 'settings.dataStorage.androidCursorContextDesc'
+                : 'settings.dataStorage.cursorContextDesc')}
         >
           <Toggle
             on={prefs.cursorContextEnabled}

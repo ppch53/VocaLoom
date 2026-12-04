@@ -703,7 +703,7 @@ export const en: typeof zhCN = {
         'Show the Android system permission sheet and allow VocaLoom to record voice.',
       accessibilityTitle: 'Accessibility service',
       accessibilityDesc:
-        'Paste recognition results back into the active input field and help detect the input context.',
+        'Accessibility enables the keyboard switch, input context, and learned-word notices.',
       overlayPermissionTitle: 'Floating window permission',
       overlayPermissionDesc: 'Allow VocaLoom to show the recording control over other apps.',
       overlayConfigTitle: 'Floating window settings',
@@ -1391,6 +1391,8 @@ export const en: typeof zhCN = {
       cursorContextLabel: 'Cursor context (experimental)',
       cursorContextDesc:
         'Send a short stretch of text around the cursor with polish requests as reference for names, homophones and pronouns (macOS / Windows / Android). Dictation, quick notes and cloud notes all use it, but the context itself is never written to notes, history or logs; with a cloud model it is sent to that provider with the polish request. This switch is separate from local vocabulary learning. Password fields, terminals and known sensitive apps are excluded.',
+      androidCursorContextDesc:
+        'Include text around the cursor and distilled visible screen text with requests to your polish provider. Password fields and known sensitive apps are protected. Vocabulary learning has its own setting.',
     },
     localMigration: {
       title: 'Local configuration migration',
@@ -2163,6 +2165,8 @@ export const en: typeof zhCN = {
       androidImeDisabled: 'Not enabled',
       androidOverlayLabel: 'Floating overlay',
       androidAccessibilityLabel: 'Accessibility service',
+      androidVoiceKeyboardAccessibility:
+        'Enables the switch in the suggestion bar. When learning is on, VocaLoom can also detect manual corrections.',
       androidAccessibilityImpact:
         'Enable it to output results to the current input field without switching keyboards. If disabled, results are copied to the clipboard for manual paste.',
       androidAccessibilityGrantedStale: 'Authorized, not connected',
@@ -2181,7 +2185,7 @@ export const en: typeof zhCN = {
       androidShizukuRequestPermission: 'Request authorization',
       androidShizukuRecover: 'Recover accessibility',
       androidShizukuRecoverConfirm:
-        'Use Shizuku to try re-enabling the OpenLess accessibility service? OpenLess will merge with services already enabled when the write starts. If the global accessibility switch is off, enabling it may also start other registered services.',
+        'Use Shizuku to try re-enabling the VocaLoom accessibility service? VocaLoom will merge with services already enabled when the write starts. If the global accessibility switch is off, enabling it may also start other registered services.',
       androidShizukuYes: 'yes',
       androidShizukuNo: 'no',
       androidShizukuAccessibilityOperational: 'Accessibility is registered and running.',
@@ -2201,7 +2205,7 @@ export const en: typeof zhCN = {
         unsupported_backend:
           'This Shizuku backend is too old. Update Shizuku or Sui to v11 or newer.',
         not_running: 'Shizuku is not running. Start Shizuku or Sui first.',
-        not_authorized: 'Shizuku is not authorized. Grant OpenLess permission.',
+        not_authorized: 'Shizuku is not authorized. Grant VocaLoom permission.',
         binder_dead: 'Shizuku connection lost. Restart Shizuku.',
         authorized_operational: 'Shizuku authorized. Accessibility is running.',
         authorized_registered_stale:
@@ -2216,7 +2220,7 @@ export const en: typeof zhCN = {
         granted: 'Shizuku permission granted.',
         denied: 'Shizuku permission denied.',
         permission_permanently_denied:
-          'Shizuku authorization was blocked. Open Shizuku and allow OpenLess manually.',
+          'Shizuku authorization was blocked. Open Shizuku and allow VocaLoom manually.',
         launched: 'Opened Shizuku authorization.',
         launch_failed: 'Could not open Shizuku authorization.',
         open_shizuku: 'Opened Shizuku manager.',
@@ -2321,16 +2325,19 @@ export const en: typeof zhCN = {
         qa: 'Ask',
       },
       windowsIme: {
-        installed: 'Installed. Voice input temporarily switches to the OpenLess IME.',
+        installed: 'Installed. Voice input temporarily switches to the VocaLoom IME.',
         notInstalled: 'Not installed. VocaLoom is using the clipboard/WM_PASTE fallback.',
-        registrationBroken: 'Registration is broken. Reinstall the OpenLess IME.',
+        registrationBroken: 'Registration is broken. Reinstall the VocaLoom IME.',
         notWindows: 'Only available on Windows.',
       },
     },
     inputMethod: {
       guidanceTitle: 'VocaLoom input method',
       enableSystemIme:
-        'In Android Settings → Keyboard / Input methods, enable OpenLess Voice and switch to it when needed.',
+        'Enable VocaLoom in Android keyboard settings, then choose it as the active input method.',
+      openVoiceKeyboard: 'Open VocaLoom keyboard settings',
+      voiceKeyboardSwitching:
+        'Adjust automatic recording when switching back, the suggestion bar switch and its vertical position. Shizuku enables switching back without a picker.',
       longPressLogo:
         'In the VocaLoom keyboard, long-press the logo in the upper-left corner to open native keyboard settings.',
     },
@@ -2354,7 +2361,7 @@ export const en: typeof zhCN = {
         'Uses fcitx5 plugin for text submission; streaming insertion uses enigo + XTest for keystroke synthesis.',
       windowsCompositionInputLabel: 'Show live transcript in the input box (Windows)',
       windowsCompositionInputDesc:
-        'While you speak, the recognized text appears underlined in the input box and is replaced by the final result when you finish. Requires the OpenLess TSF input component and a target app that supports the Text Services Framework (TSF).',
+        'While you speak, the recognized text appears underlined in the input box and is replaced by the final result when you finish. Requires the VocaLoom TSF input component and a target app that supports the Text Services Framework (TSF).',
       streamingInsertSaveClipboardLabel: 'Copy to clipboard',
       streamingInsertSaveClipboardHint:
         'After a successful insert, write the final text to the clipboard so Cmd+V can paste it again. With \"restore the clipboard after inserting\" on, your previous clipboard comes back after ~0.75 s. Off = clipboard is never touched.',
@@ -2576,7 +2583,7 @@ export const en: typeof zhCN = {
     },
     descriptions: {
       general: 'Choose a microphone, adjust recording and text input, or connect your phone.',
-      inputMethod: 'Configure the Android overlay and input method for phone typing.',
+      inputMethod: 'Enable the VocaLoom voice keyboard and set up keyboard switching.',
       shortcuts: 'Search, browse and customize keyboard shortcuts.',
       services:
         'Choose speech recognition and text processing services. Manage channels, local models and connections.',

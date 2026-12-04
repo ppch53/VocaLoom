@@ -1330,6 +1330,8 @@ export const zhTW: typeof zhCN = {
       cursorContextLabel: '遊標上下文（實驗）',
       cursorContextDesc:
         '潤色時把游標附近的一小段文字傳給模型作參考，用於專有詞、同音詞和指代的判斷（macOS / Windows / Android）。聽寫、速記和雲筆記都會參考，但上下文本身不會寫入筆記、歷史或日誌；使用雲端模型時會隨本次潤色請求傳送給該模型服務。此開關與本機手改學詞獨立；排除密碼欄位、終端機及已知敏感應用程式。',
+      androidCursorContextDesc:
+        '將游標附近文字和經提煉的畫面可見內容隨潤色請求傳送至所選服務。密碼欄位和已知敏感應用程式受隱私保護。手改學詞可單獨設定。',
     },
     localMigration: {
       title: '本機設定遷移',
@@ -2040,6 +2042,7 @@ export const zhTW: typeof zhCN = {
       androidImeDisabled: '未啟用',
       androidOverlayLabel: '懸浮窗',
       androidAccessibilityLabel: '無障礙服務',
+      androidVoiceKeyboardAccessibility: '支援候選列的語音切換鍵。開啟學詞後，還可辨識手動修正。',
       androidAccessibilityImpact:
         '開啟後可在不切換鍵盤的情況下把結果輸出到目前輸入框；未開啟時仍會複製到剪貼簿，需要手動貼上。',
       androidAccessibilityGrantedStale: '已授權，未連線',
@@ -2057,7 +2060,7 @@ export const zhTW: typeof zhCN = {
       androidShizukuRequestPermission: '請求授權',
       androidShizukuRecover: '還原無障礙服務',
       androidShizukuRecoverConfirm:
-        '是否透過 Shizuku 嘗試重新啟用 OpenLess 無障礙服務？寫入時會合併當時已啟用的服務。若全域開關為關閉，啟用後可能同時啟動清單中已登記的其他無障礙服務。',
+        '是否透過 Shizuku 嘗試重新啟用 VocaLoom 無障礙服務？寫入時會合併當時已啟用的服務。若全域開關為關閉，啟用後可能同時啟動清單中已登記的其他無障礙服務。',
       androidShizukuYes: '是',
       androidShizukuNo: '否',
       androidShizukuAccessibilityOperational: '無障礙服務已註冊且正在執行。',
@@ -2075,7 +2078,7 @@ export const zhTW: typeof zhCN = {
         not_installed: '未安裝 Shizuku 或 Sui 後端。',
         unsupported_backend: '目前的 Shizuku 後端版本過舊，請更新 Shizuku 或 Sui 至 v11 以上。',
         not_running: 'Shizuku 未執行，請先啟動 Shizuku 或 Sui。',
-        not_authorized: 'Shizuku 未授權，請授予 OpenLess 權限。',
+        not_authorized: 'Shizuku 未授權，請授予 VocaLoom 權限。',
         binder_dead: 'Shizuku 連線已中斷，請重新啟動 Shizuku。',
         authorized_operational: 'Shizuku 已授權，無障礙服務執行正常。',
         authorized_registered_stale: 'Shizuku 已授權，無障礙服務已註冊但未執行。',
@@ -2088,7 +2091,7 @@ export const zhTW: typeof zhCN = {
         request_cancelled: '已取消 Shizuku 授權請求。',
         granted: 'Shizuku 權限已授予。',
         denied: 'Shizuku 權限被拒絕。',
-        permission_permanently_denied: 'Shizuku 授權已被阻止。請開啟 Shizuku 並手動允許 OpenLess。',
+        permission_permanently_denied: 'Shizuku 授權已被阻止。請開啟 Shizuku 並手動允許 VocaLoom。',
         launched: '已開啟 Shizuku 授權介面。',
         launch_failed: '無法開啟 Shizuku 授權介面。',
         open_shizuku: '已開啟 Shizuku 管理器。',
@@ -2198,7 +2201,10 @@ export const zhTW: typeof zhCN = {
     },
     inputMethod: {
       guidanceTitle: 'VocaLoom 輸入法',
-      enableSystemIme: '請在系統設定 → 鍵盤 / 輸入法中啟用 OpenLess Voice，需要時切換到它。',
+      enableSystemIme: '在 Android 系統鍵盤設定中啟用 VocaLoom，再將它選為目前的輸入法。',
+      openVoiceKeyboard: '開啟 VocaLoom 鍵盤設定',
+      voiceKeyboardSwitching:
+        '在鍵盤設定中開啟切回後自動錄音，設定候選列切換鍵和垂直位置。授權 Shizuku 後可直接切回。',
       longPressLogo: '在 VocaLoom 輸入法鍵盤中長按左上角的 logo，可開啟原生鍵盤設定。',
     },
     advanced: {
@@ -2428,7 +2434,7 @@ export const zhTW: typeof zhCN = {
     },
     descriptions: {
       general: '選擇麥克風、設定錄音方式與文字輸入，也可連接手機輸入。',
-      inputMethod: '設定 Android 懸浮窗與輸入法，快速開始手機端輸入。',
+      inputMethod: '啟用 VocaLoom 語音鍵盤，並設定鍵盤切換。',
       shortcuts: '搜尋、分類與自訂各功能的快捷鍵。',
       services: '選擇語音辨識與文字處理服務，管理管道、本機模型和網路連線。',
       appearance: '調整主題、頁面排版和介面語言，讓閱讀更舒服。',

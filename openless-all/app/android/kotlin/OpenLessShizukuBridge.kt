@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.annotation.Keep
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import rikka.sui.Sui
@@ -20,9 +21,11 @@ object OpenLessShizukuBridge {
     private const val TAG = "OpenLessShizuku"
     private const val KEYCODE_PASTE = "279"
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+    private const val IME_SHELL_TIMEOUT_MS = 4_000L
     private const val RECOVERY_BIND_TIMEOUT_MS = 5_000L
     private const val RECOVERY_BIND_POLL_MS = 250L
     private val ANDROID_PACKAGE_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*$")
+    private val ANDROID_CLASS_REGEX = Regex("""\.?[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)*""")
 
     @Volatile private var binderWasAuthorized = false
 
@@ -149,11 +152,31 @@ object OpenLessShizukuBridge {
         } == true
     }
 
+    @JvmStatic
+    @Keep
+    fun switchInputMethod(context: Context, imeId: String): Boolean {
+        if (!isValidServiceComponent(imeId) || isLegacyShizukuBackend()) {
+            return false
+        }
+        if (detectState(context) != ShizukuState.Authorized) {
+            return false
+        }
+        val switched = OpenLessShizukuUserServiceClient.withPasteService(context) { service ->
+            service.switchInputMethod(imeId)
+        }
+        return switched == true ||
+            runShizukuShell(arrayOf("ime", "set", imeId), timeoutMs = IME_SHELL_TIMEOUT_MS)
+    }
+
+    internal fun injectPasteKeyViaShizukuShell(): Boolean {
+        return runShizukuShell(arrayOf("input", "keyevent", KEYCODE_PASTE))
+    }
+
     /**
      * MTK/Xiaomi ROMs NPE in UserService app_process startup; Shizuku.newProcess is private but
      * callable via reflection and does not spawn com.openless.app:* processes.
      */
-    internal fun injectPasteKeyViaShizukuShell(): Boolean {
+    private fun runShizukuShell(command: Array<String>, timeoutMs: Long? = null): Boolean {
         if (!Shizuku.pingBinder()) {
             return false
         }
@@ -168,18 +191,17 @@ object OpenLessShizukuBridge {
                         String::class.java,
                     )
             method.isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            val process =
-                method.invoke(
-                    null,
-                    arrayOf("input", "keyevent", KEYCODE_PASTE),
-                    null,
-                    null,
-                ) as Process
-            val exitCode = process.waitFor()
-            exitCode == 0
+            val process = method.invoke(null, command, null, null) as Process
+            if (timeoutMs == null) {
+                process.waitFor() == 0
+            } else if (process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+                process.exitValue() == 0
+            } else {
+                process.destroy()
+                false
+            }
         } catch (error: Throwable) {
-            Log.w(TAG, "inject paste via Shizuku.newProcess reflection failed", error)
+            Log.w(TAG, "Shizuku.newProcess failed for ${command.first()}", error)
             false
         }
     }
@@ -537,22 +559,10 @@ object OpenLessShizukuBridge {
     }
 
     internal fun isValidServiceComponent(component: String): Boolean {
-        if (component != component.trim()) {
-            return false
-        }
-        val trimmed = component.trim()
-        val slash = trimmed.indexOf('/')
-        if (slash <= 0 || slash == trimmed.lastIndex) {
-            return false
-        }
-        val packageName = trimmed.substring(0, slash)
-        val className = trimmed.substring(slash + 1)
-        if (
-            className.isEmpty() || className.any { it.isWhitespace() || it == '\n' || it == '\r' }
-        ) {
-            return false
-        }
-        return isValidAndroidPackageName(packageName)
+        val slash = component.indexOf('/')
+        return slash > 0 &&
+            isValidAndroidPackageName(component.substring(0, slash)) &&
+            ANDROID_CLASS_REGEX.matches(component.substring(slash + 1))
     }
 
     internal fun isValidAndroidPackageName(packageName: String): Boolean {

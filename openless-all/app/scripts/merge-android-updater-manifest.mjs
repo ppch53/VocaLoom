@@ -17,8 +17,8 @@ const PERMISSIONS = ['android.permission.REQUEST_INSTALL_PACKAGES'];
 
 const PROVIDER_SNIPPET = `
         <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="\${applicationId}.fileprovider"
+            android:name="com.openless.app.VocaLoomUpdateFileProvider"
+            android:authorities="\${applicationId}.vocaloom.updates"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
@@ -29,7 +29,6 @@ const PROVIDER_SNIPPET = `
 const FILE_PATHS_XML = `<?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="updates" path="updates/" />
-    <external-cache-path name="external_updates" path="updates/" />
 </paths>
 `;
 
@@ -39,7 +38,7 @@ function permissionExists(manifestXml, permissionName) {
 }
 
 function providerExists(manifestXml) {
-  return /androidx\.core\.content\.FileProvider/.test(manifestXml);
+  return manifestXml.includes('${applicationId}.vocaloom.updates');
 }
 
 function mergePermissions(manifestXml) {

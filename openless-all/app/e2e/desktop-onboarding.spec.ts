@@ -3,27 +3,16 @@ import { expect, test, type Page } from '@playwright/test';
 const active = (page: Page) =>
   page.locator('.ol-guide-reading:not([aria-hidden="true"]) .ol-guide-turn');
 async function start(page: Page) {
-  await page.goto('/?onboarding=1&os=mac');
+  await page.goto('/?onboarding=1&os=win');
   await page.getByRole('button', { name: '开始吧', exact: true }).click();
 }
 async function reachMode(page: Page) {
   await start(page);
   await page.getByRole('button', { name: '稍后配置', exact: true }).click();
-  await page.getByRole('button', { name: '稍后配置', exact: true }).click();
   await expect(active(page)).toHaveAttribute('data-guide-step', 'mode');
 }
 
-test('mac: first run can download and choose Qwen from the speech step', async ({ page }) => {
-  await reachMode(page);
-  await page.getByRole('button', { name: '继续', exact: true }).click();
-  await active(page).getByRole('button', { name: '下载 · Qwen3-ASR' }).click();
-  await active(page).getByRole('button', { name: '设为默认 · Qwen3-ASR' }).click({ timeout: 15000 });
-  await expect(active(page)).toHaveAttribute('data-guide-step', 'polish');
-  await page.getByRole('button', { name: '稍后配置', exact: true }).click();
-  await expect(active(page)).toHaveAttribute('data-guide-step', 'shortcut');
-});
-
-for (const os of ['mac', 'win']) {
+for (const os of ['win']) {
   test(`${os}: the complete standard guide retains answers, saves a shortcut, and hands off to the app`, async ({
     page,
   }) => {
@@ -70,7 +59,7 @@ for (const os of ['mac', 'win']) {
     await page.getByRole('button', { name: '就用这个快捷键', exact: true }).click();
     await expect(active(page).getByRole('heading')).toHaveAccessibleName('准备好慢慢探索了，Ada');
     await expect(active(page)).toContainText('还有一些内容留待配置');
-    await page.getByRole('button', { name: '进入 OpenLess', exact: true }).click();
+    await page.getByRole('button', { name: '进入 VocaLoom', exact: true }).click();
     await expect(page.getByRole('heading', { name: '今日概览', exact: true })).toBeVisible();
     await expect(page.locator('.ol-onboarding-layer')).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -158,37 +147,36 @@ test('native permission changes stay on the current step and progress resumes af
   page,
 }) => {
   await page.goto(fixtureUrl);
-  await page.getByRole('button', { name: '开始吧', exact: true }).click();
-  await expect(page.getByRole('button', { name: '打开系统设置' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '系统权限' })).toBeVisible();
   await page.evaluate(() => {
     (window as any).guideFixture.microphone = 'granted';
     window.dispatchEvent(new Event('focus'));
   });
-  await expect(active(page)).toContainText('已允许');
-  await expect(active(page)).toHaveAttribute('data-guide-step', 'microphone');
+  await expect(page.getByText('已允许', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '继续', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '全局听写快捷键' })).toBeVisible();
   await page.reload();
-  await expect(active(page)).toHaveAttribute('data-guide-step', 'microphone');
-  await page.getByRole('button', { name: '稍后配置', exact: true }).click();
-  await page.getByRole('button', { name: '先去看看', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '全局听写快捷键' })).toBeVisible();
+  await page.getByRole('button', { name: '继续', exact: true }).click();
+  await page.getByRole('button', { name: '跳过并进入 VocaLoom', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Guide completed' })).toBeVisible();
   expect(
     await page.evaluate(
       () => JSON.parse(localStorage.getItem('ol.desktopOnboarding.v1')!).finished,
     ),
-  ).toBe(false);
+  ).toBe(true);
 });
 
 test('native saves and permission failures remain retryable without advancing', async ({
   page,
 }) => {
-  await page.goto(fixtureUrl);
+  await page.goto(fixtureUrl.replace('os=mac', 'os=win'));
   await page.getByRole('button', { name: '开始吧', exact: true }).click();
   await page.evaluate(() => {
     (window as any).guideFixture.failPermission = true;
   });
   await page.getByRole('button', { name: '重新检查', exact: true }).click();
   await expect(active(page).getByRole('alert')).toBeVisible();
-  await page.getByRole('button', { name: '稍后配置', exact: true }).click();
   await page.getByRole('button', { name: '稍后配置', exact: true }).click();
   await page.evaluate(() => {
     (window as any).guideFixture.failSave = true;
@@ -215,7 +203,7 @@ test('native saves and permission failures remain retryable without advancing', 
 test('the main action stays in place while the current step moves to the center', async ({
   page,
 }) => {
-  await page.goto('/?onboarding=1&os=mac');
+  await page.goto('/?onboarding=1&os=win');
   const button = page.locator('.ol-guide-interaction .ol-guide-primary');
   const before = (await button.boundingBox())!;
   await button.click();
@@ -228,14 +216,14 @@ test('the main action stays in place while the current step moves to the center'
   const viewport = page.viewportSize()!;
   expect(Math.abs(region.y + region.height / 2 - viewport.height / 2)).toBeLessThan(65);
   await page.getByRole('button', { name: '稍后配置', exact: true }).click();
-  await expect(active(page)).toHaveAttribute('data-guide-step', 'accessibility');
+  await expect(active(page)).toHaveAttribute('data-guide-step', 'mode');
   expect(Math.abs((await button.boundingBox())!.y - before.y)).toBeLessThan(1);
 });
 
 test('text reveals progressively without shifting layout and input focus uses an underline', async ({
   page,
 }) => {
-  await page.goto('/?onboarding=1&os=mac');
+  await page.goto('/?onboarding=1&os=win');
   const input = page.getByRole('textbox', { name: '怎么称呼你？（选填）' });
   await input.click();
   await expect(input).toHaveCSS('outline-style', 'none');

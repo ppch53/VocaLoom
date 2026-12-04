@@ -3882,7 +3882,7 @@ pub(crate) struct TauriTextInserter {
 
 #[derive(Default)]
 struct TauriEditObservationAdapter {
-    watcher: Mutex<Option<crate::host_document::EditWatcher>>,
+    watcher: Mutex<Option<Arc<crate::host_document::EditWatcher>>>,
 }
 
 impl EditObservationAdapter for TauriEditObservationAdapter {
@@ -3891,36 +3891,28 @@ impl EditObservationAdapter for TauriEditObservationAdapter {
         typed_text: String,
         sink: Arc<dyn EditObservationSink>,
     ) -> Result<(), BackendError> {
-        // macOS runs the Step 8 tracker: the window, the settlement triggers and
-        // the two local gates all live in `openless_core::host_document::tracker`,
-        // and the boundary hands Core the whole field instead of one diff.
-        #[cfg(target_os = "macos")]
-        {
-            *self.watcher.lock() = crate::host_document::watch_for_settlements(typed_text, sink);
-        }
-        // Windows / Android keep the incremental watcher: it reports each edit as
-        // it settles, and Core still turns it into a vocabulary candidate.
-        #[cfg(not(target_os = "macos"))]
-        {
-            *self.watcher.lock() = crate::host_document::watch_for_edits(
-                typed_text,
-                sink.observation_duration(),
-                move |edit| sink.publish(edit),
-            );
-        }
+        #[cfg(any(target_os = "macos", target_os = "android"))]
+        let watcher = crate::host_document::watch_for_settlements(typed_text, sink);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
+        let watcher = crate::host_document::watch_for_edits(
+            typed_text,
+            sink.observation_duration(),
+            move |edit| sink.publish(edit),
+        );
+        let previous = std::mem::replace(&mut *self.watcher.lock(), watcher.map(Arc::new));
+        drop(previous);
         Ok(())
     }
 
     fn disarm(&self) {
-        *self.watcher.lock() = None;
+        let previous = self.watcher.lock().take();
+        drop(previous);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "android"))]
     fn before_dictation(&self) -> bool {
-        self.watcher.lock().as_ref().is_some_and(|watcher| {
-            watcher.before_dictation();
-            true
-        })
+        let watcher = self.watcher.lock().clone();
+        watcher.is_some_and(|watcher| watcher.before_dictation())
     }
 }
 
@@ -5346,6 +5338,40 @@ fn map_insert_status(status: crate::types::InsertStatus) -> Result<InsertOutcome
 struct TauriHostContextAdapter {
     target: Option<crate::selection::SelectionInsertionTarget>,
     outer: Arc<Mutex<Option<crate::coordinator::context_capture::PendingCapture>>>,
+    #[cfg(target_os = "android")]
+    android_enriched: Mutex<Option<AndroidEnrichedContext>>,
+}
+
+#[cfg(target_os = "android")]
+struct AndroidEnrichedContext {
+    backend: std::sync::Weak<openless_core::OpenLessBackend>,
+    context: openless_core::dictation_context::EnrichedContext,
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn android_ime_host_context(
+    backend: &Arc<openless_core::OpenLessBackend>,
+    enriched: Option<openless_core::dictation_context::EnrichedContext>,
+) -> Arc<dyn openless_core::HostContextAdapter> {
+    Arc::new(TauriHostContextAdapter {
+        android_enriched: Mutex::new(enriched.map(|context| AndroidEnrichedContext {
+            backend: Arc::downgrade(backend),
+            context,
+        })),
+        ..TauriHostContextAdapter::default()
+    })
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn android_window_key(front_app: &str, window_identity: &str) -> String {
+    // Use the same FNV-1a parameters and separator as the macOS window keys.
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for part in [front_app, window_identity] {
+        for byte in part.bytes().chain(std::iter::once(0x1f)) {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    format!("{hash:016x}")
 }
 
 /// Start the concurrent capture. Never blocks and never fails the caller, and
@@ -5368,6 +5394,8 @@ impl Default for TauriHostContextAdapter {
         Self {
             target: None,
             outer: Arc::new(Mutex::new(None)),
+            #[cfg(target_os = "android")]
+            android_enriched: Mutex::new(None),
         }
     }
 }
@@ -5376,7 +5404,7 @@ impl TauriHostContextAdapter {
     fn for_target(target: crate::selection::SelectionInsertionTarget) -> Self {
         Self {
             target: Some(target),
-            outer: Arc::new(Mutex::new(None)),
+            ..Self::default()
         }
     }
 }
@@ -5502,11 +5530,26 @@ impl openless_core::HostContextAdapter for TauriHostContextAdapter {
         &self,
         wait: std::time::Duration,
     ) -> BoxFuture<'static, Option<openless_core::dictation_context::EnrichedContext>> {
+        #[cfg(target_os = "android")]
+        {
+            let staged = self.android_enriched.lock().take();
+            if let Some(staged) = staged {
+                return Box::pin(async move {
+                    staged
+                        .backend
+                        .upgrade()
+                        .filter(|backend| backend.get_preferences().cursor_context_enabled)
+                        .map(|_| staged.context)
+                });
+            }
+        }
         let pending = self.outer.lock().take();
         Box::pin(async move { pending?.take(wait).await })
     }
 
     fn cancel_enriched(&self) {
+        #[cfg(target_os = "android")]
+        drop(self.android_enriched.lock().take());
         // Dropping the handle sets the cancel flag, and clearing the slot means
         // the next dictation starts its own capture instead of inheriting this
         // one's half-finished read of a window the user has already left.

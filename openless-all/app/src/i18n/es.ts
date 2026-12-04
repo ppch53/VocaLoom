@@ -1407,6 +1407,8 @@ export const es: typeof zhCN = {
       title: 'Almacenamiento de datos',
       desc: 'Historial de conversaciones y contexto guardados en este dispositivo.',
       cursorContextLabel: 'Contexto del cursor (experimental)',
+      androidCursorContextDesc:
+        'Envía el texto cercano al cursor y un extracto de la pantalla visible al proveedor que ajusta la transcripción. Los campos de contraseña y las aplicaciones sensibles conocidas están protegidos. El aprendizaje tiene su propio ajuste.',
       cursorContextDesc:
         'Envía un fragmento breve del texto cercano al cursor al modelo como referencia para nombres propios, homófonos y pronombres al pulir (macOS / Windows / Android). El dictado, las notas rápidas y las notas en la nube lo usan, pero el contexto en sí nunca se guarda en notas, historial ni registros; con un modelo en la nube se envía a ese proveedor junto con la solicitud de pulido. Es independiente del aprendizaje local. Se excluyen contraseñas, terminales y aplicaciones sensibles conocidas.',
     },
@@ -2198,6 +2200,8 @@ export const es: typeof zhCN = {
       androidImeDisabled: 'Sin activar',
       androidOverlayLabel: 'Ventana flotante',
       androidAccessibilityLabel: 'Servicio de accesibilidad',
+      androidVoiceKeyboardAccessibility:
+        'Activa el botón de cambio en la barra de sugerencias. Si el aprendizaje está activo, VocaLoom también detecta las correcciones manuales.',
       androidAccessibilityImpact:
         'Actívalo para insertar los resultados en el campo actual sin cambiar de teclado. Si está desactivado, los resultados se copian al portapapeles para pegarlos manualmente.',
       androidAccessibilityGrantedStale: 'Autorizado, sin conexión',
@@ -2216,7 +2220,7 @@ export const es: typeof zhCN = {
       androidShizukuRequestPermission: 'Solicitar autorización',
       androidShizukuRecover: 'Recuperar accesibilidad',
       androidShizukuRecoverConfirm:
-        '¿Usar Shizuku para intentar reactivar el servicio de accesibilidad de OpenLess? Se conservarán los servicios activados al iniciar el cambio. Si el interruptor global está desactivado, activarlo también podría iniciar otros servicios registrados.',
+        '¿Usar Shizuku para intentar reactivar el servicio de accesibilidad de VocaLoom? Se conservarán los servicios activados al iniciar el cambio. Si el interruptor global está desactivado, activarlo también podría iniciar otros servicios registrados.',
       androidShizukuYes: 'sí',
       androidShizukuNo: 'no',
       androidShizukuAccessibilityOperational: 'Accesibilidad está registrada y en ejecución.',
@@ -2236,7 +2240,7 @@ export const es: typeof zhCN = {
         unsupported_backend:
           'Este motor de Shizuku es demasiado antiguo. Actualiza Shizuku o Sui a la versión 11 o posterior.',
         not_running: 'Shizuku no está en ejecución. Inicia primero Shizuku o Sui.',
-        not_authorized: 'Shizuku no está autorizado. Concede el permiso a OpenLess.',
+        not_authorized: 'Shizuku no está autorizado. Concede el permiso a VocaLoom.',
         binder_dead: 'Se perdió la conexión con Shizuku. Reinícialo.',
         authorized_operational: 'Shizuku autorizado. Accesibilidad está en ejecución.',
         authorized_registered_stale:
@@ -2253,7 +2257,7 @@ export const es: typeof zhCN = {
         granted: 'Permiso de Shizuku concedido.',
         denied: 'Permiso de Shizuku denegado.',
         permission_permanently_denied:
-          'La autorización de Shizuku está bloqueada. Abre Shizuku y permite OpenLess manualmente.',
+          'La autorización de Shizuku está bloqueada. Abre Shizuku y permite VocaLoom manualmente.',
         launched: 'Se ha abierto la autorización de Shizuku.',
         launch_failed: 'No se pudo abrir la autorización de Shizuku.',
         open_shizuku: 'Se ha abierto el administrador de Shizuku.',
@@ -2372,7 +2376,10 @@ export const es: typeof zhCN = {
     inputMethod: {
       guidanceTitle: 'Método de entrada de VocaLoom',
       enableSystemIme:
-        'En Ajustes de Android → Teclado / Métodos de entrada, activa OpenLess Voice y selecciónalo cuando lo necesites.',
+        'En Ajustes de Android → Teclado / Métodos de entrada, activa VocaLoom y selecciónalo cuando lo necesites.',
+      openVoiceKeyboard: 'Abrir los ajustes del teclado de VocaLoom',
+      voiceKeyboardSwitching:
+        'Configura el inicio automático de la grabación al volver y el botón de la barra de sugerencias. Shizuku permite volver directamente a VocaLoom.',
       longPressLogo:
         'En el teclado de VocaLoom, mantén pulsado el logo de la esquina superior izquierda para abrir los ajustes nativos del teclado.',
     },
@@ -2625,7 +2632,7 @@ export const es: typeof zhCN = {
     },
     descriptions: {
       general: 'Elige un micrófono, ajusta la grabación y la entrada de texto o conecta tu móvil.',
-      inputMethod: 'Configura la superposición y el método de entrada de Android.',
+      inputMethod: 'Activa el teclado de voz de VocaLoom y configura el cambio de teclado.',
       shortcuts: 'Configura atajos y elige qué sucede al seleccionar texto.',
       services:
         'Elige servicios de reconocimiento de voz y procesamiento de texto. Administra canales, modelos locales y conexiones.',

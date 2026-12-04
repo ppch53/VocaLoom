@@ -267,9 +267,7 @@ export function PermissionsSection() {
           </div>
         </SettingRow>
       )}
-      {platformCaps?.supportsOverlay && platformCaps.platform === 'android' && (
-        <AndroidPermissionsPanel mode="permissionsOnly" />
-      )}
+      {platformCaps?.platform === 'android' && <AndroidPermissionsPanel mode="accessibility" />}
       {windowsIme?.state !== 'notWindows' && platformCaps?.platform !== 'android' && (
         <SettingRow label={t('settings.permissions.windowsImeLabel')}>
           <div style={permissionActionsStyle}>

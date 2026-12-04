@@ -60,13 +60,6 @@
       }
     ]
   },
-  "plugins": {
-    "updater": {
-      "endpoints": [
-        "https://dl.aeoform.com/updates/stable/latest-{{target}}-{{arch}}.json"
-      ]
-    }
-  },
   "build": {
     "beforeBuildCommand": "npm run build",
     "beforeDevCommand": "npm run dev"

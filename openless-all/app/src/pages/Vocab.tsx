@@ -30,7 +30,7 @@ import {
   restoreVocabCleanup,
   type VocabularyCleanupSummary,
 } from '../lib/ipc/vocab';
-import type { DictionaryEntry, VocabPreset } from '../lib/types';
+import type { DictionaryEntry, PlatformKind, VocabPreset } from '../lib/types';
 import { DEFAULT_VOCAB_PRESETS, loadVocabPresets, persistVocabPresets } from '../lib/vocabPresets';
 import { useExitMount } from '../lib/useExitMount';
 import { useOverlayMotion } from '../lib/motion';
@@ -44,10 +44,16 @@ const LEARNED_NOTE = '从手改中自动收集';
 
 type SourceFilter = 'all' | 'auto' | 'manual';
 
-export function Vocab() {
+export function Vocab({
+  platform,
+  scrollWithPage = false,
+  onOpenCorrections,
+}: { platform?: PlatformKind; scrollWithPage?: boolean; onOpenCorrections?: () => void } = {}) {
   const { t } = useTranslation();
   const mobile = useMobileLayout();
-  const isMac = detectOS() === 'mac';
+  const android = platform === 'android';
+  const flow = android || scrollWithPage;
+  const supportsMaintenance = android || detectOS() === 'mac';
   const [entries, setEntries] = useState<DictionaryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -127,7 +133,7 @@ export function Vocab() {
   }, []);
 
   useEffect(() => {
-    if (!isMac || !isTauri) return;
+    if (!supportsMaintenance || !isTauri) return;
     let cancelled = false;
     let cleanupObserved = false;
     let unlisten: (() => void) | undefined;
@@ -149,7 +155,7 @@ export function Vocab() {
       cancelled = true;
       unlisten?.();
     };
-  }, [isMac]);
+  }, [supportsMaintenance]);
 
   const flashSaved = (message = t('common.saved')) => {
     setSaveMessage(message);
@@ -478,15 +484,56 @@ export function Vocab() {
     prevCardTops.current = nextTops;
   }, [visibleEntries]);
 
+  const quickAdd = (
+    <div style={{ display: 'flex', gap: 8, marginBottom: flow ? 12 : undefined }}>
+      <input
+        ref={inputRef}
+        placeholder={t(android ? 'vocab.newWord' : 'vocab.placeholder')}
+        aria-label={android ? t('vocab.newWord') : undefined}
+        onKeyDown={onKeyDown}
+        style={{
+          flex: 1,
+          minWidth: android ? 0 : undefined,
+          height: android ? 44 : 36,
+          padding: '0 12px',
+          border: '0.5px solid var(--ol-line-strong)',
+          borderRadius: 999,
+          fontSize: 13,
+          fontFamily: 'inherit',
+          outline: 'none',
+          background: 'var(--ol-surface-2)',
+          transition:
+            'border-color 0.16s var(--ol-motion-quick), box-shadow 0.18s var(--ol-motion-soft), background 0.16s var(--ol-motion-quick)',
+        }}
+      />
+      <Btn variant="primary" icon="plus" onClick={onAdd}>
+        {t('common.add')}
+      </Btn>
+    </div>
+  );
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+    <div
+      data-ol-android-vocab={android || undefined}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        flex: flow ? '0 0 auto' : 1,
+        minHeight: 0,
+      }}
+    >
       <PageHeader
         kicker={t('vocab.kicker')}
         title={t('vocab.title')}
         desc={t('vocab.desc')}
         right={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {isMac && (
+            {android && onOpenCorrections && (
+              <Btn variant="ghost" onClick={onOpenCorrections}>
+                {t('vocab.corrections.title')}
+              </Btn>
+            )}
+            {supportsMaintenance && (
               <>
                 <Btn disabled={maintenanceBusy} onClick={() => void runMaintenance(false)}>
                   {t('vocab.cleanUp')}
@@ -686,14 +733,18 @@ export function Vocab() {
         </div>
       )}
 
-      {/* Independent scroll region: with many entries only this cell scrolls, while the
-          bottom panel stays pinned to the viewport bottom edge with an opaque background
-          that naturally covers content scrolling beneath; this also eliminates at the root
-          the previous glitch where the grid, as a page-root flex item, got squashed and its
-          content overflowed behind the section below. */}
+      {flow && quickAdd}
+
+      {/* Android scrolls the whole page; desktop pins the add/preset panel below the list. */}
       <div
         className="ol-thinscroll"
-        style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2, paddingBottom: 12 }}
+        style={{
+          flex: flow ? '0 0 auto' : 1,
+          minHeight: 0,
+          overflowY: flow ? undefined : 'auto',
+          paddingRight: 2,
+          paddingBottom: 12,
+        }}
       >
         {/* Word grid: hover dims cards and reveals edit/delete on the right. */}
         <div
@@ -735,41 +786,16 @@ export function Vocab() {
         </div>
       </div>
 
-      {/* Bottom panel: quick-add row + hints + scene presets as one fixed block. When the
-          scene presets expand, the panel grows taller upward while the gap between the input
-          row and the panel's top edge stays constant. */}
+      {/* Desktop keeps the quick-add row with the presets in the pinned bottom panel. */}
       <div
         style={{
           flexShrink: 0,
-          paddingTop: 14,
+          paddingTop: flow ? undefined : 14,
           background: 'var(--ol-surface)',
-          boxShadow: '0 -18px 22px -18px rgba(15,17,22,0.14)',
+          boxShadow: flow ? undefined : '0 -18px 22px -18px rgba(15,17,22,0.14)',
         }}
       >
-        {/* Quick-add row (keeps the original type-and-add flow). */}
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input
-            ref={inputRef}
-            placeholder={t('vocab.placeholder')}
-            onKeyDown={onKeyDown}
-            style={{
-              flex: 1,
-              height: 36,
-              padding: '0 12px',
-              border: '0.5px solid var(--ol-line-strong)',
-              borderRadius: 999,
-              fontSize: 13,
-              fontFamily: 'inherit',
-              outline: 'none',
-              background: 'var(--ol-surface-2)',
-              transition:
-                'border-color 0.16s var(--ol-motion-quick), box-shadow 0.18s var(--ol-motion-soft), background 0.16s var(--ol-motion-quick)',
-            }}
-          />
-          <Btn variant="primary" icon="plus" onClick={onAdd}>
-            {t('common.add')}
-          </Btn>
-        </div>
+        {!flow && quickAdd}
         <div style={{ marginTop: 8, fontSize: 12, color: 'var(--ol-ink-4)' }}>{t('vocab.tip')}</div>
 
         {/* Scene presets: card section (shares the same template data as the "new word"

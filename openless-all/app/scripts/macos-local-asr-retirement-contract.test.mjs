@@ -19,8 +19,7 @@ assert.match(router, /apple_speech::AppleSpeechTranscriptionEngine/);
 const apple = read('src-tauri/src/asr/apple_speech.rs');
 assert.doesNotMatch(apple, /ModelStore|ExperimentalNativeRuntime|download_model/);
 assert.match(read('src-tauri/Info.plist'), /NSSpeechRecognitionUsageDescription/);
-// The native Sherpa/Foundry engine compiles only where build.rs sets
-// `local_asr_sherpa` (Windows, arm64 Android) — never on macOS.
+// build.rs enables the native Sherpa/Foundry engine only on Windows.
 assert.match(adapters, /cfg\(local_asr_sherpa\)\]\s+struct TauriNativeTranscriptionEngine/);
 const buildScript = read('src-tauri/build.rs');
 const sherpaCfg = buildScript.slice(
@@ -29,9 +28,9 @@ const sherpaCfg = buildScript.slice(
 );
 assert.match(
   sherpaCfg,
-  /cargo_target_os == "windows" \|\| \(target_os == "android" && target_arch == "aarch64"\)/,
+  /if cargo_target_os == "windows" \{\s*println!\("$/,
 );
-assert.doesNotMatch(sherpaCfg, /macos/);
+assert.doesNotMatch(sherpaCfg, /macos|android/);
 const availability = adapters.slice(
   adapters.indexOf('impl openless_core::ModelRuntimeAdapter'),
   adapters.indexOf('fn inspect_native_models'),

@@ -66,7 +66,7 @@ const originalVersion = (version, signing = false) => {
 for (const version of ['2.0.0+build.20261016', '1.3.18', '2.0.0-Beta.6+build.20261015']) {
   const config = originalVersion(version, true);
   assert.equal(config.bundle.windows.wix.version, version.split(/[+-]/)[0] + '.0');
-  assert.equal(config.bundle.createUpdaterArtifacts, true);
+  assert.equal(config.bundle.createUpdaterArtifacts, undefined);
   assert.equal(
     Object.hasOwn(config, 'version'),
     false,
@@ -82,7 +82,7 @@ assert.equal(
       /build "\$\{diagnostic_args\[@\]\}" --bundles msi --config src-tauri\/tauri.msi-version.json/g,
     ) ?? []
   ).length,
-  2,
+  1,
 );
 const publisher = steps.find((s) => s.uses?.startsWith('softprops/action-gh-release@'));
 assert.equal(publisher.with.tag_name, '${{ env.OPENLESS_RELEASE_TAG }}');

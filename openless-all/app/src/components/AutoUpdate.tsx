@@ -2,8 +2,7 @@
 // one state machine + dialog UI. Each calls useAutoUpdate() with the same dialog
 // render conditions.
 //
-// Channel-aware: check goes through appCheckUpdateWithChannel() (Rust builds the
-// manifest URL per channel). Desktop: download/install reuses plugin-updater's Update
+// The backend picks the signed release source. macOS uses plugin-updater's Update
 // class. Android: download/install goes through appDownloadAndInstallAndroidUpdate
 // (minisign + system installer).
 

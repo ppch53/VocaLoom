@@ -2,14 +2,20 @@ use super::*;
 
 #[tauri::command]
 pub async fn get_platform_capabilities(
+    app: AppHandle,
     core: CoreState<'_>,
 ) -> Result<crate::types::PlatformCapabilities, String> {
-    Ok(core
+    let capabilities = core
         .services()
         .platform
         .capabilities()
         .await
-        .unwrap_or_default())
+        .unwrap_or_default();
+    Ok(crate::types::PlatformCapabilities {
+        supports_auto_update: crate::update_policy::current_route(app.config().product_name.as_deref())
+            != crate::update_policy::UpdateRoute::Disabled,
+        ..capabilities
+    })
 }
 
 #[tauri::command]
@@ -43,6 +49,28 @@ pub fn open_android_local_migration() -> Result<(), String> {
     #[cfg(not(target_os = "android"))]
     {
         Err("Android local migration is unavailable on this platform".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn open_android_keyboard_settings(system: Option<bool>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::jni::android::with_android_env(|env, context| {
+            if system == Some(true) {
+                return crate::android::jni::android::launch_input_method_settings(env, context);
+            }
+            crate::android::jni::android::start_activity_class(
+                env,
+                context,
+                "com.openless.app.OpenLessKeyboardSettingsActivity",
+            )
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = system;
+        Err("Android voice keyboard settings are unavailable on this platform".to_owned())
     }
 }
 
@@ -222,7 +250,16 @@ pub fn open_system_settings(pane: String) -> Result<(), String> {
             Ok(())
         }
     }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(target_os = "android")]
+    {
+        if pane == "microphone" {
+            return crate::android::jni::android::with_android_env(|env, context| {
+                crate::android::jni::android::launch_app_details_settings(env, context)
+            });
+        }
+        Err("System settings pane is unavailable on Android".to_owned())
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "android")))]
     {
         let _ = pane;
         Err("open_system_settings is only supported on macOS and Windows".to_string())

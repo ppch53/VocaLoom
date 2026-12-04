@@ -550,7 +550,10 @@ class OpenLessBackendWarmupActivity : MainActivity() {
             "OpenLessBackendWarmupActivity",
             "onWindowFocusChanged hasFocus=$hasFocus requestId=$settingsOpenRequestId",
         )
-        if (hasFocus) maybePerformPendingSettingsReattach("onWindowFocusChanged")
+        if (hasFocus) {
+            maybePerformPendingSettingsReattach("onWindowFocusChanged")
+            OpenLessUpdateInstaller.resumeAfterPermissionSettings(this)
+        }
     }
 
     override fun onPause() {

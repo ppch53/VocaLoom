@@ -288,6 +288,13 @@ const WINDOW_VISIBLE_TOKEN_BUDGET: usize = 450;
 ///
 /// Window text keeps recent lines and the caret block keeps text nearest the cursor.
 pub fn render_context_envelope(envelope: &ContextEnvelope) -> Option<RenderedEnvelope> {
+    render_context_envelope_for_host(envelope, cfg!(target_os = "android"))
+}
+
+fn render_context_envelope_for_host(
+    envelope: &ContextEnvelope,
+    android: bool,
+) -> Option<RenderedEnvelope> {
     let mut blocks = Vec::new();
     let mut truncated = false;
 
@@ -336,7 +343,13 @@ pub fn render_context_envelope(envelope: &ContextEnvelope) -> Option<RenderedEnv
         let fitted =
             crate::context_fit::truncate_middle(&nearby, SURROUNDING_TOKEN_BUDGET, ELLIPSIS);
         truncated |= fitted != text;
-        if let Some(block) = prompts::input_box_surrounding_block(&fitted) {
+        let caret_block = if android && envelope.window_visible.is_some() {
+            // The IME supplies the original caret read alongside the screen-only capture.
+            prompts::cursor_context_block(&fitted)
+        } else {
+            prompts::input_box_surrounding_block(&fitted)
+        };
+        if let Some(block) = caret_block {
             blocks.push(block);
         }
     }
@@ -453,6 +466,10 @@ pub(crate) fn compose_polish_prompts_for_input(
         prompts::context_envelope_injection_defense(),
         prompts::polish_context_instruction(),
     );
+    if cfg!(target_os = "android") {
+        system_prompt.push_str("\n\n");
+        system_prompt.push_str(prompts::cursor_context_injection_defense());
+    }
     let user_prompt = if edit_plan_input {
         prompts::voice_edit_user_prompt(raw_text)
     } else {
@@ -678,7 +695,7 @@ mod tests {
 
     #[test]
     fn the_envelope_carries_every_non_empty_block() {
-        let rendered = render_context_envelope(&sample_envelope()).unwrap();
+        let rendered = render_context_envelope_for_host(&sample_envelope(), false).unwrap();
         assert!(rendered.text.contains("<app_context>"));
         assert!(rendered.text.contains("Google Chrome"));
         assert!(rendered.text.contains("docs.example.com · 季度计划"));
@@ -724,6 +741,52 @@ mod tests {
     }
 
     #[test]
+    fn android_window_snapshot_is_distilled_alongside_the_independent_caret() {
+        use crate::dictation_context::{CaptureScope, DictationContext, EnrichedContext};
+
+        let visible = EnrichedContext {
+            scope: CaptureScope::Full,
+            window_visible: Some("VocaLoom 与 HyperOS 联调\n这条可见消息讨论验收进度。".into()),
+            layers: "window=1".into(),
+            ..Default::default()
+        };
+        let mut context = DictationContext::default();
+        context.polish.cursor_context =
+            Some(prompts::cursor_context_input("光标左侧样本", "光标右侧样本"));
+        let merged = context.with_enriched(Some(visible.clone()));
+        let envelope = merged.context_envelope("语音听写样本").unwrap();
+        let rendered = render_context_envelope_for_host(&envelope, true).unwrap().text;
+        let window = rendered
+            .split_once("<window_visible_context>")
+            .unwrap()
+            .1
+            .split_once("</window_visible_context>")
+            .unwrap()
+            .0;
+        let cursor = rendered
+            .split_once("<cursor_context>")
+            .unwrap()
+            .1
+            .split_once("</cursor_context>")
+            .unwrap()
+            .0;
+        assert!(window.contains("页面专名："));
+        assert!(window.contains("近期正文："));
+        assert!(window.contains("HyperOS"));
+        assert!(window.contains("这条可见消息讨论验收进度"));
+        assert!(!window.contains("光标左侧样本"));
+        assert!(cursor.contains("光标左侧样本"));
+        assert!(cursor.contains("光标右侧样本"));
+        assert!(!cursor.contains("HyperOS"));
+
+        let empty_editor = DictationContext::default().with_enriched(Some(visible));
+        let envelope = empty_editor.context_envelope("语音听写样本").unwrap();
+        let rendered = render_context_envelope_for_host(&envelope, true).unwrap().text;
+        assert!(rendered.contains("<window_visible_context>"));
+        assert!(!rendered.contains("<cursor_context>"));
+    }
+
+    #[test]
     fn the_envelope_lands_in_the_user_message_before_the_transcript() {
         let envelope = sample_envelope();
         let (system, user) = compose_polish_prompts_for_input(
@@ -748,7 +811,7 @@ mod tests {
         assert!(envelope_at < transcript_at, "envelope precedes the transcript");
         // The envelope owns the caret layer: the system prompt must not carry the
         // other envelope with the same text, or the model sees two documents.
-        assert!(!system.contains("<cursor_context>"));
+        assert!(!system.contains("</cursor_context>"));
         assert!(system.contains(crate::prompts::context_envelope_injection_defense()));
         assert!(!system.contains("轻读上文"));
         assert!(user.contains(crate::prompts::CURSOR_MARKER));

@@ -53,17 +53,9 @@ assert.doesNotMatch(
   /nativeExportLocalMigrationBundle|nativePreviewLocalMigrationBundle|nativeImportLocalMigrationBundle|本地迁移 \/ 分享/,
 );
 assert.doesNotMatch(keyboardActivity, /showExportCategoryDialog|launchImportPicker/);
-assert.match(keyboardActivity, /nativeAsrUsage/);
-assert.doesNotMatch(keyboardActivity, /LegacyPinyinBackup/);
-// The keyboard page exports its own learning data, separately from the migration bundle.
-const keyboardData = read('android/kotlin/KeyboardDataFile.kt');
-assert.match(keyboardActivity, /KeyboardDataFile\.export\(/);
-assert.match(keyboardActivity, /KeyboardDataFile\.import\(/);
-assert.match(keyboardData, /OpenLessRime\.exportUserDictionary/);
-assert.match(keyboardData, /OpenLessRime\.importUserDictionary/);
-assert.doesNotMatch(keyboardData, /nativeExportLocalMigrationBundle|OpenLessSettingsExport/);
+assert.doesNotMatch(keyboardActivity, /LegacyPinyinBackup|KeyboardDataFile|OpenLessRime/);
 assert.doesNotMatch(settingsExport, /LitePinyinLearnedPhrases/);
-// Bundle schema 1 keeps the field, always empty now that Rime replaced LitePinyin.
+// Bundle schema 1 retains the empty field for older readers.
 assert.match(settingsExport, /put\("pinyinLearnedPhrases", JSONObject\(\)\)/);
 assert.equal(existsSync(join(appRoot, 'android/kotlin/LegacyPinyinBackup.kt')), false);
 assert.equal(existsSync(join(appRoot, 'android/kotlin/LitePinyinLearnedPhrases.kt')), false);
@@ -80,7 +72,6 @@ assert.match(bridge, /missing expected generation/);
 assert.match(scaffolding, /OpenLessMigrationBundlePolicy\.kt/);
 assert.match(scaffolding, /OpenLessMigrationBundleContractTest\.kt/);
 assert.match(scaffolding, /OpenLessMigrationBundleInstrumentedTest\.kt/);
-assert.match(scaffolding, /RimeEngineIntegrationTest\.kt/);
 
 assert.match(manifestMerge, /OpenLessLocalMigrationActivity/);
 assert.match(manifestMerge, /android:exported="false"/);

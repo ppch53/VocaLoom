@@ -28,11 +28,16 @@ object OpenLessNative {
 
     @JvmStatic external fun nativeCancelDictation()
     @JvmStatic external fun nativeObserveVocabularyText(generation: Long, text: String): Boolean
+    @JvmStatic external fun nativeVocabularyObservationAnchored(generation: Long): Boolean
+    @JvmStatic external fun nativeBindVocabularyWindow(generation: Long, packageName: String, windowIdentity: String): Boolean
+    @JvmStatic external fun nativeVocabularyObservationBoundary(generation: Long, kind: Int)
     @JvmStatic external fun nativeVocabularyObservationActive(generation: Long): Boolean
     @JvmStatic external fun nativeVocabularyObservationRemainingMs(generation: Long): Long
     @JvmStatic external fun nativeCurrentVocabularyObservation(): Long
     @JvmStatic external fun nativeStopVocabularyObservation(generation: Long)
     @JvmStatic external fun nativePendingVocabularySuggestions(): String
+    @JvmStatic external fun nativePendingAutoLearned(): String
+    @JvmStatic external fun nativeUndoAutoLearned(dictionaryId: String): Boolean
     @JvmStatic external fun nativeResolveVocabularySuggestion(id: String, accept: Boolean): Boolean
     @JvmStatic external fun nativeAddLearnedVocabulary(phrase: String): Boolean
 

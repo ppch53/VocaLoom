@@ -115,25 +115,20 @@ class OpenLessRuntimeService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        // Renamed from "openless_ime_runtime" (not just lowered the same
-        // channel's importance): once a channel is created, its importance
-        // is user-owned from then on — createNotificationChannel() with a
-        // different importance on an EXISTING channel id is a documented
-        // no-op, so an already-installed app would never actually see this
-        // get quieter without a fresh channel id forcing a fresh channel.
-        val channelId = "openless_ime_runtime_v2"
+        val channelId = "vocaloom_ime_runtime_v1"
+        val title = if (imeRequested) "VocaLoom 语音" else "VocaLoom"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(
                     channelId,
-                    "OpenLess 输入法服务",
+                    "VocaLoom 语音服务",
                     NotificationManager.IMPORTANCE_MIN,
                 )
             )
         }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, channelId)
-                .setContentTitle(if (imeRequested) "OpenLess 输入法" else "OpenLess")
+                .setContentTitle(title)
                 .setContentText(if (imeRequested) "输入法面板已就绪" else "等待 ChatGPT 授权")
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)
@@ -141,7 +136,7 @@ class OpenLessRuntimeService : Service() {
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-                .setContentTitle(if (imeRequested) "OpenLess 输入法" else "OpenLess")
+                .setContentTitle(title)
                 .setContentText(if (imeRequested) "输入法面板已就绪" else "等待 ChatGPT 授权")
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)

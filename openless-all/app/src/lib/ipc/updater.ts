@@ -1,12 +1,6 @@
 import type { UpdateChannel } from '../types';
 import { invokeOrMock, platformCapabilities } from './shared';
 
-export interface LatestBetaRelease {
-  tagName: string;
-  htmlUrl: string;
-  publishedAt: string;
-}
-
 export interface AppUpdateMetadata {
   rid: number;
   currentVersion: string;
@@ -31,15 +25,6 @@ export function setUpdateChannel(channel: UpdateChannel): Promise<void> {
       return undefined;
     }
     return invokeOrMock('set_update_channel', { channel }, () => undefined);
-  });
-}
-
-export function fetchLatestBetaRelease(): Promise<LatestBetaRelease | null> {
-  return platformCapabilities().then((caps) => {
-    if (!caps.supportsAutoUpdate) {
-      return null;
-    }
-    return invokeOrMock('fetch_latest_beta_release', undefined, () => null);
   });
 }
 

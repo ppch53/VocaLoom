@@ -1,12 +1,12 @@
 //! Pure Android updater helpers (version compare, minisign verify). Testable on all targets.
 
-/// Must match `plugins.updater.pubkey` in `tauri.conf.json` (TAURI_SIGNING_PRIVATE_KEY pair).
-pub const UPDATER_PUBKEY_B64: &str =
+#[cfg(test)]
+const TEST_UPDATER_PUBKEY_B64: &str =
     "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFERUFBODAzNTY0QzMyM0YKUldRL01reFdBNmpxSGE1K0JadlpONXNWTzhJcGZCRGxjUVdIWExNNFJpeUNsSGZwazdlQThhemkK";
 
 /// Returned when Kotlin `installApk` cannot open the system installer (e.g. missing install permission).
 pub const INSTALLER_NOT_OPENED_MSG: &str =
-    "无法打开系统安装器：请先在系统设置中允许 OpenLess 安装未知应用，然后重新点击更新";
+    "请允许 VocaLoom 安装未知应用，返回应用后继续安装。";
 
 pub fn map_abi_to_arch(abi: &str) -> &'static str {
     match abi {
@@ -69,20 +69,6 @@ pub fn parse_updater_signature(signature: &str) -> Result<minisign_verify::Signa
     minisign_verify::Signature::decode(&text).map_err(|e| format!("decode signature: {e}"))
 }
 
-/// Verify APK bytes against a Tauri updater signature (prehashed, same as desktop).
-pub fn verify_updater_signature(
-    data: &[u8],
-    signature: &str,
-    pubkey_b64: &str,
-) -> Result<(), String> {
-    let public_key = parse_updater_public_key(pubkey_b64)?;
-    let signature = parse_updater_signature(signature)?;
-    public_key
-        .verify(data, &signature, true)
-        .map_err(|e| format!("signature verify failed: {e}"))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,25 +95,8 @@ mod tests {
     }
 
     #[test]
-    fn updater_pubkey_matches_tauri_conf() {
-        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let conf_path = manifest_dir.join("tauri.conf.json");
-        let conf_text = std::fs::read_to_string(&conf_path)
-            .unwrap_or_else(|e| panic!("read {}: {e}", conf_path.display()));
-        let conf: serde_json::Value =
-            serde_json::from_str(&conf_text).expect("parse tauri.conf.json");
-        let conf_pubkey = conf
-            .get("plugins")
-            .and_then(|p| p.get("updater"))
-            .and_then(|u| u.get("pubkey"))
-            .and_then(|v| v.as_str())
-            .expect("plugins.updater.pubkey in tauri.conf.json");
-        assert_eq!(conf_pubkey, UPDATER_PUBKEY_B64);
-    }
-
-    #[test]
     fn updater_pubkey_decodes_to_minisign_file() {
-        let text = decode_tauri_minisign_text(UPDATER_PUBKEY_B64).expect("decode pubkey");
+        let text = decode_tauri_minisign_text(TEST_UPDATER_PUBKEY_B64).expect("decode pubkey");
         assert!(
             text.starts_with("untrusted comment: minisign public key:"),
             "decoded={text:?}"
@@ -141,7 +110,7 @@ mod tests {
 
     #[test]
     fn wrapped_updater_pubkey_is_not_a_raw_42_byte_key() {
-        let err = minisign_verify::PublicKey::from_base64(UPDATER_PUBKEY_B64)
+        let err = minisign_verify::PublicKey::from_base64(TEST_UPDATER_PUBKEY_B64)
             .expect_err("Tauri-wrapped pubkey must not parse as a raw 42-byte key");
         assert!(
             err.to_string().contains("Invalid encoding"),
@@ -151,7 +120,7 @@ mod tests {
 
     #[test]
     fn updater_pubkey_parses_after_tauri_unwrap() {
-        parse_updater_public_key(UPDATER_PUBKEY_B64)
+        parse_updater_public_key(TEST_UPDATER_PUBKEY_B64)
             .expect("Tauri-wrapped pubkey must parse after unwrap");
     }
 

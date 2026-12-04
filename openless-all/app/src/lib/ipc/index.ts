@@ -224,11 +224,10 @@ export {
 export { chatPanelFocusKeyboard } from './chat-panel';
 
 // updater
-export type { LatestBetaRelease, AppUpdateMetadata } from './updater';
+export type { AppUpdateMetadata } from './updater';
 export {
   getUpdateChannel,
   setUpdateChannel,
-  fetchLatestBetaRelease,
   appCheckUpdateWithChannel,
   appDownloadAndInstallAndroidUpdate,
 } from './updater';

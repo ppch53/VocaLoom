@@ -51,7 +51,8 @@ import {
 } from '../lib/providerSetup';
 import { MobileMoreSheet } from './MobileMoreSheet';
 import { MobileStyleSheet } from './MobileStyleSheet';
-import { subItemLabelKey } from '../lib/navLabels';
+import { ANDROID_MAIN_TABS, subItemLabelKey, visibleShellTab } from '../lib/navLabels';
+import { inferPlatformCapabilities, type PlatformKind } from '../lib/platform';
 import { applyStackedLayoutFromPrefs } from '../lib/stackedLayout';
 import { applyConservativeLayout } from '../lib/conservativeLayout';
 import { useMobileLayout, useConservativeLayout } from '../lib/useMobileLayout';
@@ -108,34 +109,46 @@ const NAV_TREE: NavNode[] = [
 
 interface FloatingShellProps {
   os?: OS;
+  platform?: PlatformKind;
   initialTab?: AppTab;
   initialSettings?: boolean;
 }
 
 export function FloatingShell({
   os: osProp,
+  platform = inferPlatformCapabilities().platform,
   initialTab = 'overview',
   initialSettings = false,
 }: FloatingShellProps) {
   const os = osProp ?? detectOS();
   return (
     <WindowChrome os={os} title="VocaLoom" height="100%">
-      <FloatingShellBody os={os} initialTab={initialTab} initialSettings={initialSettings} />
+      <FloatingShellBody
+        os={os}
+        platform={platform}
+        initialTab={initialTab}
+        initialSettings={initialSettings}
+      />
     </WindowChrome>
   );
 }
 
 function FloatingShellBody({
   os,
+  platform,
   initialTab,
   initialSettings,
 }: {
   os: OS;
+  platform: PlatformKind;
   initialTab: AppTab;
   initialSettings: boolean;
 }) {
   const { t } = useTranslation();
-  const mobile = useMobileLayout();
+  const mobileLayout = useMobileLayout();
+  const android = platform === 'android';
+  const mac = platform === 'desktop' && os === 'mac';
+  const mobile = android || mobileLayout;
   const conservative = useConservativeLayout();
   const { prefs } = useHotkeySettings();
   const { currentTab, setCurrentTab, settingsOpen, setSettingsOpen } = useAppState(
@@ -160,7 +173,7 @@ function FloatingShellBody({
   }, [settingsMount.mounted]);
 
   const pageRef = useRef<HTMLDivElement>(null);
-  const displayTab = currentTab;
+  const displayTab = visibleShellTab(currentTab, platform, os);
 
   // Already applied before React mounts; no first-frame scale jump.
   useEffect(() => {
@@ -183,15 +196,15 @@ function FloatingShellBody({
     return null;
   };
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    const active = groupOfTab(currentTab);
+    const active = groupOfTab(displayTab);
     return active ? { [active]: true } : {};
   });
   // Auto-expand the group when landing on one of its pages (e.g. jumping straight to
   // marketplace from the capsule).
   useEffect(() => {
-    const active = groupOfTab(currentTab);
+    const active = groupOfTab(displayTab);
     if (active) setOpenGroups((prev) => (prev[active] ? prev : { ...prev, [active]: true }));
-  }, [currentTab]);
+  }, [displayTab]);
   const toggleGroup = (key: string) => setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   useEffect(() => {
@@ -216,12 +229,13 @@ function FloatingShellBody({
   }, []);
 
   useEffect(() => {
+    if (android) return;
     const acknowledgedValue = window.localStorage.getItem(HOTKEY_MODE_MIGRATION_ACK_KEY);
     const deferredValue = window.sessionStorage.getItem(HOTKEY_MODE_MIGRATION_DEFERRED_KEY);
     if (shouldShowHotkeyModeMigrationPrompt(acknowledgedValue, deferredValue)) {
       setHotkeyModePromptOpen(true);
     }
-  }, []);
+  }, [android]);
 
   // The old NAVIGATE_LOCAL_ASR_EVENT listener is obsolete: the standalone "model
   // settings" tab is gone — model management now renders via <LocalAsr embedded /> in
@@ -267,9 +281,25 @@ function FloatingShellBody({
     openSettings('general');
   };
 
-  const mobileTitle = settingsOpen ? t('shell.footer.settings') : t(subItemLabelKey(currentTab));
+  const mobileTitle = settingsOpen ? t('shell.footer.settings') : t(subItemLabelKey(displayTab));
   const moreTabActive = MORE_TAB_IDS.includes(currentTab);
   const styleTabActive = STYLE_TAB_IDS.includes(currentTab);
+  let pageContent = <Page />;
+  if (displayTab === 'selectionAsk') {
+    pageContent = <SelectionAsk onOpenShortcuts={() => openSettings('shortcuts')} />;
+  } else if (android && displayTab === 'vocab') {
+    pageContent = (
+      <Vocab platform={platform} onOpenCorrections={() => setCurrentTab('corrections')} />
+    );
+  } else if (mac && displayTab === 'vocab') {
+    pageContent = <Vocab platform={platform} scrollWithPage />;
+  } else if (android && displayTab === 'corrections') {
+    pageContent = (
+      <Corrections platform={platform} onBackToVocabulary={() => setCurrentTab('vocab')} />
+    );
+  } else if (android && displayTab === 'style') {
+    pageContent = <Style platform={platform} />;
+  }
 
   return (
     // Window content flush to the top; macOS reserves the traffic-light strip inside
@@ -294,7 +324,7 @@ function FloatingShellBody({
         >
           <MobileTopBar
             title={mobileTitle}
-            onOpenSettings={() => openSettings()}
+            onOpenSettings={android ? undefined : () => openSettings()}
             settingsActive={settingsOpen}
           />
         </div>
@@ -303,6 +333,7 @@ function FloatingShellBody({
       {/* Main shell — flush with the frosted backplate (no separate float). */}
       <div
         ref={shellRef}
+        data-ol-android-pages={android || undefined}
         data-ol-settings-open={settingsOpen ? 'true' : undefined}
         className="ol-app-shell-bg ol-shell-depth"
         style={{
@@ -348,7 +379,7 @@ function FloatingShellBody({
               <strong style={{ fontSize: 15, color: 'var(--ol-ink)', letterSpacing: '-0.02em' }}>
                 VocaLoom
               </strong>
-              {IS_BETA_BUILD && (
+              {IS_BETA_BUILD && !mac && (
                 <span
                   style={{
                     display: 'inline-flex',
@@ -445,7 +476,7 @@ function FloatingShellBody({
                             padding: '1px 0 2px',
                           }}
                         >
-                          {node.children.map((child) => {
+                          {node.children.filter((child) => !mac || child.id !== 'quickNote').map((child) => {
                             const active = !settingsOpen && currentTab === child.id;
                             return (
                               <button
@@ -548,7 +579,9 @@ function FloatingShellBody({
                 // fit one screen with heights distributed by Overview.tsx's internal
                 // flex; other pages keep the thin scrollbar.
                 overflow: 'auto',
-                padding: mobile
+                padding: android
+                  ? '14px 14px calc(24px + env(safe-area-inset-bottom, 0px) + 56px)'
+                  : mobile
                   ? '16px 16px calc(16px + env(safe-area-inset-bottom, 0px) + 56px)'
                   : displayTab === 'overview'
                     ? `${os === 'mac' ? 80 : 56}px 28px 24px`
@@ -563,6 +596,7 @@ function FloatingShellBody({
             >
               {displayTab === 'overview' ? (
                 <Overview
+                  platform={platform}
                   onOpenHistory={() => setCurrentTab('history')}
                   onOpenSettings={openSettings}
                 />
@@ -578,11 +612,7 @@ function FloatingShellBody({
                     minHeight: 0,
                   }}
                 >
-                  {displayTab === 'selectionAsk' ? (
-                    <SelectionAsk onOpenShortcuts={() => openSettings('shortcuts')} />
-                  ) : (
-                    <Page />
-                  )}
+                  {pageContent}
                 </div>
               )}
             </TransitionViewport>
@@ -594,7 +624,8 @@ function FloatingShellBody({
         <>
           {!settingsOpen && !styleOpen && !moreOpen && (
             <MobileBottomNav
-              currentTab={currentTab}
+              platform={platform}
+              currentTab={displayTab}
               moreOpen={moreOpen}
               moreTabActive={moreTabActive}
               styleOpen={styleOpen}
@@ -613,24 +644,30 @@ function FloatingShellBody({
                 setStyleOpen(false);
                 setMoreOpen(true);
               }}
+              onOpenSettings={() => openSettings()}
             />
           )}
-          <MobileStyleSheet
-            open={styleOpen}
-            currentTab={currentTab}
-            onClose={() => setStyleOpen(false)}
-            onSelectTab={(id) => {
-              setStyleOpen(false);
-              setCurrentTab(id);
-            }}
-          />
-          <MobileMoreSheet
-            open={moreOpen}
-            currentTab={currentTab}
-            onClose={() => setMoreOpen(false)}
-            onSelectTab={setCurrentTab}
-            onOpenSettings={() => openSettings()}
-          />
+          {!android && (
+            <MobileStyleSheet
+              open={styleOpen}
+              currentTab={currentTab}
+              onClose={() => setStyleOpen(false)}
+              onSelectTab={(id) => {
+                setStyleOpen(false);
+                setCurrentTab(id);
+              }}
+            />
+          )}
+          {!android && (
+            <MobileMoreSheet
+              open={moreOpen}
+              hideQuickNote={mac}
+              currentTab={currentTab}
+              onClose={() => setMoreOpen(false)}
+              onSelectTab={setCurrentTab}
+              onOpenSettings={() => openSettings()}
+            />
+          )}
         </>
       )}
 
@@ -756,7 +793,7 @@ function MobileTopBar({
   settingsActive,
 }: {
   title: string;
-  onOpenSettings: () => void;
+  onOpenSettings?: () => void;
   settingsActive: boolean;
 }) {
   const { t } = useTranslation();
@@ -794,31 +831,34 @@ function MobileTopBar({
           {title}
         </span>
       </div>
-      <button
-        type="button"
-        onClick={onOpenSettings}
-        aria-label={t('shell.footer.settings')}
-        className={settingsActive ? 'ol-nav-btn ol-nav-btn-active' : 'ol-nav-btn'}
-        style={{
-          width: 36,
-          height: 36,
-          flexShrink: 0,
-          border: 0,
-          borderRadius: 10,
-          background: settingsActive ? 'var(--ol-surface-2)' : 'transparent',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'default',
-        }}
-      >
-        <Icon name="settings" size={18} />
-      </button>
+      {onOpenSettings && (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label={t('shell.footer.settings')}
+          className={settingsActive ? 'ol-nav-btn ol-nav-btn-active' : 'ol-nav-btn'}
+          style={{
+            width: 36,
+            height: 36,
+            flexShrink: 0,
+            border: 0,
+            borderRadius: 10,
+            background: settingsActive ? 'var(--ol-surface-2)' : 'transparent',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'default',
+          }}
+        >
+          <Icon name="settings" size={18} />
+        </button>
+      )}
     </header>
   );
 }
 
 function MobileBottomNav({
+  platform,
   currentTab,
   moreOpen,
   moreTabActive,
@@ -828,7 +868,9 @@ function MobileBottomNav({
   onSelectTab,
   onOpenStyle,
   onOpenMore,
+  onOpenSettings,
 }: {
+  platform: PlatformKind;
   currentTab: AppTab;
   moreOpen: boolean;
   moreTabActive: boolean;
@@ -838,6 +880,7 @@ function MobileBottomNav({
   onSelectTab: (tab: AppTab) => void;
   onOpenStyle: () => void;
   onOpenMore: () => void;
+  onOpenSettings: () => void;
 }) {
   const { t } = useTranslation();
   const moreActive = moreOpen || moreTabActive;
@@ -860,15 +903,19 @@ function MobileBottomNav({
         background: 'var(--ol-surface)',
       }}
     >
-      {MOBILE_BOTTOM_TABS.map((tab) => {
-        const active = !settingsOpen && currentTab === tab.id;
+      {(platform === 'android' ? ANDROID_MAIN_TABS : MOBILE_BOTTOM_TABS).map((tab) => {
+        const active =
+          !settingsOpen &&
+          (currentTab === tab.id ||
+            (platform === 'android' && tab.id === 'vocab' && currentTab === 'corrections'));
         return (
           <button
             key={tab.id}
             type="button"
             onClick={() => onSelectTab(tab.id)}
             className={active ? 'ol-nav-btn ol-nav-btn-active' : 'ol-nav-btn'}
-            style={mobileNavBtnStyle}
+            aria-current={platform === 'android' && active ? 'page' : undefined}
+            style={platform === 'android' ? androidNavBtnStyle : mobileNavBtnStyle}
           >
             <Icon name={tab.icon} size={18} />
             <span
@@ -884,42 +931,58 @@ function MobileBottomNav({
           </button>
         );
       })}
-      <button
-        type="button"
-        onClick={onOpenStyle}
-        className={styleActive ? 'ol-nav-btn ol-nav-btn-active' : 'ol-nav-btn'}
-        style={mobileNavBtnStyle}
-      >
-        <Icon name="style" size={18} />
-        <span
-          style={{
-            fontSize: 10.5,
-            fontWeight: styleActive
-              ? 'var(--ol-font-weight-semibold)'
-              : 'var(--ol-font-weight-medium)',
-          }}
+      {platform === 'android' ? (
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="ol-nav-btn"
+          style={androidNavBtnStyle}
         >
-          {t('nav.group.style')}
-        </span>
-      </button>
-      <button
-        type="button"
-        onClick={onOpenMore}
-        className={moreActive ? 'ol-nav-btn ol-nav-btn-active' : 'ol-nav-btn'}
-        style={mobileNavBtnStyle}
-      >
-        <Icon name="more" size={18} />
-        <span
-          style={{
-            fontSize: 10.5,
-            fontWeight: moreActive
-              ? 'var(--ol-font-weight-semibold)'
-              : 'var(--ol-font-weight-medium)',
-          }}
-        >
-          {t('nav.more')}
-        </span>
-      </button>
+          <Icon name="settings" size={18} />
+          <span style={{ fontSize: 10.5, fontWeight: 'var(--ol-font-weight-medium)' }}>
+            {t('shell.footer.settings')}
+          </span>
+        </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={onOpenStyle}
+            className={styleActive ? 'ol-nav-btn ol-nav-btn-active' : 'ol-nav-btn'}
+            style={mobileNavBtnStyle}
+          >
+            <Icon name="style" size={18} />
+            <span
+              style={{
+                fontSize: 10.5,
+                fontWeight: styleActive
+                  ? 'var(--ol-font-weight-semibold)'
+                  : 'var(--ol-font-weight-medium)',
+              }}
+            >
+              {t('nav.group.style')}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenMore}
+            className={moreActive ? 'ol-nav-btn ol-nav-btn-active' : 'ol-nav-btn'}
+            style={mobileNavBtnStyle}
+          >
+            <Icon name="more" size={18} />
+            <span
+              style={{
+                fontSize: 10.5,
+                fontWeight: moreActive
+                  ? 'var(--ol-font-weight-semibold)'
+                  : 'var(--ol-font-weight-medium)',
+              }}
+            >
+              {t('nav.more')}
+            </span>
+          </button>
+        </>
+      )}
     </nav>
   );
 }
@@ -939,6 +1002,8 @@ const mobileNavBtnStyle: CSSProperties = {
   fontFamily: 'inherit',
   cursor: 'default',
 };
+
+const androidNavBtnStyle: CSSProperties = { ...mobileNavBtnStyle, minHeight: 44, paddingInline: 2 };
 
 /** Base style for sidebar nav buttons (shared by flat items / group titles / children; children override paddingLeft).
  * Layout only: colour, background and cursor come from the .ol-sidebar-surface rules. */

@@ -30,6 +30,12 @@ export function hideAndroidOverlay(): Promise<void> {
   return invokeOrMock('hide_android_overlay', undefined, () => undefined);
 }
 
+export function openAndroidKeyboardSettings(system = false): Promise<void> {
+  return invokeOrMock('open_android_keyboard_settings', { system }, () => {
+    throw new Error('The installed Android app is required to open keyboard settings.');
+  });
+}
+
 export function getAndroidAccessibilityStatus(): Promise<AndroidAccessibilityStatus> {
   return invokeOrMock('get_android_accessibility_status', undefined, () => ({
     state: 'notAndroid',

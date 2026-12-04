@@ -34,6 +34,19 @@ const resXmlDest = join(genRoot, 'res/xml');
 const aidlDest = join(genRoot, 'aidl');
 const assetsDest = join(genRoot, 'assets');
 
+const RETIRED_ANDROID_ASSETS = [
+  'pinyin_chars.tsv',
+  'pinyin_phrases.tsv',
+  'pinyin_chars.LICENSE.txt',
+  'pinyin_phrases.LICENSE.txt',
+  'pinyin_dictionary_meta.json',
+  'stroke.dict.tsv',
+  'phrases.dict.tsv',
+  'stroke-frequency.tsv',
+  'english-frequency.tsv',
+  'english-frequency.LICENSE.txt',
+];
+
 const KOTLIN_FILES = [
   'OpenLessAppContext.kt',
   'OpenLessNative.kt',
@@ -57,6 +70,9 @@ const KOTLIN_FILES = [
   'ShizukuPermissionActivity.kt',
   'OpenLessAccessibilityCommandReceiver.kt',
   'OpenLessVocabularyReceiver.kt',
+  'VocaLoomSwitchBridge.kt',
+  'CandidateBarTilePolicy.kt',
+  'LearnedBadgePolicy.kt',
   'OverlayPermissionActivity.kt',
   'OpenLessUpdateInstaller.kt',
   'OpenLessContentReader.kt',
@@ -67,6 +83,46 @@ const KOTLIN_FILES = [
   'ImeLearningPolicy.kt',
   'DictationSpan.kt',
   'ImePrivacyPolicy.kt',
+  'ScreenContextCache.kt',
+  'OpenLessSettingsExport.kt',
+  'OpenLessRuntimeService.kt',
+  'OpenLessBackendWarmupActivity.kt',
+  'OpenLessKeyboardSettingsActivity.kt',
+  'OpenLessLocalMigrationActivity.kt',
+  'OpenLessProcessRestartStats.kt',
+  'OpenLessBuildInfo.kt',
+];
+
+const KOTLIN_TEST_FILES = [
+  'ImeLearningPolicyTest.kt',
+  'DictationSpanTest.kt',
+  'ImePrivacyPolicyTest.kt',
+  'ScreenContextCacheTest.kt',
+  'OpenLessContentReaderTest.kt',
+  'OpenLessMigrationBundleContractTest.kt',
+  'OpenLessCredentialCipherTest.kt',
+  'OpenLessShizukuBridgeTest.kt',
+  'VocaLoomSwitchBridgeTest.kt',
+  'CandidateBarTilePolicyTest.kt',
+  'LearnedBadgePolicyTest.kt',
+  'OpenLessAccessibilityResultTest.kt',
+  'OpenLessAccessibilitySelectionTest.kt',
+  'OpenLessOverlayStateTest.kt',
+  'OpenLessAccessibilityTargetTest.kt',
+  'OpenLessPasteVerificationTest.kt',
+  'OpenLessAccessibilityComponentIdsTest.kt',
+];
+const KOTLIN_ANDROID_TEST_FILES = [
+  'OpenLessCredentialVaultInstrumentedTest.kt',
+  'ImeLearningMigrationTest.kt',
+];
+
+const RETIRED_KOTLIN_FILES = [
+  'LitePinyinController.kt',
+  'LitePinyinRepository.kt',
+  'LitePinyinUserFrequency.kt',
+  'LitePinyinLearnedPhrases.kt',
+  'LegacyPinyinBackup.kt',
   'ImeDraftReplacement.kt',
   'StrokeInputController.kt',
   'StrokeInput.kt',
@@ -76,28 +132,17 @@ const KOTLIN_FILES = [
   'RimeFuzzyPinyin.kt',
   'RimeUserDictionaryFile.kt',
   'KeyboardDataFile.kt',
-  'OpenLessSettingsExport.kt',
   'StrokePhraseRepository.kt',
   'StrokeUserFrequency.kt',
   'FrequencyStampCache.kt',
   'EnglishCandidateProvider.kt',
   'EnglishUserFrequency.kt',
   'EnglishAutoText.kt',
-  'OpenLessRuntimeService.kt',
-  'OpenLessBackendWarmupActivity.kt',
   'OpenLessClipboardHistory.kt',
   'CloudNoteDelivery.kt',
-  'OpenLessKeyboardSettingsActivity.kt',
-  'OpenLessLocalMigrationActivity.kt',
-  'OpenLessProcessRestartStats.kt',
-  'OpenLessBuildInfo.kt',
 ];
-
-const KOTLIN_TEST_FILES = [
-  'ImeLearningPolicyTest.kt',
+const RETIRED_KOTLIN_TEST_FILES = [
   'CloudNoteDeliveryTest.kt',
-  'DictationSpanTest.kt',
-  'ImePrivacyPolicyTest.kt',
   'ImeDraftReplacementTest.kt',
   'StrokePhraseSuffixTest.kt',
   'EnglishAutoTextTest.kt',
@@ -105,21 +150,10 @@ const KOTLIN_TEST_FILES = [
   'FrequencyStampCacheTest.kt',
   'RimePinyinDataTest.kt',
   'LatinInputModeTest.kt',
-  'OpenLessContentReaderTest.kt',
-  'OpenLessMigrationBundleContractTest.kt',
-  'OpenLessCredentialCipherTest.kt',
-  'OpenLessShizukuBridgeTest.kt',
-  'OpenLessAccessibilityResultTest.kt',
-  'OpenLessAccessibilitySelectionTest.kt',
-  'OpenLessOverlayStateTest.kt',
-  'OpenLessAccessibilityTargetTest.kt',
-  'OpenLessPasteVerificationTest.kt',
-  'OpenLessAccessibilityComponentIdsTest.kt',
 ];
-const KOTLIN_ANDROID_TEST_FILES = [
+const RETIRED_KOTLIN_ANDROID_TEST_FILES = [
   'OpenLessClipboardHistoryInstrumentedTest.kt',
-  'OpenLessCredentialVaultInstrumentedTest.kt',
-  'ImeLearningMigrationTest.kt',
+  // This device fixture depends on the retired stroke-frequency store.
   'OpenLessMigrationBundleInstrumentedTest.kt',
   'RimeEngineIntegrationTest.kt',
   'ImeAutoTextIntegrationTest.kt',
@@ -141,45 +175,49 @@ const GENERATED_ACCESSIBILITY_CONFIG = `<?xml version="1.0" encoding="utf-8"?>
     android:settingsActivity="com.openless.app.MainActivity" />
 `;
 
-const GENERATED_STRINGS_SNIPPET = `
-    <string name="openless_accessibility_description">OpenLess uses accessibility to detect the keyboard and paste dictation results without switching your current keyboard.</string>
-    <string name="openless_ime_label">OpenLess Voice</string>
-`;
+const DEFAULT_ANDROID_STRINGS = {
+  app_name: 'VocaLoom',
+  title_activity_main: 'VocaLoom',
+  main_activity_title: 'VocaLoom',
+  openless_ime_label: 'VocaLoom',
+  openless_accessibility_description:
+    'VocaLoom uses accessibility to detect the keyboard and paste dictation results without switching your current keyboard.',
+};
 
 export const SHIZUKU_STRINGS_BY_LOCALE = {
   values: {
     openless_shizuku_permission_rationale:
-      'OpenLess needs Shizuku authorization to optionally recover accessibility when OEM settings block manual toggles.',
+      'VocaLoom needs Shizuku authorization to optionally recover accessibility when OEM settings block manual toggles.',
     openless_shizuku_permission_blocked:
-      'Shizuku authorization was denied. Open Shizuku and allow OpenLess manually.',
+      'Shizuku authorization was denied. Open Shizuku and allow VocaLoom manually.',
     openless_shizuku_open_manager: 'Open Shizuku',
   },
   'values-zh-rCN': {
     openless_shizuku_permission_rationale:
-      'OpenLess 需要 Shizuku 授权，以便在部分机型无法手动开启无障碍时尝试恢复。',
+      'VocaLoom 需要 Shizuku 授权，以便在部分机型无法手动开启无障碍时尝试恢复。',
     openless_shizuku_permission_blocked:
-      'Shizuku 授权已被拒绝。请打开 Shizuku 并手动允许 OpenLess。',
+      'Shizuku 授权已被拒绝。请打开 Shizuku 并手动允许 VocaLoom。',
     openless_shizuku_open_manager: '打开 Shizuku',
   },
   'values-zh-rTW': {
     openless_shizuku_permission_rationale:
-      'OpenLess 需要 Shizuku 授權，以便在部分機型無法手動開啟無障礙時嘗試恢復。',
+      'VocaLoom 需要 Shizuku 授權，以便在部分機型無法手動開啟無障礙時嘗試恢復。',
     openless_shizuku_permission_blocked:
-      'Shizuku 授權已被拒絕。請開啟 Shizuku 並手動允許 OpenLess。',
+      'Shizuku 授權已被拒絕。請開啟 Shizuku 並手動允許 VocaLoom。',
     openless_shizuku_open_manager: '開啟 Shizuku',
   },
   'values-ja': {
     openless_shizuku_permission_rationale:
-      'OEM 設定で手動切り替えが難しい場合にアクセシビリティを復旧するため、OpenLess には Shizuku 権限が必要です。',
+      'OEM 設定で手動切り替えが難しい場合にアクセシビリティを復旧するため、VocaLoom には Shizuku 権限が必要です。',
     openless_shizuku_permission_blocked:
-      'Shizuku 権限が拒否されました。Shizuku を開いて OpenLess を手動で許可してください。',
+      'Shizuku 権限が拒否されました。Shizuku を開いて VocaLoom を手動で許可してください。',
     openless_shizuku_open_manager: 'Shizuku を開く',
   },
   'values-ko': {
     openless_shizuku_permission_rationale:
-      'OEM 설정에서 접근성을 수동으로 켜기 어려울 때 복구하려면 OpenLess에 Shizuku 권한이 필요합니다.',
+      'OEM 설정에서 접근성을 수동으로 켜기 어려울 때 복구하려면 VocaLoom에 Shizuku 권한이 필요합니다.',
     openless_shizuku_permission_blocked:
-      'Shizuku 권한이 거부되었습니다. Shizuku를 열어 OpenLess를 수동으로 허용하세요.',
+      'Shizuku 권한이 거부되었습니다. Shizuku를 열어 VocaLoom을 수동으로 허용하세요.',
     openless_shizuku_open_manager: 'Shizuku 열기',
   },
 };
@@ -206,12 +244,6 @@ export function mergeMissingStringResources(xml, stringsByName) {
     changed = true;
   }
   return { content, changed };
-}
-
-function buildStringsSnippet(stringsByName) {
-  return `\n${Object.entries(stringsByName)
-    .map(([name, value]) => formatStringResource(name, value))
-    .join('\n')}\n`;
 }
 
 function printHelp() {
@@ -249,82 +281,43 @@ function ensureDir(path, dryRun) {
 }
 
 function mergeStringsXml(dryRun) {
-  const stringsPath = join(genRoot, 'res/values/strings.xml');
-  if (!existsSync(stringsPath)) {
-    const content = `<?xml version="1.0" encoding="utf-8"?>
-<resources>${GENERATED_STRINGS_SNIPPET}${buildStringsSnippet(SHIZUKU_STRINGS_BY_LOCALE.values)}
-</resources>
-`;
-    if (dryRun) {
-      console.log(`[dry-run] Would create ${stringsPath}`);
-      return;
-    }
-    ensureDir(dirname(stringsPath), dryRun);
-    writeFileSync(stringsPath, content, 'utf8');
-    console.log(`Created ${stringsPath}`);
-  } else {
-    let existing = readFileSync(stringsPath, 'utf8');
-    const generatedStrings = mergeMissingStringResources(existing, {
-      openless_accessibility_description:
-        'OpenLess uses accessibility to detect the keyboard and paste dictation results without switching your current keyboard.',
-      openless_ime_label: 'OpenLess Voice',
-    });
-    const merged = mergeMissingStringResources(
-      generatedStrings.content,
-      SHIZUKU_STRINGS_BY_LOCALE.values,
-    );
-    if (!dryRun) {
-      writeFileSync(stringsPath, merged.content, 'utf8');
-      console.log(`Merged OpenLess strings into ${stringsPath}`);
-    }
-  }
-
   for (const [localeDir, stringsByName] of Object.entries(SHIZUKU_STRINGS_BY_LOCALE)) {
-    if (localeDir === 'values') {
-      continue;
-    }
-    mergeLocaleStringsXml(localeDir, stringsByName, dryRun);
+    const strings =
+      localeDir === 'values' ? { ...DEFAULT_ANDROID_STRINGS, ...stringsByName } : stringsByName;
+    mergeLocaleStringsXml(localeDir, strings, dryRun);
   }
 }
 
 function mergeLocaleStringsXml(localeDir, stringsByName, dryRun) {
   const stringsPath = join(genRoot, 'res', localeDir, 'strings.xml');
-  if (!existsSync(stringsPath)) {
-    const content = `<?xml version="1.0" encoding="utf-8"?>
-<resources>${buildStringsSnippet(stringsByName)}
-</resources>
-`;
-    if (dryRun) {
-      console.log(`[dry-run] Would create ${stringsPath}`);
-      return;
-    }
-    ensureDir(dirname(stringsPath), dryRun);
-    writeFileSync(stringsPath, content, 'utf8');
-    console.log(`Created ${stringsPath}`);
-    return;
-  }
+  const existing = existsSync(stringsPath)
+    ? readFileSync(stringsPath, 'utf8')
+    : '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n';
+  let { content } = mergeMissingStringResources(existing, stringsByName);
 
-  const existing = readFileSync(stringsPath, 'utf8');
-  const merged = mergeMissingStringResources(existing, stringsByName);
-  if (!merged.changed) {
-    console.log(`Shizuku strings already present in ${stringsPath}; skipping.`);
-    return;
+  // Generated projects may still contain the previous brand's string values.
+  for (const [name, value] of Object.entries(stringsByName)) {
+    const resource = new RegExp(`(<string\\s+name="${name}"[^>]*?)(?:\\s*/>|>[\\s\\S]*?</string>)`);
+    content = content.replace(resource, (_, openingTag) => `${openingTag}>${value}</string>`);
   }
+  if (content === existing) return;
   if (dryRun) {
-    console.log(`[dry-run] Would merge Shizuku strings into ${stringsPath}`);
+    console.log(`[dry-run] Would update VocaLoom strings in ${stringsPath}`);
     return;
   }
-  writeFileSync(stringsPath, merged.content, 'utf8');
-  console.log(`Merged Shizuku strings into ${stringsPath}`);
+  ensureDir(dirname(stringsPath), dryRun);
+  writeFileSync(stringsPath, content, 'utf8');
+  console.log(`Updated VocaLoom strings in ${stringsPath}`);
 }
 
-function copyDirectoryContents(srcRoot, destRoot, dryRun) {
+function copyDirectoryContents(srcRoot, destRoot, dryRun, excludedEntries = []) {
   if (!existsSync(srcRoot)) {
     throw new Error(`Missing Android icon resources: ${srcRoot}`);
   }
 
   ensureDir(destRoot, dryRun);
   for (const entry of readdirSync(srcRoot)) {
+    if (excludedEntries.includes(entry)) continue;
     const src = join(srcRoot, entry);
     const dest = join(destRoot, entry);
     if (statSync(src).isDirectory()) {
@@ -382,6 +375,33 @@ function ensureInstrumentationRunner(dryRun) {
   }
   writeFileSync(androidAppGradle, updated, 'utf8');
   console.log(`Added Android instrumentation runner to ${androidAppGradle}`);
+}
+
+function ensureVocaLoomApplicationId(dryRun) {
+  const existing = readFileSync(androidAppGradle, 'utf8');
+  const applicationId =
+    /^([ \t]*applicationId[ \t]*=[ \t]*)"com\.openless\.app"(?=[ \t]*(?:\/\/|$))/m;
+  const updated = existing.replace(applicationId, '$1"com.vocaloom.app"');
+  if (updated === existing) return;
+  if (dryRun) {
+    console.log(`[dry-run] Would set the VocaLoom applicationId in ${androidAppGradle}`);
+    return;
+  }
+  writeFileSync(androidAppGradle, updated, 'utf8');
+  console.log(`Set the VocaLoom applicationId in ${androidAppGradle}`);
+}
+
+function ensureJvmJsonTestDependency(dryRun) {
+  // Local unit tests do not include Android's implementation of JSONObject.
+  const dependency = 'testImplementation("org.json:json:20240303")';
+  const existing = readFileSync(androidAppGradle, 'utf8');
+  if (existing.includes(dependency)) return;
+  if (dryRun) {
+    console.log(`[dry-run] Would add the JVM test JSON dependency to ${androidAppGradle}`);
+    return;
+  }
+  const updated = `${existing.trimEnd()}\n\ndependencies {\n    ${dependency}\n}\n`;
+  writeFileSync(androidAppGradle, updated, 'utf8');
 }
 
 /** CI copies Kotlin without enabling the backend application/services manifest. */
@@ -466,37 +486,28 @@ function main() {
   }
   copyDirectoryContents(androidIconRoot, resDest, dryRun);
   if (existsSync(androidAssetsRoot)) {
-    copyDirectoryContents(androidAssetsRoot, assetsDest, dryRun);
+    copyDirectoryContents(androidAssetsRoot, assetsDest, dryRun, RETIRED_ANDROID_ASSETS);
   }
-  // Generated projects survive upgrades. Retire only known obsolete files so
-  // an incremental build cannot keep packaging the removed pinyin engine.
-  for (const name of [
-    'LitePinyinController.kt',
-    'LitePinyinRepository.kt',
-    'LitePinyinUserFrequency.kt',
-    'LitePinyinLearnedPhrases.kt',
-    'LegacyPinyinBackup.kt',
+  // Generated projects survive upgrades, so retire known obsolete files.
+  for (const [directory, names] of [
+    [kotlinDest, RETIRED_KOTLIN_FILES],
+    [kotlinTestDest, RETIRED_KOTLIN_TEST_FILES],
+    [kotlinAndroidTestDest, RETIRED_KOTLIN_ANDROID_TEST_FILES],
+    [assetsDest, RETIRED_ANDROID_ASSETS],
   ]) {
-    const path = join(kotlinDest, name);
-    if (dryRun) console.log(`[dry-run] Would remove retired source ${path}`);
-    else rmSync(path, { force: true });
-  }
-  for (const name of [
-    'pinyin_chars.tsv',
-    'pinyin_phrases.tsv',
-    'pinyin_chars.LICENSE.txt',
-    'pinyin_phrases.LICENSE.txt',
-    'pinyin_dictionary_meta.json',
-  ]) {
-    const path = join(assetsDest, name);
-    if (dryRun) console.log(`[dry-run] Would remove retired asset ${path}`);
-    else rmSync(path, { force: true });
+    for (const name of names) {
+      const path = join(directory, name);
+      if (dryRun) console.log(`[dry-run] Would remove retired file ${path}`);
+      else rmSync(path, { force: true });
+    }
   }
   copyNamedFiles(KOTLIN_FILES, kotlinRoot, kotlinDest, dryRun);
   ensureMainActivityOpen(dryRun);
   copyNamedFiles(KOTLIN_TEST_FILES, kotlinTestRoot, kotlinTestDest, dryRun);
   copyNamedFiles(KOTLIN_ANDROID_TEST_FILES, kotlinAndroidTestRoot, kotlinAndroidTestDest, dryRun);
   ensureInstrumentationRunner(dryRun);
+  ensureJvmJsonTestDependency(dryRun);
+  ensureVocaLoomApplicationId(dryRun);
   ensureKeyboardSettingsDebugActivity(dryRun);
 
   for (const [relSrc, destName] of XML_FILES) {

@@ -218,7 +218,7 @@ index 4a617a3..1bd1cd8 100644
 +        }
          let capture_learning_key = preferences.vocabulary_learning_enabled
              && purpose == DictationContextPurpose::Dictation
-             && options.insert_text
+             && (options.insert_text || options.external_insertion)
 @@ -13390,6 +13511,48 @@ mod tests {
          let _ = std::fs::remove_dir_all(data_dir);
      }
@@ -601,7 +601,7 @@ index 7e444d3..4214e23 100644
              context.polish.prior_turns = vec![
                  crate::dictation_context::PolishHistoryTurn {
 diff --git a/crates/openless-core/src/dictation_context.rs b/crates/openless-core/src/dictation_context.rs
-index f7f01d3..615a334 100644
+index 8b6e428..93ddd64 100644
 --- a/crates/openless-core/src/dictation_context.rs
 +++ b/crates/openless-core/src/dictation_context.rs
 @@ -68,6 +68,9 @@ pub enum DictationOutputTarget {
@@ -613,16 +613,16 @@ index f7f01d3..615a334 100644
 +    pub translation_target_language: Option<String>,
      pub audio_source: DictationAudioSource,
      pub insert_text: bool,
-     pub output_target: DictationOutputTarget,
-@@ -85,6 +88,7 @@ impl Default for DictationStartOptions {
+     /// The host commits the returned text itself, outside Core's TextInserter.
+@@ -87,6 +90,7 @@ impl Default for DictationStartOptions {
      fn default() -> Self {
          Self {
              translation_requested: false,
 +            translation_target_language: None,
              audio_source: DictationAudioSource::Microphone,
              insert_text: true,
-             output_target: DictationOutputTarget::ForegroundApp,
-@@ -212,6 +216,8 @@ pub struct DictationPolishContext {
+             external_insertion: false,
+@@ -215,6 +219,8 @@ pub struct DictationPolishContext {
      pub hotwords: Vec<String>,
      pub working_languages: Vec<String>,
      pub translation_target_language: String,
@@ -631,7 +631,7 @@ index f7f01d3..615a334 100644
      pub translation_active: bool,
      pub edit_plan_input: bool,
      /// Selected text uses its own prompt envelope, separate from voice transcripts.
-@@ -352,8 +358,12 @@ impl DictationContext {
+@@ -357,8 +363,12 @@ impl DictationContext {
              omni,
          } = providers;
          let hotwords = normalize_hotwords(hotwords);
@@ -646,7 +646,7 @@ index f7f01d3..615a334 100644
          let translation_active = translation_effective(
              options.translation_requested,
              &translation_target_language,
-@@ -487,6 +497,7 @@ impl DictationContext {
+@@ -493,6 +503,7 @@ impl DictationContext {
                  hotwords,
                  working_languages: preferences.working_languages.clone(),
                  translation_target_language,
@@ -654,7 +654,7 @@ index f7f01d3..615a334 100644
                  translation_active,
                  edit_plan_input: false,
                  selection_input: false,
-@@ -1215,6 +1226,56 @@ mod tests {
+@@ -1225,6 +1236,56 @@ mod tests {
          assert_eq!(local_asr_fallback(&no_model, &cloud_asr(), true), None);
      }
  

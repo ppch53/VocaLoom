@@ -118,7 +118,7 @@ window.__TAURI_INTERNALS__ = {
     }
     if (command === 'get_capsule_auxiliary_snapshot') return { suggestions: [], fallback: null };
     if (command === 'report_auto_learned_notice_rendered') {
-      bridge.noticePaints.push(args.ruleIds);
+      bridge.noticePaints.push(args.dictionaryIds);
       return;
     }
     if (command === 'undo_auto_learned') {

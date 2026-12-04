@@ -1415,6 +1415,8 @@ export const de: typeof zhCN = {
       title: 'Datenspeicherung',
       desc: 'Gesprächsverlauf und Kontext, die auf diesem Gerät gespeichert werden.',
       cursorContextLabel: 'Cursorkontext (experimentell)',
+      androidCursorContextDesc:
+        'Beim Glätten gehen Text am Cursor und ein Auszug des sichtbaren Bildschirms an den gewählten Anbieter. Passwortfelder und bekannte sensible Apps sind geschützt. Das Lernen aus Korrekturen hat eine eigene Einstellung.',
       cursorContextDesc:
         'Einen kurzen Textabschnitt rund um den Cursor als Referenz für Eigennamen, Homophone und Bezüge mit der Überarbeitung an das Modell senden (macOS / Windows / Android). Diktat, Schnellnotizen und Cloud-Notizen nutzen ihn, der Kontext selbst wird aber nie in Notizen, Verlauf oder Protokolle geschrieben; bei einem Cloud-Modell wird er mit der Überarbeitungsanfrage an diesen Anbieter gesendet. Diese Einstellung ist vom lokalen Lernen getrennt. Passwortfelder, Terminals und bekannte sensible Apps sind ausgeschlossen.',
     },
@@ -2211,6 +2213,8 @@ export const de: typeof zhCN = {
       androidImeDisabled: 'Nicht aktiviert',
       androidOverlayLabel: 'Schwebendes Fenster',
       androidAccessibilityLabel: 'Bedienungshilfendienst',
+      androidVoiceKeyboardAccessibility:
+        'Aktiviert die Umschalttaste in der Vorschlagsleiste. Bei aktiviertem Lernen kann VocaLoom auch manuelle Korrekturen erkennen.',
       androidAccessibilityImpact:
         'Aktiviere diesen Dienst, um Ergebnisse ohne Tastaturwechsel im aktuellen Eingabefeld auszugeben. Andernfalls werden sie zum manuellen Einfügen in die Zwischenablage kopiert.',
       androidAccessibilityGrantedStale: 'Erlaubt, nicht verbunden',
@@ -2229,7 +2233,7 @@ export const de: typeof zhCN = {
       androidShizukuRequestPermission: 'Freigabe anfordern',
       androidShizukuRecover: 'Bedienungshilfen wiederherstellen',
       androidShizukuRecoverConfirm:
-        'Den OpenLess-Bedienungshilfendienst mit Shizuku erneut aktivieren? OpenLess berücksichtigt dabei die beim Schreiben bereits aktivierten Dienste. Ist der globale Bedienungshilfenschalter aus, können beim Aktivieren auch andere registrierte Dienste starten.',
+        'Den VocaLoom-Bedienungshilfendienst mit Shizuku erneut aktivieren? VocaLoom berücksichtigt dabei die beim Schreiben bereits aktivierten Dienste. Ist der globale Bedienungshilfenschalter aus, können beim Aktivieren auch andere registrierte Dienste starten.',
       androidShizukuYes: 'ja',
       androidShizukuNo: 'nein',
       androidShizukuAccessibilityOperational: 'Bedienungshilfen sind registriert und laufen.',
@@ -2248,7 +2252,7 @@ export const de: typeof zhCN = {
         unsupported_backend:
           'Dieses Shizuku-Backend ist zu alt. Aktualisiere Shizuku oder Sui auf v11 oder neuer.',
         not_running: 'Shizuku läuft nicht. Starte zuerst Shizuku oder Sui.',
-        not_authorized: 'Shizuku ist nicht freigegeben. Erteile OpenLess die Berechtigung.',
+        not_authorized: 'Shizuku ist nicht freigegeben. Erteile VocaLoom die Berechtigung.',
         binder_dead: 'Verbindung zu Shizuku verloren. Starte Shizuku neu.',
         authorized_operational: 'Shizuku freigegeben. Bedienungshilfen laufen.',
         authorized_registered_stale:
@@ -2266,7 +2270,7 @@ export const de: typeof zhCN = {
         granted: 'Shizuku-Berechtigung erteilt.',
         denied: 'Shizuku-Berechtigung verweigert.',
         permission_permanently_denied:
-          'Die Shizuku-Freigabe wurde blockiert. Öffne Shizuku und erlaube OpenLess den Zugriff manuell.',
+          'Die Shizuku-Freigabe wurde blockiert. Öffne Shizuku und erlaube VocaLoom den Zugriff manuell.',
         launched: 'Shizuku-Freigabe geöffnet.',
         launch_failed: 'Shizuku-Freigabe konnte nicht geöffnet werden.',
         open_shizuku: 'Shizuku-Verwaltung geöffnet.',
@@ -2394,7 +2398,10 @@ export const de: typeof zhCN = {
     inputMethod: {
       guidanceTitle: 'VocaLoom-Eingabemethode',
       enableSystemIme:
-        'Aktiviere OpenLess Voice in Android → Tastatur / Eingabemethoden und wähle sie bei Bedarf aus.',
+        'Aktiviere VocaLoom in Android → Tastatur / Eingabemethoden und wähle sie bei Bedarf aus.',
+      openVoiceKeyboard: 'VocaLoom-Tastatureinstellungen öffnen',
+      voiceKeyboardSwitching:
+        'Hier stellst du die automatische Aufnahme beim Zurückwechseln und den Schalter in der Vorschlagsleiste ein. Mit Shizuku wechselt VocaLoom direkt zurück.',
       longPressLogo:
         'Halte im VocaLoom-Keyboard das Logo oben links gedrückt, um die systemeigenen Tastatureinstellungen zu öffnen.',
     },
@@ -2647,7 +2654,7 @@ export const de: typeof zhCN = {
     },
     descriptions: {
       general: 'Mikrofon wählen, Aufnahme und Texteingabe anpassen oder dein Smartphone verbinden.',
-      inputMethod: 'Android-Overlay und Eingabemethode für die mobile Eingabe konfigurieren.',
+      inputMethod: 'Aktiviere das VocaLoom-Sprachkeyboard und richte den Tastaturwechsel ein.',
       shortcuts: 'Kurzbefehle einrichten und Aktionen für ausgewählten Text festlegen.',
       services:
         'Spracherkennungs- und Textverarbeitungsdienste wählen. Kanäle, lokale Modelle und Verbindungen verwalten.',

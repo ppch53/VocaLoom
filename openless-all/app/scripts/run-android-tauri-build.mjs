@@ -7,7 +7,7 @@
  *   node scripts/run-android-tauri-build.mjs --release
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve as resolvePath } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -19,28 +19,18 @@ import {
 } from './sherpa-onnx-android.mjs';
 
 const appRoot = fileURLToPath(new URL('..', import.meta.url));
+const generatedAndroid = join(appRoot, 'src-tauri', 'gen', 'android');
+const androidMain = join(generatedAndroid, 'app', 'src', 'main');
 
 /**
- * Local ASR links sherpa-onnx on arm64 only (see sherpa-onnx-android.mjs):
- * point the crate at the verified libraries and put them in jniLibs so the
- * arm64 APK ships what libopenless_lib.so needs at load time.
+ * Stage the legacy local ASR libraries for the Android dev wrapper.
  */
 export async function prepareLocalAsrLibs(targets, env) {
   if (!targets.includes('aarch64')) return;
   const libDir = await ensureSherpaOnnxAndroidLibs();
   env.SHERPA_ONNX_LIB_DIR = libDir;
-  const jniLibs = join(
-    appRoot,
-    'src-tauri',
-    'gen',
-    'android',
-    'app',
-    'src',
-    'main',
-    'jniLibs',
-    SHERPA_ONNX_ANDROID_ABI,
-  );
-  if (!existsSync(join(appRoot, 'src-tauri', 'gen', 'android'))) {
+  const jniLibs = join(androidMain, 'jniLibs', SHERPA_ONNX_ANDROID_ABI);
+  if (!existsSync(generatedAndroid)) {
     throw new Error(
       'Generated Android project not found under src-tauri/gen/android; run "npm run tauri -- android init --ci" first.',
     );
@@ -60,7 +50,18 @@ export function resolveTargets() {
   }).map((e) => e.abi);
 }
 
-async function main() {
+function removeRetiredNativeAssets() {
+  const jniLibs = join(androidMain, 'jniLibs');
+  for (const lib of SHERPA_ONNX_ANDROID_LIBS) {
+    rmSync(join(jniLibs, SHERPA_ONNX_ANDROID_ABI, lib), { force: true });
+  }
+  for (const { gradleAbi } of ANDROID_ABI_MATRIX) {
+    rmSync(join(jniLibs, gradleAbi, 'libopenless_rime.so'), { force: true });
+  }
+  rmSync(join(androidMain, 'assets', 'rime'), { recursive: true, force: true });
+}
+
+function main() {
   const mode = process.argv[2];
   if (mode !== '--debug' && mode !== '--release') {
     console.error('Usage: node scripts/run-android-tauri-build.mjs --debug|--release');
@@ -68,8 +69,7 @@ async function main() {
   }
   const targets = resolveTargets();
   const env = { ...process.env };
-  await prepareLocalAsrLibs(targets, env);
-  stageMobileRime(targets, env);
+  removeRetiredNativeAssets();
   const args = ['tauri', 'android', 'build', '--apk', '--split-per-abi', '--target', ...targets];
   if (mode === '--debug') {
     args.push('--debug');
@@ -133,8 +133,10 @@ export function stageMobileRime(targets, env) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
-  main().catch((error) => {
+  try {
+    main();
+  } catch (error) {
     console.error(`[android-build] ${error.message ?? error}`);
     process.exit(1);
-  });
+  }
 }

@@ -121,9 +121,7 @@ for (const scale of [1, 1.1]) {
 test('experimental download cancel and switch-off share state, do not reappear, and do not push later rows', async ({
   page,
 }) => {
-  await openSettings(page);
-  await page.getByRole('button', { name: '实验与扩展', exact: true }).click();
-  await page.locator('[data-ol-advanced-entry="localModels"]').click();
+  await page.goto(`${fixture}?experimental-asr`);
   const sense = page.locator('[data-experimental-model="sense-voice"]');
   const next = page.locator('[data-experimental-model="embedding-gemma"]');
   const toggle = sense.getByRole('switch');
@@ -197,9 +195,8 @@ test('shared modal Escape retains an inert exit and restores focus', async ({ pa
 test('experimental completion guidance consumes Escape without closing settings', async ({
   page,
 }) => {
-  const settings = await openSettings(page);
-  await settings.getByRole('button', { name: '实验与扩展', exact: true }).click();
-  await page.locator('[data-ol-advanced-entry="localModels"]').click();
+  await page.goto(`${fixture}?experimental-asr`);
+  const settings = page.locator('.ol-experimental-models');
   await page.getByRole('switch', { name: 'SenseVoice Small', exact: true }).click();
   const guide = page.getByRole('dialog', { name: '下载完成，还需选择语音渠道', exact: true });
   await expect(guide).toBeVisible();
