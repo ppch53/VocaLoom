@@ -703,7 +703,7 @@ export const en: typeof zhCN = {
         'Show the Android system permission sheet and allow VocaLoom to record voice.',
       accessibilityTitle: 'Accessibility service',
       accessibilityDesc:
-        'Paste recognition results back into the active input field and help detect the input context.',
+        'Accessibility enables the keyboard switch, input context, and learned-word notices.',
       overlayPermissionTitle: 'Floating window permission',
       overlayPermissionDesc: 'Allow VocaLoom to show the recording control over other apps.',
       overlayConfigTitle: 'Floating window settings',

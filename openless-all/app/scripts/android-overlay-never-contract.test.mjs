@@ -5,10 +5,14 @@ const source = (name) =>
   readFileSync(new URL(`../android/kotlin/${name}.kt`, import.meta.url), 'utf8');
 const accessibility = source('OpenLessAccessibilityService');
 const overlay = source('OpenLessOverlayService');
+const preferences = source('OpenLessAndroidPreferences');
+
+assert.match(preferences, /VOCALOOM_APP_ID = "com\.vocaloom\.app"/);
+assert.match(preferences, /packageName != VOCALOOM_APP_ID && trigger != "never"/);
 
 assert.match(
   accessibility,
-  /private fun refreshVocabularyCard\(\)\s*\{\s*val request = \+\+vocabularyCardRequest\s*if \(!OpenLessAndroidPreferences\.overlayDisplayAllowed\(this\)\)\s*\{\s*hideVocabularyCard\(\)\s*return\s*\}\s*requestVocabulary\("pending"\)/,
+  /private fun refreshVocabularyCard\(\)\s*\{\s*refreshLearnedBadge\(\)\s*val request = \+\+vocabularyCardRequest\s*if \(!OpenLessAndroidPreferences\.overlayDisplayAllowed\(this\)\)\s*\{\s*hideVocabularyCard\(\)\s*return\s*\}\s*requestVocabulary\("pending"\)/,
   'Disabling overlays must invalidate old replies and hide the card without waiting for pending-suggestion IPC',
 );
 assert.match(
@@ -31,15 +35,25 @@ assert.match(
   /"refresh" -> service\.refreshVocabularyCard\(\)/,
   'The accessibility process must refresh the card after a preference change',
 );
+const hideCard = accessibility.slice(
+  accessibility.indexOf('private fun hideVocabularyCard()'),
+  accessibility.indexOf('private fun showVocabularyCard('),
+);
+const badgePlacement = accessibility.slice(
+  accessibility.indexOf('private fun learnedBadgePlacement()'),
+  accessibility.indexOf('private fun requestLegacyBadgeInsets()'),
+);
+assert.doesNotMatch(hideCard, /hideLearnedBadge|badgeRequest/);
+assert.doesNotMatch(badgePlacement, /overlayDisplayAllowed|canDrawOverlays/);
 assert.match(
-  accessibility,
-  /private fun hideVocabularyCard\(\)[\s\S]*?if \(!OpenLessAndroidPreferences\.overlayDisplayAllowed\(this\)\) \{\s*badgeRequest\+\+\s*hideLearnedBadge\(\)/,
-  'Never mode also clears the learned badge and invalidates replies',
+  badgePlacement,
+  /vocabularyLearningEnabled\(this\)[\s\S]*?isKeyguardLocked[\s\S]*?isVisible\(WindowInsets\.Type\.statusBars\(\)\)/,
+  'The learned badge applies its own consent, lock-screen and status-bar checks',
 );
 assert.match(
   accessibility,
-  /private fun learnedBadgePlacement\(\)[\s\S]*?overlayDisplayAllowed\(this\)[\s\S]*?isKeyguardLocked[\s\S]*?isVisible\(WindowInsets\.Type\.statusBars\(\)\)/,
-  'Badge placement checks the overlay setting, keyguard and status bar before adding a view',
+  /private fun updateKeyboardOverlayState\(\)\s*\{\s*val imeBounds = findInputMethodBounds\(\)\s*updateCandidateBarSwitchTile\(imeBounds\)\s*if \(!OpenLessAndroidPreferences\.overlayDisplayAllowed/,
+  'The candidate-bar switch is independent of the legacy floating button',
 );
 
 console.log('android overlay never contract tests passed');

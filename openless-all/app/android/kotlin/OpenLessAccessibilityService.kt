@@ -143,6 +143,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     private fun refreshVocabularyCard() {
+        refreshLearnedBadge()
         val request = ++vocabularyCardRequest
         if (!OpenLessAndroidPreferences.overlayDisplayAllowed(this)) {
             hideVocabularyCard()
@@ -151,7 +152,6 @@ class OpenLessAccessibilityService : AccessibilityService() {
         requestVocabulary("pending") { ok, response ->
             if (request == vocabularyCardRequest) showVocabularyCard(if (ok) response?.getString("json") ?: "[]" else "[]")
         }
-        refreshLearnedBadge()
     }
 
     private fun refreshLearnedBadge() {
@@ -259,7 +259,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
 
     @Suppress("DEPRECATION")
     private fun learnedBadgePlacement(): LearnedBadgePolicy.Placement? {
-        if (!OpenLessAndroidPreferences.overlayDisplayAllowed(this) ||
+        if (!OpenLessAndroidPreferences.vocabularyLearningEnabled(this) ||
             screenContextKeyguard?.isKeyguardLocked != false || badgePowerManager?.isInteractive != true
         ) return null
         return runCatching {
@@ -577,11 +577,6 @@ class OpenLessAccessibilityService : AccessibilityService() {
     }
 
     private fun hideVocabularyCard() {
-        if (!OpenLessAndroidPreferences.overlayDisplayAllowed(this)) {
-            badgeRequest++
-            hideLearnedBadge()
-            removeBadgeInsetsProbe()
-        }
         vocabularyCardTimeout?.let { mainHandler.removeCallbacks(it) }
         vocabularyCardTimeout = null
         vocabularyCard?.let { view ->
@@ -747,7 +742,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
     private fun updateKeyboardOverlayState() {
         val imeBounds = findInputMethodBounds()
         updateCandidateBarSwitchTile(imeBounds)
-        if (!shouldTrackKeyboard()) {
+        if (!OpenLessAndroidPreferences.overlayDisplayAllowed(this) || !shouldTrackKeyboard()) {
             return
         }
         if (!canDrawOverlays()) {

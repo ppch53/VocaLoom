@@ -9,6 +9,7 @@ import org.json.JSONObject
 object OpenLessAndroidPreferences {
     private const val TAG = "OpenLessAndroidPrefs"
     private const val APP_DIR = "OpenLess"
+    private const val VOCALOOM_APP_ID = "com.vocaloom.app"
     private const val PREFERENCES_FILE = "preferences.json"
     private const val KEY_OVERLAY_TRIGGER = "androidOverlayTrigger"
     private const val KEY_OVERLAY_ACTIVATION_MODE = "androidOverlayActivationMode"
@@ -36,11 +37,12 @@ object OpenLessAndroidPreferences {
     }
 
     fun overlayDisplayAllowed(context: Context): Boolean {
-        return shouldDisplayOverlay(overlayTriggerMode(context))
+        return shouldDisplayOverlay(context.packageName, overlayTriggerMode(context))
     }
 
-    /** The `never` mode blocks every automatic overlay creation path. */
-    internal fun shouldDisplayOverlay(trigger: String?): Boolean = trigger != "never"
+    /** The global overlay belongs to the legacy app. Accessibility UI has its own gates. */
+    internal fun shouldDisplayOverlay(packageName: String, trigger: String?): Boolean =
+        packageName != VOCALOOM_APP_ID && trigger != "never"
 
     /** True when preferences still store legacy `"keyboard"` (before migration). */
     fun isKeyboardOverlayTrigger(context: Context): Boolean {

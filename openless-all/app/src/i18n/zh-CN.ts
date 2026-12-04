@@ -668,7 +668,7 @@ export const zhCN = {
       microphoneTitle: '麦克风权限',
       microphoneDesc: '调用 Android 系统授权卡片，允许 VocaLoom 录制语音。',
       accessibilityTitle: '无障碍服务',
-      accessibilityDesc: '用于把识别结果粘贴回当前输入框，并辅助检测输入环境。',
+      accessibilityDesc: '无障碍权限用于显示键盘切换波形键、识别当前输入环境，以及提供学词提示。',
       overlayPermissionTitle: '悬浮窗权限',
       overlayPermissionDesc: '允许 VocaLoom 在其他应用上显示录音控制按钮。',
       overlayConfigTitle: '悬浮窗配置',

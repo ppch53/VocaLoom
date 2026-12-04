@@ -161,7 +161,11 @@ pub fn default_android_insert_strategy() -> AndroidInsertStrategy {
 }
 
 pub fn default_android_overlay_trigger() -> AndroidOverlayTrigger {
-    AndroidOverlayTrigger::Background
+    if cfg!(target_os = "android") {
+        AndroidOverlayTrigger::Never
+    } else {
+        AndroidOverlayTrigger::Background
+    }
 }
 
 pub fn default_android_overlay_activation_mode() -> AndroidOverlayActivationMode {
@@ -418,11 +422,18 @@ mod android_overlay_tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "android"))]
     fn default_overlay_trigger_remains_background() {
         assert_eq!(
             default_android_overlay_trigger(),
             AndroidOverlayTrigger::Background,
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "android")]
+    fn android_overlay_is_off_for_new_preferences() {
+        assert_eq!(default_android_overlay_trigger(), AndroidOverlayTrigger::Never);
     }
 
     #[test]

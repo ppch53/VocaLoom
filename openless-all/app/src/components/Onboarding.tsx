@@ -303,7 +303,7 @@ function OnboardingSurface({ children }: { children: ReactNode }) {
         minHeight: 0,
         overflow: 'auto',
         display: 'flex',
-        alignItems: 'center',
+        alignItems: 'flex-start',
         justifyContent: 'center',
         padding:
           'calc(18px + env(safe-area-inset-top, 0px)) 16px calc(18px + env(safe-area-inset-bottom, 0px))',
@@ -393,7 +393,7 @@ function StatusBadge({ granted, label }: { granted: boolean; label: string }) {
 
 const primaryButtonStyle = {
   flex: 1,
-  minHeight: 42,
+  minHeight: 44,
   padding: '10px 14px',
   fontSize: 13,
   fontWeight: 'var(--ol-font-weight-semibold)',
@@ -407,7 +407,7 @@ const primaryButtonStyle = {
 
 const secondaryButtonStyle = {
   flex: 1,
-  minHeight: 42,
+  minHeight: 44,
   padding: '10px 14px',
   fontSize: 13,
   fontWeight: 'var(--ol-font-weight-semibold)',
@@ -421,6 +421,7 @@ const secondaryButtonStyle = {
 
 const plainButtonStyle = {
   width: '100%',
+  minHeight: 44,
   padding: '10px 14px',
   fontSize: 12.5,
   fontWeight: 'var(--ol-font-weight-medium)',
