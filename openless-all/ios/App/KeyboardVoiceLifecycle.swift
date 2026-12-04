@@ -23,7 +23,7 @@ final class KeyboardVoiceSceneDelegate: NSObject, UIWindowSceneDelegate {
   }
   private func receive(_ contexts: Set<UIOpenURLContext>) {
     guard contexts.count == 1, let context = contexts.first,
-      context.url.scheme == "openless-ios", context.url.host == "activate" else { return }
+      context.url.scheme == "vocaloom-ios", context.url.host == "activate" else { return }
     AppController.shared.receiveHostActivation(context.url,
       sourceApplication: context.options.sourceApplication)
   }

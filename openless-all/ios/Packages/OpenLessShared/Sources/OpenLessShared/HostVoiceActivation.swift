@@ -30,7 +30,7 @@ public struct HostVoiceActivation: Codable, Equatable, Identifiable, Sendable {
   }
   public func permitsAutomaticStart(from url: URL, at now: Date = Date()) -> Bool {
     guard startOnOpen == true, phase == .requested, isValid(at: now),
-      url.scheme == "openless-ios", url.host == "activate",
+      url.scheme == "vocaloom-ios", url.host == "activate",
       let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
       items.count == 1, items[0].name == "request",
       let value = items[0].value, UUID(uuidString: value) == id else { return false }

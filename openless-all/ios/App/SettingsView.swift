@@ -114,7 +114,7 @@ struct SettingsView: View {
         Button {
           if controller.registerVersionTap() { showDeveloperUnlock = true }
         } label: {
-          Text("OpenLess " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+          Text("VocaLoom " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
             .font(.footnote).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, minHeight: 44)
         }.buttonStyle(.plain).accessibilityIdentifier("appVersion")

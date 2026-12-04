@@ -21,8 +21,8 @@ struct HostVoiceActivationTests {
     var request = HostVoiceActivation(target: target(), language: .english,
       startOnOpen: true, sourceApplication: "com.apple.mobilesafari", now: now)
     #expect(request.permitsAutomaticStart(from: request.activationURL, at: now))
-    #expect(!request.permitsAutomaticStart(from: URL(string: "openless-ios://activate?request=" + UUID().uuidString)!, at: now))
-    #expect(!request.permitsAutomaticStart(from: URL(string: "openless-ios://settings?request=" + request.id.uuidString)!, at: now))
+    #expect(!request.permitsAutomaticStart(from: URL(string: "vocaloom-ios://activate?request=" + UUID().uuidString)!, at: now))
+    #expect(!request.permitsAutomaticStart(from: URL(string: "vocaloom-ios://settings?request=" + request.id.uuidString)!, at: now))
     #expect(!request.permitsAutomaticStart(from: URL(string: request.activationURL.absoluteString + "&request=" + request.id.uuidString)!, at: now))
     #expect(!request.permitsAutomaticStart(from: request.activationURL, at: now.addingTimeInterval(121)))
     request.phase = .starting

@@ -1137,7 +1137,7 @@ final class AppController: ObservableObject {
     }
   }
   func receiveHostActivation(_ url: URL, sourceApplication: String? = nil) {
-    guard url.scheme == "openless-ios", url.host == "activate",
+    guard url.scheme == "vocaloom-ios", url.host == "activate",
       let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "request" })?.value,
       let id = UUID(uuidString: value), let mailbox,
       let request = try? mailbox.value(HostVoiceActivation.self, for: HostVoiceActivation.mailboxKey),

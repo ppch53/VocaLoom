@@ -93,7 +93,7 @@ struct RootView: View {
       DispatchQueue.main.async { keyboardVisible = false }
     }
     .onOpenURL { url in
-      guard url.scheme == "openless-ios" else { return }
+      guard url.scheme == "vocaloom-ios" else { return }
       if url.host == "settings" { tab = 2 }
       else if url.host == "styles" { tab = 4 }
       // Voice activation is handled by KeyboardVoiceSceneDelegate so the

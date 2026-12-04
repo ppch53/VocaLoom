@@ -37,7 +37,7 @@ final class KeyboardOpenURLBridge {
   /// Returns false when the SwiftUI environment is not mounted/visible yet.
   @discardableResult
   func open(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) -> Bool {
-    guard url.scheme == "openless-ios", ["settings", "styles", "activate"].contains(url.host ?? ""),
+    guard url.scheme == "vocaloom-ios", ["settings", "styles", "activate"].contains(url.host ?? ""),
       let environmentAction else { return false }
     environmentAction(url) { accepted in
       Task { @MainActor in completion(accepted) }
