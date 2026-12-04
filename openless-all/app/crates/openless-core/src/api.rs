@@ -2630,6 +2630,7 @@ pub struct OpenLessBackend {
     settings_write_gate: Arc<Mutex<()>>,
     // Serialize channel ownership changes through runtime cleanup, not status reads.
     local_asr_channel_gate: tokio::sync::Mutex<()>,
+    asr_credential_edit_gate: tokio::sync::Mutex<()>,
     cloud_sync: Option<crate::cloud_sync::CloudSyncService>,
     encrypted_sync: Option<crate::cloud_sync_e2ee::EncryptedSyncService>,
     encrypted_sync_store: Option<Arc<crate::cloud_sync_e2ee_store::CoreSyncStore>>,
@@ -2782,8 +2783,9 @@ impl CoreEditObservationSink {
             )
             .await
             .unwrap_or_else(|error| {
-                log::info!("[learn-decision] fallback=temporary error={error}");
-                LearningRoute::Temporary
+                let route = self.decision_settings.fallback_route();
+                log::info!("[learn-decision] fallback={route:?} error={error}");
+                route
             });
             let _settings = self
                 .settings_write_gate
@@ -3634,6 +3636,7 @@ impl OpenLessBackend {
             preferences_revision,
             settings_write_gate,
             local_asr_channel_gate: tokio::sync::Mutex::new(()),
+            asr_credential_edit_gate: tokio::sync::Mutex::new(()),
             cloud_sync,
             encrypted_sync,
             encrypted_sync_store,
@@ -6135,6 +6138,9 @@ impl OpenLessBackend {
         key: CredentialKey,
         value: SecretValue,
     ) -> Result<CredentialsStatus, BackendError> {
+        let asr_edit = self
+            .check_asr_credential_edit(&key, value.expose_secret())
+            .await?;
         if key.namespace == crate::CredentialNamespace::Llm
             && crate::llm_protocol::CONFIG_ACCOUNTS.contains(&key.account.as_str())
         {
@@ -6160,6 +6166,7 @@ impl OpenLessBackend {
             None
         };
         self.deps.credential_store.write(key, value).await?;
+        drop(asr_edit);
         if let Some(id) = invalidate {
             self.deps
                 .credential_store
@@ -6176,8 +6183,60 @@ impl OpenLessBackend {
         &self,
         key: CredentialKey,
     ) -> Result<CredentialsStatus, BackendError> {
+        let asr_edit = self.check_asr_credential_edit(&key, "").await?;
         self.deps.credential_store.remove(key).await?;
+        drop(asr_edit);
         self.refresh_and_publish_credentials().await
+    }
+
+    async fn check_asr_credential_edit(
+        &self,
+        key: &CredentialKey,
+        value: &str,
+    ) -> Result<Option<tokio::sync::MutexGuard<'_, ()>>, BackendError> {
+        use crate::credentials::{ASR_ENDPOINT_ACCOUNT, ASR_MODEL_ACCOUNT};
+        if key.namespace != crate::CredentialNamespace::Asr
+            || !matches!(
+                key.account.as_str(),
+                ASR_ENDPOINT_ACCOUNT | ASR_MODEL_ACCOUNT
+            )
+        {
+            return Ok(None);
+        }
+        let guard = self.asr_credential_edit_gate.lock().await;
+        let store = &self.deps.credential_store;
+        let id = match &key.provider_id {
+            Some(id) => id.clone(),
+            None => store.active_provider(crate::ProviderSlot::Asr).await?,
+        };
+        let provider = self
+            .list_channels(ChannelKind::Asr)
+            .await?
+            .into_iter()
+            .find(|channel| channel.id == id)
+            .map_or_else(|| id.clone(), |channel| channel.provider_type);
+        if crate::provider_rules::is_openai_transcription_provider(&provider) {
+            let editing_model = key.account == ASR_MODEL_ACCOUNT;
+            let other_account = if editing_model {
+                ASR_ENDPOINT_ACCOUNT
+            } else {
+                ASR_MODEL_ACCOUNT
+            };
+            let other_key = CredentialKey::new(key.namespace, Some(id), other_account)?;
+            let other = store.read(other_key).await?;
+            let other = other
+                .as_ref()
+                .map(SecretValue::expose_secret)
+                .unwrap_or_default();
+            let (model, endpoint) = if editing_model {
+                (value, other)
+            } else {
+                (other, value)
+            };
+            crate::provider_rules::whisper_asr_route(&provider, model, endpoint)
+                .map_err(|message| BackendError::new(BackendErrorCode::InvalidArgument, message))?;
+        }
+        Ok(Some(guard))
     }
 
     pub async fn list_channels(

@@ -93,12 +93,15 @@ const OMNI_PROVIDER_TYPES: &[(&str, &str)] = &[
 
 const BAILIAN_MODELS: &[&str] = &[
     crate::asr::bailian::DEFAULT_MODEL,
+    "fun-asr-realtime-2026-02-28",
     "fun-asr-flash-8k-realtime",
+    "fun-asr-flash-8k-realtime-2026-01-28",
     crate::asr::qwen_realtime::DEFAULT_MODEL,
     "qwen3-asr-flash-realtime-2026-02-10",
     "qwen3-asr-flash-realtime-2025-10-27",
     crate::asr::dashscope_multimodal::QWEN_AUDIO_MODEL,
     crate::asr::dashscope_multimodal::DEFAULT_MODEL,
+    "fun-asr-flash",
     "qwen3-asr-flash",
     "fun-asr",
     "fun-asr-2025-11-07",
@@ -115,10 +118,7 @@ const QWEN_REALTIME_MODELS: &[&str] = &[
 const DASHSCOPE_MODELS: &[&str] = &[
     crate::asr::dashscope_multimodal::QWEN_AUDIO_MODEL,
     crate::asr::dashscope_multimodal::DEFAULT_MODEL,
-];
-const GEMINI_MODELS: &[&str] = &[
-    crate::asr::gemini::DEFAULT_MODEL,
-    crate::asr::gemini_live::MODEL,
+    "fun-asr-flash",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -374,7 +374,14 @@ fn static_models(kind: ProviderKind, provider_type: &str) -> &'static [&'static 
         (ProviderKind::Asr, "bailian-qwen3-realtime") => QWEN_REALTIME_MODELS,
         (ProviderKind::Asr, "xiaomi-mimo-asr") => &[crate::asr::mimo::DEFAULT_MODEL],
         (ProviderKind::Asr, "bailian-fun-asr-flash") => DASHSCOPE_MODELS,
-        (ProviderKind::Asr, "gemini") => GEMINI_MODELS,
+        (ProviderKind::Asr, "gemini") => crate::asr::gemini_live::ASR_MODELS,
+        (ProviderKind::Asr, "whisper") => &[
+            crate::asr::openai_realtime::BATCH_MODEL,
+            crate::asr::openai_realtime::MODEL,
+            "whisper-1",
+            "gpt-4o-transcribe",
+            "gpt-4o-mini-transcribe",
+        ],
         (ProviderKind::Asr, "elevenlabs") => &[crate::asr::elevenlabs::DEFAULT_MODEL],
         (ProviderKind::Asr, "minimax") => &["asr-1.0"],
         (ProviderKind::Llm, crate::polish::CODEX_OAUTH_PROVIDER_ID) => &[
@@ -610,7 +617,7 @@ pub fn default_asr_model(provider_type: &str) -> Option<&'static str> {
         "zhipu" => Some("glm-asr-2512"),
         "minimax" => Some("asr-1.0"),
         "groq" => Some("whisper-large-v3-turbo"),
-        "whisper" => Some("whisper-1"),
+        "whisper" => Some(crate::asr::openai_realtime::BATCH_MODEL),
         "openrouter" => Some("openai/whisper-large-v3-turbo"),
         "orcarouter" => Some(crate::asr::mimo::ORCAROUTER_DEFAULT_MODEL),
         "zenmux" => Some(crate::asr::whisper::ZENMUX_DEFAULT_MODEL),
@@ -795,15 +802,76 @@ pub fn active_asr_provider_kind(id: &str) -> ActiveAsrProviderKind {
 }
 
 pub fn validate_gemini_asr_model(model: &str) -> Result<(), String> {
-    if model.trim().is_empty() || GEMINI_MODELS.contains(&model.trim()) {
+    let model = crate::asr::gemini_live::model_id(model);
+    if model.is_empty() || static_models(ProviderKind::Asr, GEMINI_PROVIDER_ID).contains(&model) {
         Ok(())
     } else {
         Err(format!(
             "不支持的 Gemini ASR 模型：{}。当前仅支持 {}",
-            model.trim(),
-            GEMINI_MODELS.join("、")
+            model,
+            static_models(ProviderKind::Asr, GEMINI_PROVIDER_ID).join("、")
         ))
     }
+}
+
+pub(crate) fn is_openai_transcription_provider(provider: &str) -> bool {
+    matches!(provider, "whisper" | OPENAI_COMPATIBLE_ASR_PROVIDER_ID)
+}
+
+pub(crate) fn whisper_asr_route<'a>(
+    provider: &str,
+    model: &'a str,
+    endpoint: &str,
+) -> Result<(&'a str, bool), &'static str> {
+    use crate::asr::openai_realtime::MODEL;
+    let model = model.trim();
+    let endpoint = endpoint.trim();
+    let url = url::Url::parse(endpoint).ok();
+    if is_openai_transcription_provider(provider) {
+        let websocket = url
+            .as_ref()
+            .is_some_and(|url| matches!(url.scheme(), "ws" | "wss"));
+        let realtime_endpoint = url.as_ref().is_some_and(|url| {
+            url.path().trim_end_matches('/').ends_with("/realtime")
+                && (websocket
+                    || url
+                        .query_pairs()
+                        .any(|(key, value)| key == "intent" && value == "transcription"))
+        });
+        let batch_model = matches!(
+            model,
+            "whisper-1" | "gpt-transcribe" | "gpt-4o-transcribe" | "gpt-4o-mini-transcribe"
+        ) || model.starts_with("whisper-large-")
+            || model.starts_with("gpt-4o-transcribe-")
+            || model.starts_with("gpt-4o-mini-transcribe-");
+        if (websocket || realtime_endpoint) && batch_model {
+            return Err("Batch ASR models require an HTTP(S) transcription endpoint");
+        }
+        if model == MODEL || (realtime_endpoint && !model.is_empty()) {
+            crate::asr::openai_realtime::endpoint(endpoint)
+                .map_err(|_| "Enter a valid OpenAI Realtime transcription endpoint")?;
+            return Ok((model, true));
+        }
+        if websocket || realtime_endpoint {
+            return Err(
+                "Choose an OpenAI Realtime model and use a /realtime URL for a custom gateway",
+            );
+        }
+    }
+    if !model.is_empty() {
+        return Ok((model, false));
+    }
+    let legacy_gateway = provider == "whisper"
+        && !endpoint.is_empty()
+        && !url
+            .as_ref()
+            .is_some_and(|url| url.host_str() == Some("api.openai.com"));
+    let default_model = if legacy_gateway {
+        "whisper-1"
+    } else {
+        default_asr_model(provider).unwrap_or("whisper-1")
+    };
+    Ok((default_model, false))
 }
 
 pub fn is_bailian_provider(id: &str) -> bool {
@@ -1491,10 +1559,7 @@ mod tests {
         );
         assert_eq!(
             descriptor.static_models,
-            vec![
-                crate::asr::gemini::DEFAULT_MODEL.to_string(),
-                crate::asr::gemini_live::MODEL.to_string(),
-            ]
+            crate::asr::gemini_live::ASR_MODELS
         );
         assert_eq!(descriptor.auth_requirement, AuthRequirement::ApiKey);
         assert_eq!(
@@ -1505,13 +1570,58 @@ mod tests {
             resolve_effective_asr_provider("gemini", ""),
             Ok("gemini".to_string())
         );
-        for model in GEMINI_MODELS {
+        for model in crate::asr::gemini_live::ASR_MODELS {
             assert_eq!(
                 resolve_effective_asr_provider("gemini", &format!(" {model} ")),
                 Ok("gemini".to_string())
             );
         }
         assert!(resolve_effective_asr_provider("gemini", "unknown").is_err());
+    }
+
+    #[test]
+    fn openai_realtime_is_selected_by_the_live_model_or_explicit_endpoint() {
+        assert_eq!(
+            whisper_asr_route("whisper", "gpt-live-transcribe", ""),
+            Ok(("gpt-live-transcribe", true))
+        );
+        for url in [
+            "wss://example.test/v1/realtime",
+            "https://example.test/v1/realtime?intent=transcription",
+        ] {
+            assert_eq!(
+                whisper_asr_route("openai-compatible", "proxy-live", url),
+                Ok(("proxy-live", true))
+            );
+            assert!(whisper_asr_route("openai-compatible", "whisper-1", url).is_err());
+            assert!(whisper_asr_route("openai-compatible", "", url).is_err());
+        }
+        assert!(
+            whisper_asr_route("openai-compatible", "custom-model", "wss://example.test/v1")
+                .is_err()
+        );
+        assert_eq!(
+            whisper_asr_route("groq", "gpt-live-transcribe", ""),
+            Ok(("gpt-live-transcribe", false))
+        );
+    }
+
+    #[test]
+    fn old_empty_openai_model_uses_the_new_first_party_default_and_preserves_gateway_defaults() {
+        for url in ["", "https://api.openai.com/v1"] {
+            assert_eq!(
+                whisper_asr_route("whisper", " ", url),
+                Ok(("gpt-transcribe", false))
+            );
+            assert_eq!(
+                whisper_asr_route("whisper", "whisper-1", url),
+                Ok(("whisper-1", false))
+            );
+        }
+        assert_eq!(
+            whisper_asr_route("whisper", "", "https://example.test/v1"),
+            Ok(("whisper-1", false))
+        );
     }
 
     #[test]

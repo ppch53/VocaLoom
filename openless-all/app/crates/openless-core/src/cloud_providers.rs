@@ -197,6 +197,7 @@ enum CloudTranscriptionSessionKind {
     ElevenLabs(Arc<ElevenLabsBatchASR>),
     Gemini(Arc<GeminiBatchASR>),
     GeminiLive(Arc<crate::asr::gemini_live::GeminiLiveASR>),
+    OpenaiRealtime(Arc<crate::asr::openai_realtime::OpenaiRealtimeASR>),
     Bailian(Arc<BailianRealtimeASR>),
     QwenRealtime(Arc<Qwen3RealtimeASR>),
     StepfunRealtime(Arc<StepfunRealtimeASR>),
@@ -252,6 +253,9 @@ impl AudioConsumer for CloudTranscriptionSession {
             CloudTranscriptionSessionKind::ElevenLabs(provider) => provider.consume_pcm_chunk(pcm),
             CloudTranscriptionSessionKind::Gemini(provider) => provider.consume_pcm_chunk(pcm),
             CloudTranscriptionSessionKind::GeminiLive(provider) => provider.consume_pcm_chunk(pcm),
+            CloudTranscriptionSessionKind::OpenaiRealtime(provider) => {
+                provider.consume_pcm_chunk(pcm)
+            }
             CloudTranscriptionSessionKind::Bailian(provider) => provider.consume_pcm_chunk(pcm),
             CloudTranscriptionSessionKind::QwenRealtime(provider) => {
                 provider.consume_pcm_chunk(pcm)
@@ -335,6 +339,9 @@ impl TranscriptionSession for CloudTranscriptionSession {
                 CloudTranscriptionSessionKind::GeminiLive(provider) => {
                     provider.finish().await.map_err(map_asr_error)?
                 }
+                CloudTranscriptionSessionKind::OpenaiRealtime(provider) => {
+                    provider.finish().await.map_err(map_asr_error)?
+                }
                 CloudTranscriptionSessionKind::Bailian(provider) => {
                     let _ = provider.send_last_frame().await;
                     timeout_transcription(Duration::from_secs(120), provider.await_final_result())
@@ -388,6 +395,7 @@ impl TranscriptionSession for CloudTranscriptionSession {
             CloudTranscriptionSessionKind::DashScope(provider) => provider.cancel(),
             CloudTranscriptionSessionKind::ElevenLabs(provider) => provider.cancel(),
             CloudTranscriptionSessionKind::GeminiLive(provider) => provider.cancel(),
+            CloudTranscriptionSessionKind::OpenaiRealtime(provider) => provider.cancel(),
             CloudTranscriptionSessionKind::Bailian(provider) => provider.cancel(),
             CloudTranscriptionSessionKind::QwenRealtime(provider) => provider.cancel(),
             CloudTranscriptionSessionKind::StepfunRealtime(provider) => provider.cancel(),
@@ -769,8 +777,10 @@ async fn build_cloud_transcription_session(
             let endpoint = non_blank_owned(endpoint)
                 .unwrap_or_else(|| crate::asr::gemini::DEFAULT_ENDPOINT.to_string());
             let hotwords = context.polish.hotwords.clone();
-            let kind = if effective_model == crate::asr::gemini_live::MODEL {
+            let effective_model = crate::asr::gemini_live::model_id(&effective_model).to_owned();
+            let kind = if crate::asr::gemini_live::supports_model(&effective_model) {
                 let config = crate::asr::gemini_live::GeminiLiveConfig {
+                    model: effective_model.clone(),
                     api_key,
                     base_url: endpoint,
                     languages: context.asr.language.clone().into_iter().collect(),
@@ -795,23 +805,49 @@ async fn build_cloud_transcription_session(
             (kind, Some(effective_model))
         }
         ActiveAsrProviderKind::WhisperCompatible => {
+            use crate::asr::openai_realtime::{OpenaiRealtimeASR, BATCH_MODEL};
             let default_endpoint = default_asr_endpoint(provider_type).unwrap_or("");
-            let default_model = default_asr_model(provider_type).unwrap_or("whisper-1");
-            let effective_model =
-                non_blank_owned(model).unwrap_or_else(|| default_model.to_string());
+            let (effective_model, realtime) =
+                crate::provider_rules::whisper_asr_route(provider_type, &model, &endpoint)
+                    .map_err(|message| {
+                        BackendError::new(BackendErrorCode::InvalidArgument, message)
+                    })?;
+            let effective_model = effective_model.to_owned();
+            let endpoint =
+                non_blank_owned(endpoint).unwrap_or_else(|| default_endpoint.to_string());
+            if realtime {
+                let provider = OpenaiRealtimeASR::connect(
+                    &endpoint,
+                    &api_key,
+                    &effective_model,
+                    context.asr.prompt.as_deref().unwrap_or_default(),
+                    partials,
+                    task_spawner,
+                )
+                .await
+                .map_err(map_asr_error)?;
+                return Ok((
+                    CloudTranscriptionSessionKind::OpenaiRealtime(provider),
+                    crate::AsrCallLabel::new(
+                        preparation.effective_provider.clone(),
+                        Some(effective_model),
+                    ),
+                ));
+            }
             let mut provider = WhisperBatchASR::new(
                 api_key,
-                non_blank_owned(endpoint).unwrap_or_else(|| default_endpoint.to_string()),
+                endpoint,
                 effective_model.clone(),
                 context.asr.prompt.clone(),
                 crate::provider_rules::batch_asr_chunk_limit_ms(
                     provider_type,
                     preparation.advanced_config,
                 ),
-                crate::provider_rules::whisper_supports_verbose_json(
-                    provider_type,
-                    preparation.advanced_config,
-                ),
+                effective_model != BATCH_MODEL
+                    && crate::provider_rules::whisper_supports_verbose_json(
+                        provider_type,
+                        preparation.advanced_config,
+                    ),
             )
             .with_request_format(crate::provider_rules::whisper_request_format(provider_type));
             if provider_type == "minimax" {
@@ -3247,7 +3283,9 @@ mod tests {
                 .unwrap();
             server.await.unwrap();
             assert_eq!(output.text, "Hello 🌍");
-            let call_label = output.llm_call_label.expect("configured channel attribution");
+            let call_label = output
+                .llm_call_label
+                .expect("configured channel attribution");
             assert_eq!(call_label.provider, "translation");
             assert_eq!(call_label.model, "fixture-model");
             assert_eq!(
@@ -3270,7 +3308,9 @@ mod tests {
                 .filter(|line| line.contains("request_id="))
                 .collect();
             assert_eq!(requests.len(), if fallback { 2 } else { 1 });
-            assert!(requests.iter().all(|line| line.contains("provider=translation ")));
+            assert!(requests
+                .iter()
+                .all(|line| line.contains("provider=translation ")));
             let request_ids: std::collections::HashSet<_> = requests
                 .iter()
                 .map(|line| {
