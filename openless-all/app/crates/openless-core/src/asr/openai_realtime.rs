@@ -75,7 +75,15 @@ impl OpenaiRealtimeASR {
         Ok(Arc::new(Self(StreamingPcm::spawn(
             NAME,
             task_spawner,
-            |commands, cancelled| run(socket, commands, cancelled, partials),
+            |commands, cancelled| {
+                run(
+                    socket,
+                    commands,
+                    cancelled,
+                    partials,
+                    TranscriptProgress::default(),
+                )
+            },
         ))))
     }
 
@@ -143,11 +151,12 @@ async fn run(
     commands: mpsc::Receiver<Command>,
     cancelled: watch::Receiver<Option<String>>,
     partials: Arc<dyn TextStreamSink>,
+    progress: TranscriptProgress,
 ) -> Result<RawTranscript> {
     let result = tokio::select! {
         biased;
         reason = streaming_pcm::cancellation(cancelled, NAME) => Err(anyhow::anyhow!(reason)),
-        result = transcribe(&mut socket, commands, partials) => result,
+        result = transcribe(&mut socket, commands, partials, progress) => result,
     };
     let _ = tokio::time::timeout(Duration::from_secs(1), socket.close(None)).await;
     result
@@ -157,12 +166,12 @@ async fn transcribe(
     socket: &mut Socket,
     mut commands: mpsc::Receiver<Command>,
     partials: Arc<dyn TextStreamSink>,
+    mut progress: TranscriptProgress,
 ) -> Result<RawTranscript> {
     let mut resampler = SpeechResampler::new(16_000, SAMPLE_RATE);
     let mut sent_samples = 0;
     let mut duration_ms = None;
     let mut item_id = None;
-    let mut progress = TranscriptProgress::default();
     let mut next_preview = Instant::now();
     let mut deadline = Instant::now() + Duration::from_secs(600) + FINAL_TIMEOUT;
     loop {
