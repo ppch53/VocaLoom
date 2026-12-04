@@ -416,12 +416,15 @@
     "validationProbe": "asr_silence",
     "staticModels": [
       "fun-asr-realtime",
+      "fun-asr-realtime-2026-02-28",
       "fun-asr-flash-8k-realtime",
+      "fun-asr-flash-8k-realtime-2026-01-28",
       "qwen3-asr-flash-realtime",
       "qwen3-asr-flash-realtime-2026-02-10",
       "qwen3-asr-flash-realtime-2025-10-27",
       "qwen-audio-3.0-asr-flash",
       "fun-asr-flash-2026-06-15",
+      "fun-asr-flash",
       "qwen3-asr-flash",
       "fun-asr",
       "fun-asr-2025-11-07",
@@ -459,7 +462,8 @@
     "validationProbe": "asr_non_silent",
     "staticModels": [
       "qwen-audio-3.0-asr-flash",
-      "fun-asr-flash-2026-06-15"
+      "fun-asr-flash-2026-06-15",
+      "fun-asr-flash"
     ],
     "defaultRequestFormat": null,
     "supportedRequestFormats": []
@@ -531,10 +535,16 @@
     "providerType": "whisper",
     "labelKey": "asrWhisper",
     "defaultEndpoint": "https://api.openai.com/v1",
-    "defaultModel": "whisper-1",
+    "defaultModel": "gpt-transcribe",
     "authRequirement": "api_key",
     "validationProbe": "asr_silence",
-    "staticModels": [],
+    "staticModels": [
+      "gpt-transcribe",
+      "gpt-live-transcribe",
+      "whisper-1",
+      "gpt-4o-transcribe",
+      "gpt-4o-mini-transcribe"
+    ],
     "defaultRequestFormat": null,
     "supportedRequestFormats": []
   },
@@ -634,7 +644,10 @@
     "validationProbe": "asr_silence",
     "staticModels": [
       "gemini-3.5-transcribe",
-      "gemini-3.5-transcribe-live"
+      "gemini-3.5-transcribe-live",
+      "gemini-3.8-live",
+      "gemini-3.8-live-extended-thinking",
+      "gemini-3.1-flash-live-preview"
     ],
     "defaultRequestFormat": null,
     "supportedRequestFormats": []
