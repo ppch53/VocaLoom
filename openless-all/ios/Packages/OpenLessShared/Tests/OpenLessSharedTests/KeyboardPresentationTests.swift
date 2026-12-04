@@ -63,8 +63,8 @@ struct KeyboardPresentationTests {
     let reopened = try JSONDecoder().decode(KeyboardPreferences.self, from: JSONEncoder().encode(saved))
     #expect(reopened.keyboardScale == saved.keyboardScale)
     #expect(KeyboardSizing.panelHeight(width: 430, scale: reopened.keyboardScale) > 184)
-    #expect(KeyboardSizing.panelHeight(width: 800, scale: 1) == 160
-    #expect(KeyboardSizing.maximumWidth == 520))
+    #expect(KeyboardSizing.panelHeight(width: 800, scale: 1) == 160)
+    #expect(KeyboardSizing.maximumWidth == 520)
   }
   @Test func malformedHeightCannotCollapseOrExplodeKeyboard() throws {
     #expect(KeyboardSizing.validScale(.nan) == 1)
