@@ -13,6 +13,7 @@ public struct KeyboardPreferences: Codable, Equatable, Sendable {
   public var language: KeyboardLanguage = .chinese
   public var backgroundKeepAlive = true
   public var automaticRecording = false
+  public var cursorContextEnabled = false
   public var haptics = true
   public var keyboardScale = 1.0
   public var translationOutputLanguage: String?
@@ -30,6 +31,7 @@ public struct KeyboardPreferences: Codable, Equatable, Sendable {
     language = try values.decodeIfPresent(KeyboardLanguage.self, forKey: .language) ?? .chinese
     backgroundKeepAlive = try values.decodeIfPresent(Bool.self, forKey: .backgroundKeepAlive) ?? true
     automaticRecording = try values.decodeIfPresent(Bool.self, forKey: .automaticRecording) ?? false
+    cursorContextEnabled = try values.decodeIfPresent(Bool.self, forKey: .cursorContextEnabled) ?? false
     haptics = try values.decodeIfPresent(Bool.self, forKey: .haptics) ?? true
     keyboardScale = KeyboardSizing.validScale(try values.decodeIfPresent(Double.self, forKey: .keyboardScale) ?? 1)
     translationOutputLanguage = try values.decodeIfPresent(String.self, forKey: .translationOutputLanguage)
@@ -76,6 +78,7 @@ public struct VoiceCommand: Codable, Equatable, Sendable {
   public var previewID: UUID?
   public var vocabularyDecision: VocabularyDecision?
   public var automaticStart: Bool?
+  public var contextToken: UUID?
   public var deferredSpaceVoice: Bool?
   public var spaceVoiceFinish: SpaceVoiceFinish?
 
@@ -118,6 +121,7 @@ public struct InsertionRequest: Codable, Equatable, Sendable {
   }
 }
 public struct VoiceSnapshot: Codable, Equatable, Sendable {
+  public var contextEndpoint: VolatileContextEndpoint?
   public var schemaVersion = 2
   public var hostEpoch: UUID
   public var sessionID: UUID?

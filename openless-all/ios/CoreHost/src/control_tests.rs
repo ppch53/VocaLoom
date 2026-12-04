@@ -607,6 +607,7 @@ fn rewrite_uses_core_selection_prompt_and_returns_preview_without_insertion() {
         backend,
         broker,
         admission: Mutex::new(None),
+        scene_history: Mutex::new(Default::default()),
         executor: runtime.handle().clone(),
         developer_mode: true,
         translation_directory: directory.path().into(),

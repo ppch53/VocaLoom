@@ -5,6 +5,11 @@ import UIKit
 struct SettingsView: View {
   @ObservedObject var controller: AppController
   var onOpenStyles: (() -> Void)? = nil
+  private enum ContextPermission: String, Identifiable {
+    case cursor, clipboard
+    var id: String { rawValue }
+  }
+  @State private var contextPermission: ContextPermission?
   @State private var query = ""
   @State private var showDeveloperUnlock = false
   @StateObject private var profile: AccountSettings
@@ -59,6 +64,18 @@ struct SettingsView: View {
           SettingsLabel("界面语言与外观", symbol: "paintbrush")
         }.accessibilityIdentifier("openInterfacePreferences")
       }
+      }
+      if matches("上下文 光标 剪贴板 隐私 context cursor clipboard privacy") {
+        Section("听写上下文") {
+          Toggle("光标上下文", isOn: Binding(get: { controller.preferences.cursorContextEnabled }, set: { enabled in
+            if enabled { contextPermission = .cursor }
+            else { controller.preferences.cursorContextEnabled = false }
+          })).accessibilityIdentifier("cursorContextToggle")
+          Toggle("剪贴板上下文", isOn: Binding(get: { controller.clipboardContextEnabled }, set: { enabled in
+            if enabled { contextPermission = .clipboard }
+            else { controller.clipboardContextEnabled = false }
+          })).accessibilityIdentifier("clipboardContextToggle")
+        }
       }
       if matches("账户 账号 登录 GitHub 同步 account profile") {
       Section {
@@ -129,6 +146,17 @@ struct SettingsView: View {
     .task(id: controller.styleLibraryCore.map(ObjectIdentifier.init)) {
       profile.connect(controller.styleLibraryCore)
       await profile.load()
+    }
+    .alert(item: $contextPermission) { permission in
+      Alert(title: Text(permission == .cursor ? "允许光标上下文？" : "允许剪贴板上下文？"),
+        message: Text(permission == .cursor
+          ? "当前所选模型服务会收到光标附近的文字，以及在同一输入框中连续完成的听写。"
+          : "当前所选模型服务会收到你在概览中主动粘贴并通过敏感过滤的文字，仅用于下一次听写。"),
+        primaryButton: .default(Text("允许")) {
+          if permission == .cursor { controller.preferences.cursorContextEnabled = true }
+          else { controller.clipboardContextEnabled = true }
+        },
+        secondaryButton: .cancel(Text("取消")))
     }
     .alert(controller.developerMode ? "退出开发者模式？" : "开启开发者模式？", isPresented: $showDeveloperUnlock) {
       Button("取消", role: .cancel) {}

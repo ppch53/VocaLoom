@@ -1029,3 +1029,14 @@
 "VocaLoom 录音开关" = "VocaLoom Recording";
 "VocaLoom 录音" = "VocaLoom Recording";
 "用地球键切回系统键盘打字" = "Use the Globe key to switch to the system keyboard for typing.";
+"已忽略敏感或无效的剪贴板内容。" = "Sensitive or invalid clipboard content was ignored.";
+"已添加剪贴板上下文，仅用于下一次听写。" = "Clipboard context added for the next dictation.";
+"剪贴板上下文" = "Clipboard context";
+"上下文 光标 剪贴板 隐私 context cursor clipboard privacy" = "dictation context caret clipboard privacy";
+"听写上下文" = "Dictation context";
+"光标上下文" = "Cursor context";
+"允许光标上下文？" = "Allow cursor context?";
+"允许剪贴板上下文？" = "Allow clipboard context?";
+"当前所选模型服务会收到光标附近的文字，以及在同一输入框中连续完成的听写。" = "The selected model service will receive text near the cursor and consecutive dictations completed in the same field.";
+"当前所选模型服务会收到你在概览中主动粘贴并通过敏感过滤的文字，仅用于下一次听写。" = "The selected model service will receive the text you explicitly paste on the Overview page after it passes the sensitivity filter. This applies to the next dictation.";
+"允许" = "Allow";

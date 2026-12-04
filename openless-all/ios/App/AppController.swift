@@ -19,6 +19,12 @@ final class AppController: ObservableObject {
         errorMessage = error.localizedDescription
       }
       SharedContainer.post(SharedContainer.stateNotification)
+      if oldValue.cursorContextEnabled && !preferences.cursorContextEnabled {
+        contextReceiver?.clear()
+        if active?.hasCursorContext == true { cancel() }
+        core?.command(["operation": "clearSceneContext"])
+        publish(force: true)
+      }
       if oldValue.backgroundKeepAlive != preferences.backgroundKeepAlive {
         if preferences.backgroundKeepAlive {
           if keyboardAudio.hasActivationIntent {
@@ -36,6 +42,19 @@ final class AppController: ObservableObject {
   @Published var snapshot = VoiceSnapshot(hostEpoch: UUID())
   @Published var pending: [InsertionRequest] = []
   @Published var resultText = ""
+  @Published var clipboardContextEnabled = UserDefaults.standard.bool(forKey: "ol.ios.clipboardContextEnabled") {
+    didSet {
+      UserDefaults.standard.set(clipboardContextEnabled, forKey: "ol.ios.clipboardContextEnabled")
+      if !clipboardContextEnabled {
+        clearClipboardContext()
+        if active?.hasClipboardContext == true { cancel() }
+      }
+    }
+  }
+  @Published private(set) var clipboardContextNotice: String?
+  private var clipboardContext: ClipboardContext?
+  private var clipboardExpiryTask: Task<Void, Never>?
+  private var contextReceiver: VolatileKeyboardContext.Receiver?
   @Published var keyboardTestText = ""
   @Published var errorMessage: String?
   @Published var coreReady = false
@@ -132,6 +151,8 @@ final class AppController: ObservableObject {
     var activationID: UUID?
     var systemAuthorized = false
     var audioGeneration: UUID?
+    var hasCursorContext = false
+    var hasClipboardContext = false
     var spaceDelivery: SpaceVoiceDeliveryState?
     var spaceTranslationTargets: Set<String> = []
     var coreFinished = false
@@ -154,6 +175,7 @@ final class AppController: ObservableObject {
     }
     do {
       mailbox = try SharedContainer.openMailbox()
+      contextReceiver = VolatileKeyboardContext.Receiver()
       groupAvailable = true
       if let saved = try mailbox?.value(
         KeyboardPreferences.self, for: SharedContract.preferencesKey), saved.version == 1
@@ -204,7 +226,9 @@ final class AppController: ObservableObject {
       MainActor.assumeIsolated {
         guard let self else { return }
         self.cancelDeferredKeyboardStart()
-        if self.active?.target != nil { self.cancel() }
+        self.clearClipboardContext()
+        self.contextReceiver?.clear()
+        if self.active?.target != nil || self.active?.hasClipboardContext == true { self.cancel() }
       }
     })
     startTask = Task { await loadCore() }
@@ -392,6 +416,10 @@ final class AppController: ObservableObject {
       foreground, UIApplication.shared.applicationState.rawValue,
       automaticReturnID?.uuidString ?? "nil", keyboardAudio.diagnosticReport)
     inForeground = foreground
+    if !foreground {
+      clearClipboardContext()
+      if active?.hasClipboardContext == true { cancel() }
+    }
     keyboardAudio.foregroundChanged()
     if preferences.backgroundKeepAlive, keyboardAudio.hasActivationIntent {
       keepAlive.foregroundChanged(foreground)
@@ -415,6 +443,28 @@ final class AppController: ObservableObject {
     publish(force: true)
   }
   func start() { begin(client: UUID(), target: nil, language: preferences.language) }
+
+  func acceptClipboardContext(_ items: [String]) {
+    guard clipboardContextEnabled, inForeground, active == nil else { return }
+    clearClipboardContext()
+    guard let text = ClipboardContextFilter.text(from: items) else {
+      clipboardContextNotice = "已忽略敏感或无效的剪贴板内容。"
+      return
+    }
+    clipboardContext = ClipboardContext(text: text, uptime: ProcessInfo.processInfo.systemUptime)
+    clipboardContextNotice = "已添加剪贴板上下文，仅用于下一次听写。"
+    clipboardExpiryTask = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(60)) } catch { return }
+      self?.clearClipboardContext()
+    }
+  }
+
+  func clearClipboardContext() {
+    clipboardContext = nil
+    clipboardContextNotice = nil
+    clipboardExpiryTask?.cancel()
+    clipboardExpiryTask = nil
+  }
 
   /// Invoked only by the system's user-operated recording control. The intent
   /// stays alive until real capture arrives; a successful command enqueue is
@@ -555,9 +605,22 @@ final class AppController: ObservableObject {
       guard target != nil, activation == nil, frozenStart?.intent.kind == .dictation,
         snapshot.capabilities?.supportsSpaceVoice == true else { return }
     }
+    var context: [String: Any] = [:]
+    if preferences.cursorContextEnabled, let command, let token = command.contextToken, let target,
+      let packet = contextReceiver?.take(token: token, session: client, epoch: snapshot.hostEpoch, target: target) {
+      context["cursor"] = ["before": packet.cursor.before, "after": packet.cursor.after,
+        "scene": packet.cursor.scene.uuidString]
+    }
+    if clipboardContextEnabled, inForeground, target == nil, command == nil, activation == nil,
+      let clipboardContext, let remaining = clipboardContext.remaining(at: ProcessInfo.processInfo.systemUptime) {
+      context["clipboard"] = ["text": clipboardContext.text, "validForMs": Int(remaining * 1_000)]
+      clearClipboardContext()
+    }
     active = ActiveSession(client: client, target: target, language: language, voiceStart: frozenStart,
       activationID: activation?.id, systemAuthorized: systemRecordingAdmission == client,
       audioGeneration: keyboardAudio.generation)
+    active?.hasCursorContext = context["cursor"] != nil
+    active?.hasClipboardContext = context["clipboard"] != nil
     if deferredSpace {
       active?.spaceDelivery = SpaceVoiceDeliveryState()
       if snapshot.capabilities?.canTranslate == true {
@@ -600,6 +663,7 @@ final class AppController: ObservableObject {
     if let intent = frozenStart?.intent,
       let data = try? JSONEncoder().encode(intent),
       let value = try? JSONSerialization.jsonObject(with: data) { request["intent"] = value }
+    if !context.isEmpty { request["context"] = context }
     if !core.command(request) {
       active = nil
       snapshot.phase = .error
@@ -678,6 +742,7 @@ final class AppController: ObservableObject {
     core?.command(["operation": "stop", "clientSessionID": active.client.uuidString])
   }
   func cancel() {
+    clearClipboardContext()
     spaceProcessingTask?.cancel(); spaceProcessingTask = nil
     endProcessingBackgroundTime()
     if deferredKeyboardCommand != nil { cancelDeferredKeyboardStart(); return }
@@ -1440,6 +1505,7 @@ final class AppController: ObservableObject {
     guard force || now.timeIntervalSince(lastPublish) >= 0.1 else { return }
     lastPublish = now
     snapshot.updatedAt = now
+    snapshot.contextEndpoint = preferences.cursorContextEnabled ? contextReceiver?.endpoint : nil
     snapshot.backgroundReady = activeBackgroundAudio || backgroundVoiceReady
     snapshot.backgroundRecovering = keyboardAudio.hasActivationIntent && keepAlive.isRecovering
     snapshot.inForeground = inForeground

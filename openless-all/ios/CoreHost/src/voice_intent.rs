@@ -32,6 +32,7 @@ pub(super) struct Execution {
     ready: tokio::sync::Notify,
     started: Mutex<(bool, Option<SessionId>)>,
     compose: Mutex<Option<Arc<PreparedVoiceCompose>>>,
+    scene: Mutex<Option<dictation_input_context::Scene>>,
 }
 impl Execution {
     fn set_started(&self, session: Option<SessionId>) {
@@ -178,6 +179,7 @@ impl Host {
         client: Uuid,
         insert: bool,
         intent: Option<VoiceIntent>,
+        input_context: dictation_input_context::InputContext,
     ) -> Result<(), BackendError> {
         let execution = Arc::new(Execution {
             intent,
@@ -204,7 +206,16 @@ impl Host {
                     *execution.compose.lock().unwrap() = Some(compose);
                 }
                 if !owner.owns_execution(client, &execution) { execution.cancel_compose(); return Err(cancelled()); }
-                owner.backend.start_dictation_with_options(options).await
+                let style = options.style_pack_id.clone()
+                    .unwrap_or_else(|| owner.backend.get_preferences().active_style_pack_id);
+                let translation = options.translation_target_language.clone();
+                let vocabulary = owner.backend.decoder_hint_phrases();
+                let (context, reader, scene) = input_context.prepare(
+                    &mut owner.scene_history.lock().unwrap(), &vocabulary, style, translation,
+                    insert && !help_write, !insert && !help_write,
+                );
+                *execution.scene.lock().unwrap() = scene;
+                owner.backend.start_dictation_with_ios_context(options, context, reader).await
             }.await;
             // Publish cleanup ownership before the started callback. A reentrant
             // cancel must not mistake an already-started Core session for a
@@ -258,6 +269,9 @@ impl Host {
                         "preview":{"sessionID":session.to_string(),"text":preview.text,
                             "providerType":preview.provider_type,"model":preview.model,"promptKind":preview.prompt_kind}}))
                 } else {
+                    if let Some(scene) = execution.scene.lock().unwrap().as_ref() {
+                        owner.scene_history.lock().unwrap().record(scene, &result, std::time::Instant::now());
+                    }
                     let mut event = json!({"kind":"completed","clientSessionID":client,"result":result});
                     if let Some(intent) = &execution.intent { event["intent"] = json!(intent); }
                     Ok(event)

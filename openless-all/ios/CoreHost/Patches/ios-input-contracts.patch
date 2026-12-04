@@ -1,8 +1,24 @@
 diff --git a/crates/openless-core/src/api.rs b/crates/openless-core/src/api.rs
-index 34c84b6..45cfd4b 100644
+index 4a617a31..958c256f 100644
 --- a/crates/openless-core/src/api.rs
 +++ b/crates/openless-core/src/api.rs
-@@ -2604,6 +2604,8 @@ pub struct AsrUsage {
+@@ -138,7 +138,15 @@ enum DictationContextPurpose {
+     QaVoice,
+ }
+ 
++/// Volatile iOS context whose turns have been admitted by the native host.
++pub struct IosDictationContext {
++    pub cursor_context: Option<String>,
++    pub prior_turns: Vec<crate::dictation_context::PolishHistoryTurn>,
++    pub recent_session_terms: Vec<String>,
++}
++
+ struct DictationReservation {
++    ios_context: Option<IosDictationContext>,
+     session_id: SessionId,
+     resources: Arc<crate::voice_session::VoiceResourceHold>,
+     inserter: Arc<dyn TextInserter>,
+@@ -2604,6 +2612,8 @@ pub struct AsrUsage {
      pub last_local: Option<bool>,
  }
  
@@ -11,7 +27,7 @@ index 34c84b6..45cfd4b 100644
  pub struct OpenLessBackend {
      config: BackendConfig,
      startup_error: Option<BackendError>,
-@@ -2657,7 +2659,7 @@ pub struct OpenLessBackend {
+@@ -2658,7 +2668,7 @@ pub struct OpenLessBackend {
      /// capture can be collected at the stop boundary. Mirrors
      /// `voice_activation_session`: a slot, not a per-session map, because a
      /// second dictation can never overlap the first on one instance.
@@ -20,7 +36,63 @@ index 34c84b6..45cfd4b 100644
  }
  
  struct VoiceActivationHandoffGuard {
-@@ -13331,6 +13333,48 @@ mod tests {
+@@ -8284,6 +8294,7 @@ impl OpenLessBackend {
+             .expect("dictation host context lock poisoned") =
+             Some((session_id, Arc::clone(&host_context)));
+         Ok(DictationReservation {
++            ios_context: None,
+             session_id,
+             resources: starting_resources,
+             inserter,
+@@ -8302,12 +8313,31 @@ impl OpenLessBackend {
+         self.start_reserved_dictation(reservation, options).await
+     }
+ 
++    /// Use the same Core lifecycle with context scoped to this iOS recording.
++    pub async fn start_dictation_with_ios_context(
++        &self,
++        options: DictationStartOptions,
++        context: IosDictationContext,
++        reader: Arc<dyn HostContextAdapter>,
++    ) -> Result<SessionId, BackendError> {
++        let mut reservation =
++            self.reserve_dictation_session(options.insert_text, options.output_target, None)?;
++        reservation.ios_context = Some(context);
++        reservation.host_context = Arc::clone(&reader);
++        *self
++            .dictation_host_context
++            .lock()
++            .expect("dictation host context lock poisoned") = Some((reservation.session_id, reader));
++        self.start_reserved_dictation(reservation, options).await
++    }
++
+     async fn start_reserved_dictation(
+         &self,
+         reservation: DictationReservation,
+         options: DictationStartOptions,
+     ) -> Result<SessionId, BackendError> {
+         let DictationReservation {
++            ios_context,
+             session_id,
+             resources: starting_resources,
+             inserter,
+@@ -8330,7 +8360,14 @@ impl OpenLessBackend {
+             )
+             .await
+         {
+-            Ok(context) => Arc::new(context),
++            Ok(mut context) => {
++                if let Some(ios) = ios_context {
++                    context.polish.cursor_context = ios.cursor_context;
++                    context.polish.prior_turns = ios.prior_turns;
++                    context.polish.recent_session_terms = ios.recent_session_terms;
++                }
++                Arc::new(context)
++            }
+             Err(error) => {
+                 self.schedule_pending_audio_capture_discard(pending_capture.take());
+                 self.mark_dictation_failed(session_id, &error);
+@@ -13390,6 +13427,48 @@ mod tests {
          let _ = std::fs::remove_dir_all(data_dir);
      }
  

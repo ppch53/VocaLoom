@@ -73,6 +73,8 @@ final class KeyboardViewController: UIInputViewController {
     static let delay: TimeInterval = 0.38
     static let interval: TimeInterval = 0.07
   }
+  private var contextContinuity = KeyboardContextContinuity()
+  private var cursorCapture: KeyboardCursorContext?
   private var automaticStart = false
   private var automaticStartDocument: UUID?
   private var notice: String?
@@ -133,6 +135,7 @@ final class KeyboardViewController: UIInputViewController {
     keyboardIsVisible = false
     stopForDestinationChange()
     undoRecord = nil
+    contextContinuity.reset()
     automaticStartDocument = nil
     endDelete()
     idleHeartbeat?.invalidate()
@@ -171,6 +174,7 @@ final class KeyboardViewController: UIInputViewController {
       stopForDestinationChange()
       lastDocumentID = nil
       undoRecord = nil
+      contextContinuity.reset()
       refreshVoice()
       return
     }
@@ -186,6 +190,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     let newlyAttached = lastDocumentID != documentID
     if newlyAttached {
+      contextContinuity.reset()
       endDelete()
       lastDocumentID = documentID
     }
@@ -593,6 +598,8 @@ final class KeyboardViewController: UIInputViewController {
       startVoice(kind: .dictation)
     case .stop, .cancel:
       if action == .cancel {
+        cursorCapture = nil
+        contextContinuity.reset()
         voiceProgress.reset()
       }
       // Host resolution may complete after the user cancels preparation.
@@ -661,6 +668,15 @@ final class KeyboardViewController: UIInputViewController {
     // Freeze the destination before yielding to UIKit: a tap must never migrate
     // to a field selected before the asynchronous handshake callback runs.
     let requestedTarget = target
+    cursorCapture = nil
+    if intent.kind != .helpWrite, preferences.cursorContextEnabled,
+      textDocumentProxy.isSecureTextEntry == false, !isSensitiveInput, let requestedTarget {
+      cursorCapture = contextContinuity.capture(document: requestedTarget.documentID,
+        before: textDocumentProxy.documentContextBeforeInput, after: textDocumentProxy.documentContextAfterInput,
+        uptime: ProcessInfo.processInfo.systemUptime)
+    } else {
+      contextContinuity.reset()
+    }
     let client = UUID()
     NSLog("OPENLESS_START_REQUEST id=%@ kind=%@ target=%@ fresh=%d backgroundReady=%d",
       client.uuidString, intent.kind.rawValue, requestedTarget?.documentID.uuidString ?? "nil",
@@ -731,6 +747,7 @@ final class KeyboardViewController: UIInputViewController {
     pendingStart = nil; activeClient = nil; activeHostActivationID = nil
     activeTarget = nil; activeStart = nil; activeHostEpoch = nil
     localPhase = .inactive
+    cursorCapture = nil
     notice = message
     refreshVoice()
   }
@@ -874,6 +891,14 @@ final class KeyboardViewController: UIInputViewController {
       target: target, language: activeStart?.language ?? preferences.language)
     command.previewID = previewID
     if kind == .start, automaticStart { command.automaticStart = true }
+    if kind == .start, let cursorCapture, let session, let endpoint = snapshot.contextEndpoint,
+      preferences.cursorContextEnabled, !isSensitiveInput {
+      let token = UUID()
+      let packet = VolatileKeyboardContext.Packet(token: token, session: session,
+        epoch: snapshot.hostEpoch, target: target, expires: Date().addingTimeInterval(5), cursor: cursorCapture)
+      if VolatileKeyboardContext.send(packet, to: endpoint) { command.contextToken = token }
+      else { self.cursorCapture = nil }
+    }
     if kind == .start || kind == .confirmGeneratedPreview {
       guard let start = activeStart, start.attachMetadata(to: &command) else {
         notice = "语音配置尚未就绪，请在主应用刷新后重试。"
@@ -931,6 +956,10 @@ final class KeyboardViewController: UIInputViewController {
         KeyboardPreferences.self, for: SharedContract.preferencesKey), saved.version == 1,
         saved != preferences
       {
+        if !saved.cursorContextEnabled {
+          cursorCapture = nil
+          contextContinuity.reset()
+        }
         if automaticStart && activeClient != nil && !saved.automaticRecording {
           stopForDestinationChange()
         }
@@ -1012,6 +1041,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         if [.done, .cancelled, .error].contains(next.phase), pendingGeneratedPreview == nil {
           activeStart = nil
+          cursorCapture = nil
           automaticStart = false
           activeHostEpoch = nil
           activeClient = nil; activeHostActivationID = nil
@@ -1076,13 +1106,22 @@ final class KeyboardViewController: UIInputViewController {
     localPhase = .done
     do {
       try mailbox.acknowledgeInsertion(claimed.id)
+      if let context = cursorCapture, preferences.cursorContextEnabled, !replacedSelection {
+        contextContinuity.acknowledge(document: claimed.target.documentID, scene: context.scene,
+          before: textDocumentProxy.documentContextBeforeInput, after: textDocumentProxy.documentContextAfterInput,
+          uptime: ProcessInfo.processInfo.systemUptime)
+      } else {
+        contextContinuity.reset()
+      }
       receipt(claimed, state: .submitted)
     } catch {
       try? mailbox.revokeInsertion(claimed.id)
       localPhase = .error
       notice = "文字可能已写入，但回执未保存；请核对输入框，不会自动重试。"
       receipt(claimed, state: .uncertain)
+      contextContinuity.reset()
     }
+    cursorCapture = nil
     return true
   }
 
@@ -1177,6 +1216,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func stopForDestinationChange() {
     voiceProgress.reset()
+    cursorCapture = nil
     NSLog("OPENLESS_DESTINATION detach client=%@ pending=%d hostActivation=%d backgroundReady=%d",
       activeClient?.uuidString ?? "nil", pendingStart != nil, activeHostActivationID != nil, snapshot.backgroundReady)
     foregroundHandoffID = nil
@@ -1205,6 +1245,7 @@ final class KeyboardViewController: UIInputViewController {
     pendingStart = nil; activeClient = nil; activeHostActivationID = nil
     activeTarget = nil; activeStart = nil; activeHostEpoch = nil
     localPhase = .inactive
+    cursorCapture = nil
     requestForegroundVoice(intent)
   }
 

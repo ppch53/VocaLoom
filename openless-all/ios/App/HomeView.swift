@@ -141,6 +141,22 @@ struct HomeView: View {
 
         voiceCard
 
+        if controller.clipboardContextEnabled {
+          HStack(spacing: 12) {
+            if let notice = controller.clipboardContextNotice {
+              Text(LocalizedStringKey(notice)).font(.footnote).foregroundStyle(.secondary)
+              Spacer(minLength: 4)
+              Button("移除") { controller.clearClipboardContext() }.buttonStyle(.bordered)
+            } else {
+              Text("剪贴板上下文").font(.footnote)
+              Spacer(minLength: 4)
+              ClipboardContextPasteControl(onPaste: controller.acceptClipboardContext)
+                .frame(width: 110, height: 44)
+                .disabled(phase.isBusy)
+            }
+          }.productCard(padding: 12)
+        }
+
         if controller.errorMessage != nil {
           VStack(alignment: .leading, spacing: 12) {
             Label(controller.speechAuthorizationDenied ? "请允许麦克风访问" : "语音暂时不可用，请重试。", systemImage: "exclamationmark.circle")
@@ -190,5 +206,6 @@ struct HomeView: View {
         do { try await Task.sleep(for: .seconds(2)) } catch { return }
         copied = false
       }
+    .onDisappear { controller.clearClipboardContext() }
   }
 }

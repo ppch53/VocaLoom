@@ -10,6 +10,7 @@ use openless_core::{
     SharedCloudTextPolisher, SharedCloudTranscriptionEngine, SharedOmniDictationEngine,
     SHARED_CLOUD_ASR_PROVIDER_TYPES, SHARED_CLOUD_LLM_PROVIDER_TYPES, SHARED_OMNI_PROVIDER_TYPES,
 };
+mod dictation_input_context;
 mod account_sync;
 mod control;
 mod credentials;
@@ -333,6 +334,8 @@ enum Command {
         insert: bool,
         #[serde(default)]
         intent: Option<voice_intent::VoiceIntent>,
+        #[serde(default)]
+        context: dictation_input_context::InputContext,
     },
     Stop {
         #[serde(rename = "clientSessionID")]
@@ -344,6 +347,7 @@ enum Command {
     },
     History,
     ClearHistory,
+    ClearSceneContext,
     #[cfg(test)]
     Transcript {
         #[serde(rename = "sessionID")]
@@ -362,6 +366,7 @@ struct Host {
     backend: Arc<OpenLessBackend>,
     broker: Arc<Broker>,
     admission: Mutex<Option<Admission>>,
+    scene_history: Mutex<dictation_input_context::SceneHistory>,
     executor: Handle,
     developer_mode: bool,
     translation_directory: PathBuf,
@@ -399,7 +404,8 @@ impl Host {
     }
     fn dispatch(self: &Arc<Self>, command: Command) -> Result<(), BackendError> {
         match command {
-            Command::Start { client, insert, intent } => self.start_voice(client, insert, intent)?,
+            Command::Start { client, insert, intent, context } => self.start_voice(client, insert, intent, context)?,
+            Command::ClearSceneContext => self.scene_history.lock().unwrap().clear(),
             Command::Stop { client } => self.stop_voice(client)?,
             Command::Cancel { client } => self.cancel_voice(client)?,
             Command::History => {
@@ -621,6 +627,7 @@ fn create_with_marketplace(
         backend,
         broker,
         admission: Mutex::new(None),
+        scene_history: Mutex::new(Default::default()),
         executor: runtime.handle().clone(),
         developer_mode,
         translation_directory,
