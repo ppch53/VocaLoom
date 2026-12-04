@@ -6,22 +6,42 @@ import OpenLessShared
 /// One-shot encrypted datagrams over loopback. The mailbox carries only the
 /// endpoint and a rendezvous token. Packet bodies stay in sockets and memory.
 enum VolatileKeyboardContext {
-  struct Packet: Codable {
+  protocol Message: Codable {
+    var token: UUID { get }
+    var session: UUID { get }
+    var epoch: UUID { get }
+    var target: InputTarget { get }
+    var expires: Date { get }
+  }
+
+  struct Packet: Message {
     let token: UUID
     let session: UUID
     let epoch: UUID
     let target: InputTarget
     let expires: Date
-    let cursor: KeyboardCursorContext
+    let cursor: KeyboardCursorContext?
+    var returnEdit: ReturnEdit? = nil
+    var replyEndpoint: VolatileContextEndpoint? = nil
+  }
+
+  struct LearningReply: Message {
+    let token: UUID
+    let session: UUID
+    let epoch: UUID
+    let target: InputTarget
+    let expires: Date
+    let words: [KeyboardLearnedWord]
   }
 
   static let maximumPacket = 12 * 1024
 
-  @MainActor final class Receiver {
+  @MainActor final class Receiver<Payload: Message> {
     let endpoint: VolatileContextEndpoint
     private let descriptor: Int32
     private let source: DispatchSourceRead
-    private var pending: [UUID: Packet] = [:]
+    private var pending: [UUID: Payload] = [:]
+    var onMessage: (() -> Void)?
     private var consumed: [UUID: Date] = [:]
 
     init?() {
@@ -42,19 +62,32 @@ enum VolatileKeyboardContext {
       endpoint = VolatileContextEndpoint(port: UInt16(bigEndian: local.sin_port), key: key)
       self.descriptor = descriptor
       source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: .main)
-      source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.drain() } }
+      source.setEventHandler { [weak self] in
+        MainActor.assumeIsolated {
+          self?.drain()
+          self?.onMessage?()
+        }
+      }
       source.setCancelHandler { Darwin.close(descriptor) }
       source.resume()
     }
 
     isolated deinit { source.cancel() }
 
-    func take(token: UUID, session: UUID, epoch: UUID, target: InputTarget) -> Packet? {
+    func take(token: UUID, session: UUID, epoch: UUID, target: InputTarget) -> Payload? {
       drain()
       guard let packet = pending.removeValue(forKey: token), packet.expires > Date() else { return nil }
       consumed[token] = packet.expires
       guard packet.session == session, packet.epoch == epoch, packet.target == target else { return nil }
       return packet
+    }
+
+    func takeMessages() -> [Payload] {
+      drain()
+      let messages = Array(pending.values)
+      for message in messages { consumed[message.token] = message.expires }
+      clear()
+      return messages
     }
 
     func clear() { pending.removeAll(keepingCapacity: true) }
@@ -72,7 +105,7 @@ enum VolatileKeyboardContext {
         guard count < maximumPacket, pending.count < 8,
           let box = try? ChaChaPoly.SealedBox(combined: Data(bytes.prefix(count))),
           let body = try? ChaChaPoly.open(box, using: SymmetricKey(data: endpoint.key)),
-          let packet = try? JSONDecoder().decode(Packet.self, from: body),
+          let packet = try? JSONDecoder().decode(Payload.self, from: body),
           consumed[packet.token] == nil, packet.expires > now,
           packet.expires.timeIntervalSince(now) <= 6 else { continue }
         pending[packet.token] = packet
@@ -87,7 +120,7 @@ enum VolatileKeyboardContext {
     }
   }
 
-  static func send(_ packet: Packet, to endpoint: VolatileContextEndpoint) -> Bool {
+  static func send<Payload: Message>(_ packet: Payload, to endpoint: VolatileContextEndpoint) -> Bool {
     guard endpoint.port != 0, endpoint.key.count == 32,
       let body = try? JSONEncoder().encode(packet),
       let box = try? ChaChaPoly.seal(body, using: SymmetricKey(data: endpoint.key)),

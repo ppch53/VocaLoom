@@ -205,6 +205,12 @@ pub(crate) fn confirm_explicit_edit(
     Ok(true)
 }
 
+pub(crate) fn reconcile_confirmations(
+    backend: &OpenLessBackend, directory: &Path,
+) -> Result<(), BackendError> {
+    Ledger::load(directory)?.reconcile(&backend.list_vocabulary()?, directory)
+}
+
 /// Main-App only, under Host control admission. No keyboard may call Core or
 /// directly write the private metadata file. Missing/corrupt metadata fails closed.
 pub(crate) fn execute(

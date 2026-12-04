@@ -25,6 +25,10 @@ final class AppController: ObservableObject {
         core?.command(["operation": "clearSceneContext"])
         publish(force: true)
       }
+      if oldValue.returnEditLearning && !preferences.returnEditLearning {
+        learningRoute = nil
+        core?.command(["operation": "clearReturnLearning"])
+      }
       if oldValue.backgroundKeepAlive != preferences.backgroundKeepAlive {
         if preferences.backgroundKeepAlive {
           if keyboardAudio.hasActivationIntent {
@@ -54,7 +58,14 @@ final class AppController: ObservableObject {
   @Published private(set) var clipboardContextNotice: String?
   private var clipboardContext: ClipboardContext?
   private var clipboardExpiryTask: Task<Void, Never>?
-  private var contextReceiver: VolatileKeyboardContext.Receiver?
+  private var contextReceiver: VolatileKeyboardContext.Receiver<VolatileKeyboardContext.Packet>?
+  private struct LearningRoute {
+    let session: UUID
+    let target: InputTarget
+    let endpoint: VolatileContextEndpoint
+    var expires = Date().addingTimeInterval(45)
+  }
+  private var learningRoute: LearningRoute?
   @Published var keyboardTestText = ""
   @Published var errorMessage: String?
   @Published var coreReady = false
@@ -175,7 +186,7 @@ final class AppController: ObservableObject {
     }
     do {
       mailbox = try SharedContainer.openMailbox()
-      contextReceiver = VolatileKeyboardContext.Receiver()
+      contextReceiver = VolatileKeyboardContext.Receiver<VolatileKeyboardContext.Packet>()
       groupAvailable = true
       if let saved = try mailbox?.value(
         KeyboardPreferences.self, for: SharedContract.preferencesKey), saved.version == 1
@@ -228,6 +239,8 @@ final class AppController: ObservableObject {
         self.cancelDeferredKeyboardStart()
         self.clearClipboardContext()
         self.contextReceiver?.clear()
+        self.learningRoute = nil
+        self.core?.command(["operation": "clearReturnLearning"])
         if self.active?.target != nil || self.active?.hasClipboardContext == true { self.cancel() }
       }
     })
@@ -606,10 +619,20 @@ final class AppController: ObservableObject {
         snapshot.capabilities?.supportsSpaceVoice == true else { return }
     }
     var context: [String: Any] = [:]
-    if preferences.cursorContextEnabled, let command, let token = command.contextToken, let target,
+    learningRoute = nil
+    if let command, let token = command.contextToken, let target,
       let packet = contextReceiver?.take(token: token, session: client, epoch: snapshot.hostEpoch, target: target) {
-      context["cursor"] = ["before": packet.cursor.before, "after": packet.cursor.after,
-        "scene": packet.cursor.scene.uuidString]
+      if preferences.cursorContextEnabled, let cursor = packet.cursor {
+        context["cursor"] = ["before": cursor.before, "after": cursor.after, "scene": cursor.scene.uuidString]
+      }
+      if preferences.returnEditLearning, let edit = packet.returnEdit, let endpoint = packet.replyEndpoint,
+        let receipt = try? mailbox?.insertion(edit.receipt), receipt.state == .submitted,
+        receipt.target.documentID == target.documentID, receipt.text == edit.original,
+        abs(Date().timeIntervalSince(receipt.createdAt)) <= 300 {
+        context["returnEdit"] = ["receipt": edit.receipt.uuidString,
+          "original": edit.original, "edited": edit.edited]
+        learningRoute = LearningRoute(session: client, target: target, endpoint: endpoint)
+      }
     }
     if clipboardContextEnabled, inForeground, target == nil, command == nil, activation == nil,
       let clipboardContext, let remaining = clipboardContext.remaining(at: ProcessInfo.processInfo.systemUptime) {
@@ -886,6 +909,8 @@ final class AppController: ObservableObject {
             }
             if active?.client == command.sessionID,
               active?.target == command.target || active?.activationID == command.sessionID { cancel() }
+          case .learnedWord:
+            applyLearnedWord(command)
           case .vocabularyDecision:
             guard active == nil, let decision = command.vocabularyDecision, let vocabularyBridge else { continue }
             Task {
@@ -940,8 +965,41 @@ final class AppController: ObservableObject {
     try? insertionDelivery.finish(sessionID: sessionID, mailbox: mailbox)
   }
 
+  private func publishLearnedWords(_ words: [KeyboardLearnedWord], for session: UUID) {
+    guard preferences.returnEditLearning, let route = learningRoute, route.session == session,
+      Date() < route.expires, !words.isEmpty else { return }
+    let packet = VolatileKeyboardContext.LearningReply(token: UUID(), session: session,
+      epoch: snapshot.hostEpoch, target: route.target, expires: Date().addingTimeInterval(5), words: Array(words.prefix(2)))
+    _ = VolatileKeyboardContext.send(packet, to: route.endpoint)
+  }
+
+  private func applyLearnedWord(_ command: VoiceCommand) {
+    guard preferences.returnEditLearning, active == nil, let action = command.learnedWordAction,
+      let session = command.sessionID, let route = learningRoute, route.session == session,
+      route.target.keyboardID == command.target.keyboardID, route.target.documentID == command.target.documentID,
+      Date() < route.expires, let core else { return }
+    Task { [weak self, weak core] in
+      guard let self, let core, self.core === core else { return }
+      do {
+        let accept = action.operation == .accept
+        let data = try await core.control(["action": accept ? "confirmReturnWord" : "undoReturnWord", "id": action.id])
+        if accept, var word = try? JSONDecoder().decode(KeyboardLearnedWord.self, from: data) {
+          word.added = true
+          self.publishLearnedWords([word], for: session)
+        }
+        self.refreshVocabularyBridge()
+      } catch {
+        self.errorMessage = "词条操作未完成。"
+      }
+    }
+  }
+
   private func handle(_ event: CoreEvent) {
     switch event.kind {
+    case "returnLearning":
+      if let session = event.clientSessionID.flatMap(UUID.init(uuidString:)), let words = event.learnedWords {
+        publishLearnedWords(words, for: session)
+      }
     case "preview":
       guard let id = event.sessionID, active?.coreID == id, active?.cancelled == false else { return }
       snapshot.preview = String((event.text ?? "").suffix(1024))
@@ -1505,7 +1563,7 @@ final class AppController: ObservableObject {
     guard force || now.timeIntervalSince(lastPublish) >= 0.1 else { return }
     lastPublish = now
     snapshot.updatedAt = now
-    snapshot.contextEndpoint = preferences.cursorContextEnabled ? contextReceiver?.endpoint : nil
+    snapshot.contextEndpoint = (preferences.cursorContextEnabled || preferences.returnEditLearning) ? contextReceiver?.endpoint : nil
     snapshot.backgroundReady = activeBackgroundAudio || backgroundVoiceReady
     snapshot.backgroundRecovering = keyboardAudio.hasActivationIntent && keepAlive.isRecovering
     snapshot.inForeground = inForeground

@@ -11,6 +11,7 @@ use openless_core::{
     SHARED_CLOUD_ASR_PROVIDER_TYPES, SHARED_CLOUD_LLM_PROVIDER_TYPES, SHARED_OMNI_PROVIDER_TYPES,
 };
 mod dictation_input_context;
+mod return_learning;
 mod account_sync;
 mod control;
 mod credentials;
@@ -348,6 +349,7 @@ enum Command {
     History,
     ClearHistory,
     ClearSceneContext,
+    ClearReturnLearning,
     #[cfg(test)]
     Transcript {
         #[serde(rename = "sessionID")]
@@ -367,6 +369,7 @@ struct Host {
     broker: Arc<Broker>,
     admission: Mutex<Option<Admission>>,
     scene_history: Mutex<dictation_input_context::SceneHistory>,
+    return_learning: Mutex<return_learning::ReturnLearning>,
     executor: Handle,
     developer_mode: bool,
     translation_directory: PathBuf,
@@ -405,6 +408,7 @@ impl Host {
     fn dispatch(self: &Arc<Self>, command: Command) -> Result<(), BackendError> {
         match command {
             Command::Start { client, insert, intent, context } => self.start_voice(client, insert, intent, context)?,
+            Command::ClearReturnLearning => self.return_learning.lock().unwrap().begin(None),
             Command::ClearSceneContext => self.scene_history.lock().unwrap().clear(),
             Command::Stop { client } => self.stop_voice(client)?,
             Command::Cancel { client } => self.cancel_voice(client)?,
@@ -628,6 +632,7 @@ fn create_with_marketplace(
         broker,
         admission: Mutex::new(None),
         scene_history: Mutex::new(Default::default()),
+        return_learning: Mutex::new(Default::default()),
         executor: runtime.handle().clone(),
         developer_mode,
         translation_directory,

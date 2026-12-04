@@ -14,6 +14,7 @@ public struct KeyboardPreferences: Codable, Equatable, Sendable {
   public var backgroundKeepAlive = true
   public var automaticRecording = false
   public var cursorContextEnabled = false
+  public var returnEditLearning = false
   public var haptics = true
   public var keyboardScale = 1.0
   public var translationOutputLanguage: String?
@@ -32,6 +33,7 @@ public struct KeyboardPreferences: Codable, Equatable, Sendable {
     backgroundKeepAlive = try values.decodeIfPresent(Bool.self, forKey: .backgroundKeepAlive) ?? true
     automaticRecording = try values.decodeIfPresent(Bool.self, forKey: .automaticRecording) ?? false
     cursorContextEnabled = try values.decodeIfPresent(Bool.self, forKey: .cursorContextEnabled) ?? false
+    returnEditLearning = try values.decodeIfPresent(Bool.self, forKey: .returnEditLearning) ?? false
     haptics = try values.decodeIfPresent(Bool.self, forKey: .haptics) ?? true
     keyboardScale = KeyboardSizing.validScale(try values.decodeIfPresent(Double.self, forKey: .keyboardScale) ?? 1)
     translationOutputLanguage = try values.decodeIfPresent(String.self, forKey: .translationOutputLanguage)
@@ -45,7 +47,7 @@ public enum VoicePhase: String, Codable, Sendable {
   }
 }
 public enum CommandKind: String, Codable, Sendable {
-  case ping, prepare, start, stop, cancel, insertionReceipt, confirmGeneratedPreview, vocabularyDecision, finishSpaceTranslation
+  case ping, prepare, start, stop, cancel, insertionReceipt, confirmGeneratedPreview, vocabularyDecision, learnedWord, finishSpaceTranslation
 }
 public struct InputTarget: Codable, Equatable, Sendable {
   public let keyboardID: UUID
@@ -79,6 +81,7 @@ public struct VoiceCommand: Codable, Equatable, Sendable {
   public var vocabularyDecision: VocabularyDecision?
   public var automaticStart: Bool?
   public var contextToken: UUID?
+  public var learnedWordAction: KeyboardLearnedWordAction?
   public var deferredSpaceVoice: Bool?
   public var spaceVoiceFinish: SpaceVoiceFinish?
 

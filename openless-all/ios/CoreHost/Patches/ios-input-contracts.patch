@@ -1,5 +1,5 @@
 diff --git a/crates/openless-core/src/api.rs b/crates/openless-core/src/api.rs
-index 4a617a31..958c256f 100644
+index 4a617a31..f2a78399 100644
 --- a/crates/openless-core/src/api.rs
 +++ b/crates/openless-core/src/api.rs
 @@ -138,7 +138,15 @@ enum DictationContextPurpose {
@@ -36,7 +36,67 @@ index 4a617a31..958c256f 100644
  }
  
  struct VoiceActivationHandoffGuard {
-@@ -8284,6 +8294,7 @@ impl OpenLessBackend {
+@@ -8020,6 +8030,59 @@ impl OpenLessBackend {
+         pending.clone()
+     }
+ 
++    /// iOS uses an explicit confirmation step after Decision. Only the local
++    /// edit is sent here, and only affirmative permanent proposals reach its UI.
++    pub async fn ios_preview_learning(
++        &self,
++        edit: &crate::host_document::EditPair,
++        rules: Vec<crate::host_document::LearnedRule>,
++    ) -> Vec<String> {
++        let settings = self.get_preferences().decision_settings;
++        let Ok(Some(secret)) = self
++            .deps
++            .credential_store
++            .read(crate::credentials::decision_api_key())
++            .await
++        else {
++            return Vec::new();
++        };
++        let known = self.list_vocabulary().unwrap_or_default();
++        let mut proposals = Vec::new();
++        for rule in rules.into_iter().take(2) {
++            if known.iter().any(|entry| entry.phrase == rule.replacement)
++                || proposals.contains(&rule.replacement)
++            {
++                continue;
++            }
++            if matches!(
++                crate::decision::judge(&settings, Some(&secret), &edit.source, &edit.target, &rule, None).await,
++                Ok(crate::decision::LearningRoute::Permanent)
++            ) {
++                proposals.push(rule.replacement);
++            }
++        }
++        proposals
++    }
++
++    /// Only call after explicit user confirmation. Share the Core's
++    /// dictionary ID and short-lived undo registry with existing callers.
++    pub fn ios_confirm_learned_word(&self, term: String) -> Result<Option<DictionaryEntry>, BackendError> {
++        let Some(entry) = self.vocabulary.add_automatically_learned(term)? else {
++            return Ok(None);
++        };
++        let now = chrono::Utc::now().timestamp_millis();
++        let mut pending = self.pending_auto_learned.lock().expect("pending auto-learned lock poisoned");
++        pending.retain(|record| record.expires_at_ms > now);
++        pending.push(crate::types::AutoLearnedRecord {
++            dictionary_id: entry.id.clone(),
++            phrase: entry.phrase.clone(),
++            expires_at_ms: now + 4_500,
++        });
++        drop(pending);
++        self.publish_vocabulary_changed();
++        Ok(Some(entry))
++    }
++
+     /// Undo removes only the dictionary entry created by this observation.
+     pub fn undo_auto_learned(&self, id: &str) -> Result<bool, BackendError> {
+         let snapshot = {
+@@ -8284,6 +8347,7 @@ impl OpenLessBackend {
              .expect("dictation host context lock poisoned") =
              Some((session_id, Arc::clone(&host_context)));
          Ok(DictationReservation {
@@ -44,7 +104,7 @@ index 4a617a31..958c256f 100644
              session_id,
              resources: starting_resources,
              inserter,
-@@ -8302,12 +8313,31 @@ impl OpenLessBackend {
+@@ -8302,12 +8366,31 @@ impl OpenLessBackend {
          self.start_reserved_dictation(reservation, options).await
      }
  
@@ -76,7 +136,7 @@ index 4a617a31..958c256f 100644
              session_id,
              resources: starting_resources,
              inserter,
-@@ -8330,7 +8360,14 @@ impl OpenLessBackend {
+@@ -8330,7 +8413,14 @@ impl OpenLessBackend {
              )
              .await
          {
@@ -92,7 +152,7 @@ index 4a617a31..958c256f 100644
              Err(error) => {
                  self.schedule_pending_audio_capture_discard(pending_capture.take());
                  self.mark_dictation_failed(session_id, &error);
-@@ -13390,6 +13427,48 @@ mod tests {
+@@ -13390,6 +13480,48 @@ mod tests {
          let _ = std::fs::remove_dir_all(data_dir);
      }
  

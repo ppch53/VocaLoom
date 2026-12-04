@@ -36,6 +36,7 @@ struct CoreEvent: Decodable {
   let intent: KeyboardVoiceIntent?
   let outputDisposition: String?
   let preview: CoreGeneratedPreview?
+  let learnedWords: [KeyboardLearnedWord]?
 }
 
 private nonisolated let eventCallback: OLCoreEvent = { token, bytes, length in
@@ -131,7 +132,7 @@ final class CoreBridge {
     let id = UUID().uuidString
     return try await withCheckedThrowingContinuation { continuation in
       controls[id] = continuation
-      let reads: Set<String> = ["audioSettings", "snapshot", "library", "searchHistory", "historyDetail", "audioAsset", "vocabulary", "styleLibrary", "styleDetail", "capabilitySnapshot", "translationConfiguration", "marketplaceList", "marketplaceDetail", "listModels", "validate"]
+      let reads: Set<String> = ["audioSettings", "snapshot", "library", "searchHistory", "historyDetail", "audioAsset", "vocabulary", "styleLibrary", "styleDetail", "capabilitySnapshot", "vocabularyMaintenanceStatus", "translationConfiguration", "marketplaceList", "marketplaceDetail", "listModels", "validate"]
       if let name = action["action"] as? String {
         let nested = (action["request"] as? [String: Any])?["command"] as? String
         let localRead = (name == "vocabularyBridge" && ["snapshot", "proposals"].contains(nested ?? ""))

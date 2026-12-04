@@ -19,6 +19,7 @@ const CLIPBOARD_TTL_MS: u64 = 60_000;
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct InputContext {
+    pub(super) return_edit: Option<crate::return_learning::ReturnedEdit>,
     cursor: Option<Cursor>,
     clipboard: Option<Clipboard>,
 }
@@ -232,6 +233,7 @@ mod tests {
     async fn cursor_and_clipboard_use_distinct_core_envelopes() {
         let mut history = SceneHistory::default();
         let (context, reader, _) = InputContext {
+            return_edit: None,
             cursor: Some(Cursor {
                 before: "Cursor nearby".into(),
                 after: "following".into(),

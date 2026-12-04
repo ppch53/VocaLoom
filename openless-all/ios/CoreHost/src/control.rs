@@ -61,6 +61,11 @@ pub(crate) enum ControlAction {
     RemoveVocabulary { id: String },
     UpdateVocabulary { id: String, phrase: String },
     SetVocabularyEnabled { id: String, enabled: bool },
+    VocabularyMaintenanceStatus,
+    MaintainVocabulary,
+    RestoreVocabulary,
+    ConfirmReturnWord { id: String },
+    UndoReturnWord { id: String },
     SaveChannel {
         kind: ProviderKind,
         #[serde(rename = "channelID")]
@@ -207,6 +212,8 @@ impl Host {
             | ControlAction::AudioAsset { .. } | ControlAction::Vocabulary { .. }
             | ControlAction::AddVocabulary { .. } | ControlAction::RemoveVocabulary { .. }
             | ControlAction::UpdateVocabulary { .. } | ControlAction::SetVocabularyEnabled { .. }
+            | ControlAction::VocabularyMaintenanceStatus | ControlAction::MaintainVocabulary
+            | ControlAction::RestoreVocabulary | ControlAction::ConfirmReturnWord { .. } | ControlAction::UndoReturnWord { .. }
             | ControlAction::StyleLibrary | ControlAction::StyleDetail { .. }
             | ControlAction::SetStyleEnabled { .. } | ControlAction::ActivateStyle { .. }
             | ControlAction::RemoveStyle { .. } | ControlAction::ImportStyleArchive { .. }
@@ -434,6 +441,22 @@ impl Host {
                 Ok(json!({"path":path}))
             }
             ControlAction::RepolishHistory { id, style_pack_id } => self.repolish_history(&id, style_pack_id).await,
+            ControlAction::VocabularyMaintenanceStatus => {
+                Ok(json!({"hasSnapshot":self.backend.has_vocab_cleanup_snapshot()?}))
+            }
+            ControlAction::MaintainVocabulary => {
+                crate::vocabulary_bridge::reconcile_confirmations(&self.backend, &self.translation_directory)?;
+                let summary = self.backend.maintain_vocabulary(true).await?;
+                crate::vocabulary_bridge::reconcile_confirmations(&self.backend, &self.translation_directory)?;
+                serde_json::to_value(summary).map_err(|_| invalid("invalid dictionary cleanup result"))
+            }
+            ControlAction::RestoreVocabulary => {
+                let restored = self.backend.restore_vocabulary_cleanup()?;
+                crate::vocabulary_bridge::reconcile_confirmations(&self.backend, &self.translation_directory)?;
+                Ok(json!({"restored":restored,"hasSnapshot":self.backend.has_vocab_cleanup_snapshot()?}))
+            }
+            ControlAction::ConfirmReturnWord { id } => self.confirm_return_word(&id),
+            ControlAction::UndoReturnWord { id } => self.undo_return_word(&id),
             ControlAction::Vocabulary { offset, query, source } => {
                 if query.len() > 512 { return Err(invalid("search query too long")); }
                 let query = query.trim().to_lowercase();

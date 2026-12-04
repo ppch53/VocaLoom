@@ -6,7 +6,7 @@ struct SettingsView: View {
   @ObservedObject var controller: AppController
   var onOpenStyles: (() -> Void)? = nil
   private enum ContextPermission: String, Identifiable {
-    case cursor, clipboard
+    case cursor, clipboard, returnEdit
     var id: String { rawValue }
   }
   @State private var contextPermission: ContextPermission?
@@ -75,6 +75,10 @@ struct SettingsView: View {
             if enabled { contextPermission = .clipboard }
             else { controller.clipboardContextEnabled = false }
           })).accessibilityIdentifier("clipboardContextToggle")
+          Toggle("切回时学习修正", isOn: Binding(get: { controller.preferences.returnEditLearning }, set: { enabled in
+            if enabled { contextPermission = .returnEdit }
+            else { controller.preferences.returnEditLearning = false }
+          })).accessibilityIdentifier("returnEditLearningToggle")
         }
       }
       if matches("账户 账号 登录 GitHub 同步 account profile") {
@@ -148,15 +152,26 @@ struct SettingsView: View {
       await profile.load()
     }
     .alert(item: $contextPermission) { permission in
-      Alert(title: Text(permission == .cursor ? "允许光标上下文？" : "允许剪贴板上下文？"),
-        message: Text(permission == .cursor
-          ? "当前所选模型服务会收到光标附近的文字，以及在同一输入框中连续完成的听写。"
-          : "当前所选模型服务会收到你在概览中主动粘贴并通过敏感过滤的文字，仅用于下一次听写。"),
-        primaryButton: .default(Text("允许")) {
-          if permission == .cursor { controller.preferences.cursorContextEnabled = true }
-          else { controller.clipboardContextEnabled = true }
-        },
-        secondaryButton: .cancel(Text("取消")))
+      let title: LocalizedStringKey
+      let message: LocalizedStringKey
+      switch permission {
+      case .cursor:
+        title = "允许光标上下文？"
+        message = "当前所选模型服务会收到光标附近的文字，以及在同一输入框中连续完成的听写。"
+      case .clipboard:
+        title = "允许剪贴板上下文？"
+        message = "当前所选模型服务会收到你在概览中主动粘贴并通过敏感过滤的文字，仅用于下一次听写。"
+      case .returnEdit:
+        title = "允许切回学词？"
+        message = "所选 Decision 服务将收到对上一段听写的局部修正。候选词须由你确认后才会入库。"
+      }
+      return Alert(title: Text(title), message: Text(message), primaryButton: .default(Text("允许")) {
+        switch permission {
+        case .cursor: controller.preferences.cursorContextEnabled = true
+        case .clipboard: controller.clipboardContextEnabled = true
+        case .returnEdit: controller.preferences.returnEditLearning = true
+        }
+      }, secondaryButton: .cancel(Text("取消")))
     }
     .alert(controller.developerMode ? "退出开发者模式？" : "开启开发者模式？", isPresented: $showDeveloperUnlock) {
       Button("取消", role: .cancel) {}

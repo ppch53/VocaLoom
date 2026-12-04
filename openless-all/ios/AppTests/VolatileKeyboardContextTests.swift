@@ -5,7 +5,7 @@ import Testing
 
 @MainActor struct VolatileKeyboardContextTests {
   @Test func authenticatedBodyIsSingleUseAndBoundToTarget() throws {
-    let receiver = try #require(VolatileKeyboardContext.Receiver())
+    let receiver = try #require(VolatileKeyboardContext.Receiver<VolatileKeyboardContext.Packet>())
     let target = InputTarget(keyboardID: UUID(), documentID: UUID(), revision: 5)
     let session = UUID()
     let epoch = UUID()

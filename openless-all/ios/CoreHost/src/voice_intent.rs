@@ -179,7 +179,7 @@ impl Host {
         client: Uuid,
         insert: bool,
         intent: Option<VoiceIntent>,
-        input_context: dictation_input_context::InputContext,
+        mut input_context: dictation_input_context::InputContext,
     ) -> Result<(), BackendError> {
         let execution = Arc::new(Execution {
             intent,
@@ -196,6 +196,10 @@ impl Host {
             execution: execution.clone(),
         });
         drop(admission);
+        self.return_learning.lock().unwrap().begin(Some(client));
+        if insert {
+            if let Some(edit) = input_context.return_edit.take() { self.review_return_edit(client, edit); }
+        }
         let owner = self.clone();
         self.executor.spawn(async move {
             let start = async {

@@ -13,9 +13,17 @@ struct VocabularyView: View {
   @State private var details: CoreVocabularyEntry?
   @State private var deleting: CoreVocabularyEntry?
   @State private var actionError: String?
+  private enum MaintenanceAction: String, Identifiable {
+    case cleanup, restore
+    var id: String { rawValue }
+  }
+  @State private var maintenanceAction: MaintenanceAction?
+  @State private var maintenanceBusy = false
+  @State private var cleanupSnapshotAvailable = false
+  @State private var maintenanceMessage: LocalizedStringKey?
   @Environment(\.locale) private var locale
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  private var locked: Bool { library.busy || controller.snapshot.phase.isBusy || !controller.coreReady }
+  private var locked: Bool { maintenanceBusy || library.busy || controller.snapshot.phase.isBusy || !controller.coreReady }
   private var currentPage: Bool { library.vocabularyMatches(query: query, source: source) }
   private var selection: VocabularySelection { VocabularySelection(query: query, source: source) }
 
@@ -37,6 +45,21 @@ struct VocabularyView: View {
           deleting = nil
         }
       } message: { Text("只删除所选词条，此操作不能撤销。") }
+      .alert(item: $maintenanceAction) { operation in
+        switch operation {
+        case .cleanup:
+          Alert(title: Text("智能清理词典？"),
+            message: Text("当前所选文字模型会收到待清理词条。清理前会保留快照。"),
+            primaryButton: .default(Text("清理")) { performMaintenance(operation) },
+            secondaryButton: .cancel(Text("取消")))
+        case .restore:
+          Alert(title: Text("回滚到上一个清理快照？"),
+            message: Text("词典会恢复到该快照的状态。"),
+            primaryButton: .destructive(Text("回滚")) { performMaintenance(operation) },
+            secondaryButton: .cancel(Text("取消")))
+        }
+      }
+      .task(id: controller.styleLibraryCore.map(ObjectIdentifier.init)) { await loadMaintenanceStatus() }
       .task(id: selection) {
         do { try await Task.sleep(for: .milliseconds(250)); try Task.checkCancellation() }
         catch { return }
@@ -62,6 +85,16 @@ struct VocabularyView: View {
       VStack(alignment: .leading, spacing: 24) {
         Text("词典").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
         sourceFilters
+        HStack {
+          Menu {
+            Button("智能清理") { maintenanceAction = .cleanup }
+            Button("回滚清理") { maintenanceAction = .restore }.disabled(!cleanupSnapshotAvailable)
+          } label: {
+            Label("词典维护", systemImage: "ellipsis.circle")
+          }.disabled(locked).accessibilityIdentifier("vocabularyMaintenance")
+          if maintenanceBusy { ProgressView().controlSize(.small) }
+          if let maintenanceMessage { Text(maintenanceMessage).font(.caption).foregroundStyle(.secondary) }
+        }.font(.footnote)
         if actionError != nil || library.vocabularyError != nil {
           VStack(alignment: .leading, spacing: 8) {
             Label("词典暂时无法更新，请重试。", systemImage: "exclamationmark.circle")
@@ -197,6 +230,41 @@ struct VocabularyView: View {
     }.background(AppDesign.canvas)
       .clipShape(RoundedRectangle(cornerRadius: 22))
       .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color(uiColor: .separator), lineWidth: 0.5))
+  }
+
+  private struct MaintenanceResult: Decodable {
+    let hasSnapshot: Bool?
+    let changed: Bool?
+    let restored: Bool?
+  }
+
+  private func loadMaintenanceStatus() async {
+    guard let core = controller.styleLibraryCore,
+      let data = try? await core.control(["action": "vocabularyMaintenanceStatus"]),
+      let status = try? JSONDecoder().decode(MaintenanceResult.self, from: data) else { return }
+    cleanupSnapshotAvailable = status.hasSnapshot == true
+  }
+
+  private func performMaintenance(_ operation: MaintenanceAction) {
+    guard !locked, let core = controller.styleLibraryCore else { return }
+    maintenanceBusy = true
+    maintenanceMessage = nil
+    Task {
+      defer { maintenanceBusy = false }
+      do {
+        let data = try await core.control(["action": operation == .cleanup ? "maintainVocabulary" : "restoreVocabulary"])
+        let result = try JSONDecoder().decode(MaintenanceResult.self, from: data)
+        cleanupSnapshotAvailable = result.hasSnapshot == true
+        switch operation {
+        case .cleanup: maintenanceMessage = result.changed == true ? "词典已清理" : "无需清理"
+        case .restore: maintenanceMessage = result.restored == true ? "词典已恢复" : "没有可用的快照"
+        }
+        await reload()
+        controller.refreshVocabularyBridge()
+      } catch {
+        maintenanceMessage = "词典维护未完成，请重试。"
+      }
+    }
   }
 
   private func reload() async { await library.loadVocabulary(query: query, source: source) }

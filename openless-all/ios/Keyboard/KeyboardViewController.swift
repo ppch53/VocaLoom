@@ -75,6 +75,14 @@ final class KeyboardViewController: UIInputViewController {
   }
   private var contextContinuity = KeyboardContextContinuity()
   private var cursorCapture: KeyboardCursorContext?
+  private var returnEditTracker = ReturnEditAnchorTracker()
+  private var returnedEdit: ReturnEdit?
+  private var learningSession: UUID?
+  private var learningReceiver: VolatileKeyboardContext.Receiver<VolatileKeyboardContext.LearningReply>?
+  private var pendingLearningReply: VolatileKeyboardContext.LearningReply?
+  private var capsuleExpiry: Task<Void, Never>?
+  private let learnedCapsule = UIStackView()
+  private let learningFeedback = UISelectionFeedbackGenerator()
   private var automaticStart = false
   private var automaticStartDocument: UUID?
   private var notice: String?
@@ -136,6 +144,9 @@ final class KeyboardViewController: UIInputViewController {
     stopForDestinationChange()
     undoRecord = nil
     contextContinuity.reset()
+    hideLearnedCapsule()
+    learningSession = nil
+    learningReceiver = nil
     automaticStartDocument = nil
     endDelete()
     idleHeartbeat?.invalidate()
@@ -148,7 +159,7 @@ final class KeyboardViewController: UIInputViewController {
     super.viewDidLayoutSubviews()
     let width = Double(view.safeAreaLayoutGuide.layoutFrame.width)
     viewHeight?.constant = CGFloat(KeyboardSizing.panelHeight(width: width, scale: preferences.keyboardScale))
-      + view.safeAreaInsets.bottom
+      + view.safeAreaInsets.bottom + (learnedCapsule.isHidden ? 0 : 28)
     globe.isHidden = !needsInputModeSwitchKey
   }
 
@@ -175,6 +186,8 @@ final class KeyboardViewController: UIInputViewController {
       lastDocumentID = nil
       undoRecord = nil
       contextContinuity.reset()
+      if keyboardIsVisible { returnEditTracker.reset() }
+      hideLearnedCapsule()
       refreshVoice()
       return
     }
@@ -191,6 +204,8 @@ final class KeyboardViewController: UIInputViewController {
     let newlyAttached = lastDocumentID != documentID
     if newlyAttached {
       contextContinuity.reset()
+      if lastDocumentID != nil { returnEditTracker.reset() }
+      hideLearnedCapsule()
       endDelete()
       lastDocumentID = documentID
     }
@@ -238,6 +253,13 @@ final class KeyboardViewController: UIInputViewController {
       root.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: 4),
       root.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -4)
     ])
+
+    learnedCapsule.axis = .horizontal
+    learnedCapsule.alignment = .center
+    learnedCapsule.spacing = 4
+    learnedCapsule.isHidden = true
+    learnedCapsule.accessibilityIdentifier = "returnLearningCapsule"
+    root.addArrangedSubview(learnedCapsule)
 
     let recordingArea = UIView()
     root.addArrangedSubview(recordingArea)
@@ -421,6 +443,7 @@ final class KeyboardViewController: UIInputViewController {
     status.text = message
     status.isHidden = message.isEmpty || pendingGeneratedPreview != nil
     let busy = localPhase.isBusy
+    if keyboardIsVisible, !busy { showPendingLearnedWords() }
     globe.accessibilityLabel = uiText.text("切换键盘")
     voiceDelete.accessibilityLabel = uiText.text("删除")
     undoButton.accessibilityLabel = uiText.text("撤销")
@@ -601,6 +624,9 @@ final class KeyboardViewController: UIInputViewController {
         cursorCapture = nil
         contextContinuity.reset()
         voiceProgress.reset()
+        hideLearnedCapsule()
+        learningSession = nil
+        returnedEdit = nil
       }
       // Host resolution may complete after the user cancels preparation.
       // Retire its request ID before any callback can open the containing app.
@@ -668,6 +694,18 @@ final class KeyboardViewController: UIInputViewController {
     // Freeze the destination before yielding to UIKit: a tap must never migrate
     // to a field selected before the asynchronous handshake callback runs.
     let requestedTarget = target
+    hideLearnedCapsule()
+    learningSession = nil
+    returnedEdit = nil
+    if preferences.returnEditLearning, let requestedTarget, intent.kind == .dictation,
+      textDocumentProxy.isSecureTextEntry == false {
+      returnedEdit = returnEditTracker.settle(document: requestedTarget.documentID,
+        before: textDocumentProxy.documentContextBeforeInput, after: textDocumentProxy.documentContextAfterInput,
+        sensitive: isSensitiveInput, hasSelection: textDocumentProxy.selectedText?.isEmpty == false,
+        uptime: ProcessInfo.processInfo.systemUptime)
+    } else {
+      returnEditTracker.reset()
+    }
     cursorCapture = nil
     if intent.kind != .helpWrite, preferences.cursorContextEnabled,
       textDocumentProxy.isSecureTextEntry == false, !isSensitiveInput, let requestedTarget {
@@ -691,6 +729,8 @@ final class KeyboardViewController: UIInputViewController {
       guard let current = self.target, current == requestedTarget, self.keyboardIsVisible else {
         self.pendingStart = nil; self.activeClient = nil; self.activeHostActivationID = nil; self.activeTarget = nil
         self.activeStart = nil
+        self.cursorCapture = nil
+        self.returnedEdit = nil
         self.localPhase = .inactive; self.notice = "输入框已断开，请重新选择输入框。"; self.refreshVoice()
         return
       }
@@ -748,6 +788,7 @@ final class KeyboardViewController: UIInputViewController {
     activeTarget = nil; activeStart = nil; activeHostEpoch = nil
     localPhase = .inactive
     cursorCapture = nil
+    returnedEdit = nil
     notice = message
     refreshVoice()
   }
@@ -891,13 +932,28 @@ final class KeyboardViewController: UIInputViewController {
       target: target, language: activeStart?.language ?? preferences.language)
     command.previewID = previewID
     if kind == .start, automaticStart { command.automaticStart = true }
-    if kind == .start, let cursorCapture, let session, let endpoint = snapshot.contextEndpoint,
-      preferences.cursorContextEnabled, !isSensitiveInput {
-      let token = UUID()
-      let packet = VolatileKeyboardContext.Packet(token: token, session: session,
-        epoch: snapshot.hostEpoch, target: target, expires: Date().addingTimeInterval(5), cursor: cursorCapture)
-      if VolatileKeyboardContext.send(packet, to: endpoint) { command.contextToken = token }
-      else { self.cursorCapture = nil }
+    if kind == .start, let session, let endpoint = snapshot.contextEndpoint, !isSensitiveInput {
+      let cursor = preferences.cursorContextEnabled ? cursorCapture : nil
+      let edit = preferences.returnEditLearning ? returnedEdit : nil
+      if cursor != nil || edit != nil {
+        let token = UUID()
+        var packet = VolatileKeyboardContext.Packet(token: token, session: session,
+          epoch: snapshot.hostEpoch, target: target, expires: Date().addingTimeInterval(5), cursor: cursor)
+        if let edit {
+          if learningReceiver == nil {
+            learningReceiver = VolatileKeyboardContext.Receiver<VolatileKeyboardContext.LearningReply>()
+            learningReceiver?.onMessage = { [weak self] in self?.receiveLearningReplies() }
+          }
+          if let replyEndpoint = learningReceiver?.endpoint {
+            packet.returnEdit = edit
+            packet.replyEndpoint = replyEndpoint
+            learningSession = session
+          }
+        }
+        if VolatileKeyboardContext.send(packet, to: endpoint) { command.contextToken = token }
+        else { cursorCapture = nil; learningSession = nil }
+      }
+      returnedEdit = nil
     }
     if kind == .start || kind == .confirmGeneratedPreview {
       guard let start = activeStart, start.attachMetadata(to: &command) else {
@@ -959,6 +1015,13 @@ final class KeyboardViewController: UIInputViewController {
         if !saved.cursorContextEnabled {
           cursorCapture = nil
           contextContinuity.reset()
+        }
+        if !saved.returnEditLearning {
+          returnedEdit = nil
+          returnEditTracker.reset()
+          learningReceiver = nil
+          learningSession = nil
+          hideLearnedCapsule()
         }
         if automaticStart && activeClient != nil && !saved.automaticRecording {
           stopForDestinationChange()
@@ -1072,6 +1135,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     // A delayed UIKit text/selection notification for OUR write must not
     // cancel a successfully delivered Core session.
+    let mayTrackDictation = activeStart?.intent.kind == .dictation
     activeClient = nil; activeHostActivationID = nil
     activeTarget = nil
     activeStart = nil
@@ -1079,6 +1143,10 @@ final class KeyboardViewController: UIInputViewController {
     clearStartHandshake()
     heartbeat?.invalidate()
     let replacedSelection = textDocumentProxy.selectedText?.isEmpty == false
+    let trackEdit = preferences.returnEditLearning && !replacedSelection
+      && textDocumentProxy.isSecureTextEntry == false && mayTrackDictation
+    let beforeInsertion = trackEdit ? textDocumentProxy.documentContextBeforeInput : nil
+    let afterInsertion = trackEdit ? textDocumentProxy.documentContextAfterInput : nil
     var didInsert = false
     edit {
       textDocumentProxy.insertText(claimed.text)
@@ -1106,6 +1174,14 @@ final class KeyboardViewController: UIInputViewController {
     localPhase = .done
     do {
       try mailbox.acknowledgeInsertion(claimed.id)
+      if trackEdit {
+        returnEditTracker.arm(document: claimed.target.documentID, receipt: claimed.id, inserted: claimed.text,
+          beforeInsertion: beforeInsertion, afterInsertion: afterInsertion,
+          visibleBefore: textDocumentProxy.documentContextBeforeInput, visibleAfter: textDocumentProxy.documentContextAfterInput,
+          uptime: ProcessInfo.processInfo.systemUptime)
+      } else {
+        returnEditTracker.reset()
+      }
       if let context = cursorCapture, preferences.cursorContextEnabled, !replacedSelection {
         contextContinuity.acknowledge(document: claimed.target.documentID, scene: context.scene,
           before: textDocumentProxy.documentContextBeforeInput, after: textDocumentProxy.documentContextAfterInput,
@@ -1153,6 +1229,75 @@ final class KeyboardViewController: UIInputViewController {
       expected.removeLast()
     }
     refreshVoice()
+  }
+
+  private func receiveLearningReplies() {
+    guard preferences.returnEditLearning, keyboardIsVisible, !isSensitiveInput,
+      let target, let learningSession else { return }
+    for reply in learningReceiver?.takeMessages() ?? [] where
+      reply.session == learningSession && reply.epoch == snapshot.hostEpoch && reply.expires > Date()
+      && reply.target.keyboardID == target.keyboardID && reply.target.documentID == target.documentID {
+      pendingLearningReply = reply
+    }
+    if !localPhase.isBusy { showPendingLearnedWords() }
+  }
+
+  private func showPendingLearnedWords() {
+    guard let reply = pendingLearningReply else { return }
+    hideLearnedCapsule()
+    guard reply.expires > Date(), reply.session == learningSession else { return }
+    for word in reply.words.prefix(2) where !word.id.isEmpty && word.id.utf8.count <= 128 {
+      var config = UIButton.Configuration.filled()
+      config.cornerStyle = .capsule
+      config.baseBackgroundColor = .secondarySystemFill
+      config.baseForegroundColor = .label
+      config.buttonSize = .small
+      config.contentInsets = NSDirectionalEdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8)
+      config.title = String(word.phrase.prefix(24))
+      config.image = UIImage(systemName: word.added == true ? "arrow.uturn.backward" : "plus")
+      config.imagePadding = 4
+      let button = UIButton(configuration: config)
+      button.titleLabel?.lineBreakMode = .byTruncatingTail
+      button.accessibilityLabel = uiText.text(word.added == true ? "撤销已添加词条" : "添加到词典") + " " + word.phrase
+      button.addAction(UIAction { [weak self] _ in self?.actOnLearnedWord(word, session: reply.session) }, for: .touchUpInside)
+      learnedCapsule.addArrangedSubview(button)
+    }
+    guard !learnedCapsule.arrangedSubviews.isEmpty else { return }
+    learnedCapsule.isHidden = false
+    view.setNeedsLayout()
+    capsuleExpiry = Task { [weak self] in
+      do { try await Task.sleep(for: .milliseconds(4_500)) } catch { return }
+      self?.hideLearnedCapsule()
+    }
+  }
+
+  private func actOnLearnedWord(_ word: KeyboardLearnedWord, session: UUID) {
+    guard keyboardIsVisible, !localPhase.isBusy, preferences.returnEditLearning, hasFullAccess,
+      !isSensitiveInput, let target, let mailbox, session == learningSession else { return }
+    var command = VoiceCommand(kind: .learnedWord, sessionID: session, hostEpoch: snapshot.hostEpoch,
+      target: target, language: preferences.language)
+    command.learnedWordAction = .init(id: word.id, operation: word.added == true ? .undo : .accept)
+    do {
+      try mailbox.enqueue(command)
+      SharedContainer.post(SharedContainer.commandsNotification)
+      learningFeedback.selectionChanged()
+      hideLearnedCapsule()
+    } catch {
+      notice = "词条操作未完成。"
+      refreshVoice()
+    }
+  }
+
+  private func hideLearnedCapsule() {
+    capsuleExpiry?.cancel()
+    capsuleExpiry = nil
+    pendingLearningReply = nil
+    for button in learnedCapsule.arrangedSubviews {
+      learnedCapsule.removeArrangedSubview(button)
+      button.removeFromSuperview()
+    }
+    learnedCapsule.isHidden = true
+    viewIfLoaded?.setNeedsLayout()
   }
 
   private func updateStyleMenu() {
@@ -1217,6 +1362,9 @@ final class KeyboardViewController: UIInputViewController {
   private func stopForDestinationChange() {
     voiceProgress.reset()
     cursorCapture = nil
+    returnedEdit = nil
+    hideLearnedCapsule()
+    learningSession = nil
     NSLog("OPENLESS_DESTINATION detach client=%@ pending=%d hostActivation=%d backgroundReady=%d",
       activeClient?.uuidString ?? "nil", pendingStart != nil, activeHostActivationID != nil, snapshot.backgroundReady)
     foregroundHandoffID = nil
@@ -1246,6 +1394,7 @@ final class KeyboardViewController: UIInputViewController {
     activeTarget = nil; activeStart = nil; activeHostEpoch = nil
     localPhase = .inactive
     cursorCapture = nil
+    returnedEdit = nil
     requestForegroundVoice(intent)
   }
 
