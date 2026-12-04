@@ -327,14 +327,15 @@ mod tests {
 
 #[test]
 fn opening_ios_preserves_portable_values_and_uses_missing_style_fallback() {
-    use crate::control_tests::{open_at, MemoryVault};
+    use crate::control_tests::open_at;
+    use crate::credentials::MemoryVault;
     use crate::{host, ol_ios_destroy};
     use std::sync::Arc;
 
     let directory = tempfile::tempdir().unwrap();
     let preferences_path = directory.path().join("preferences.json");
     let mut preserved =
-        serde_json::to_value(openless_core::types::UserPreferences::default()).unwrap();
+        serde_json::to_value(openless_core::shared_types::UserPreferences::default()).unwrap();
     preserved["activeStylePackId"] = serde_json::json!("desktop.not-installed-on-ios");
     preserved["streamingInsert"] = serde_json::json!(true);
     preserved["futurePortable"] = serde_json::json!({"keep": true});

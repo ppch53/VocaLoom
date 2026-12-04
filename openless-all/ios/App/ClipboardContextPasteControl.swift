@@ -30,7 +30,7 @@ struct ClipboardContextPasteControl: UIViewRepresentable {
       ])
     }
 
-    required init?(coder: NSCoder) { nil }
+    required init?(coder: NSCoder) { return nil }
 
     override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
       itemProviders.count == 1 && itemProviders.first?.canLoadObject(ofClass: NSString.self) == true
@@ -41,7 +41,7 @@ struct ClipboardContextPasteControl: UIViewRepresentable {
       let id = UUID()
       request = id
       _ = provider.loadObject(ofClass: NSString.self) { [weak self] result, _ in
-        let text = result.map { $0 as String }
+        let text = result as? String
         Task { @MainActor [weak self] in
           guard let self, self.request == id, self.window != nil else { return }
           self.request = nil
