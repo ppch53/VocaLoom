@@ -1297,6 +1297,7 @@ export const zhCN = {
     vocabularyLearning: {
       autoLearn: '自动学词',
       decisionProvider: '裁判服务商',
+      decisionOpenaiChat: '通用 OpenAI Chat 兼容（豆包、百炼、DeepSeek 等，纯文本）',
       decisionModelId: '模型 ID',
       decisionAudio: '支持音频',
       decisionText: '仅文本',

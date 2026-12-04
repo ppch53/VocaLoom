@@ -380,7 +380,7 @@ export interface AudioDspConfig {
   processingOrder: AudioDspStage[];
 }
 
-export type DecisionProtocol = 'gemini' | 'openrouter' | 'typesafe' | 'openai';
+export type DecisionProtocol = 'gemini' | 'openrouter' | 'typesafe' | 'openai' | 'openai_chat';
 
 export interface DecisionSettings {
   protocol: DecisionProtocol;
