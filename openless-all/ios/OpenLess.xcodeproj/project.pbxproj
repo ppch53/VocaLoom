@@ -405,14 +405,14 @@
 			children = (
 				BF5654EA9181F57072866E5D /* Assets.xcassets */,
 				0CD6E8FC85D2ECB457D8F10D /* Brand.xcassets */,
+				C91C5A92B1B190E516FEB6BC /* InfoPlist.strings */,
 				03F2CEF51A68E903FDB3ACB5 /* KeepAliveCompatibility.json */,
 				BB968A36A365F98CB4E7A883 /* Licenses */,
+				8E47467105DFE0386F2CBCFF /* Localizable.strings */,
 				DFA629D0744BE3FEE8514D6E /* Prediction */,
 				CC9E0F231B279D754F54FEB4 /* PrivacyInfo.xcprivacy */,
 				A6ABDE3BABC81C1FE5762939 /* Rime */,
 				DCF6F7D065835E658AD36CF4 /* SenseVoice */,
-				C91C5A92B1B190E516FEB6BC /* InfoPlist.strings */,
-				8E47467105DFE0386F2CBCFF /* Localizable.strings */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -703,6 +703,7 @@
 				};
 			};
 			buildConfigurationList = ECA77741E7B759888A39857F /* Build configuration list for PBXProject "OpenLess" */;
+			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -718,14 +719,13 @@
 				BC65719921A72692E0E02EDB /* XCLocalSwiftPackageReference "Packages/OpenLessShared" */,
 			);
 			preferredProjectObjectVersion = 77;
-			productRefGroup = D17F25F1CC159F3D7D2540F4 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				3609CC4C26E76E093BCA9B8B /* OpenLess */,
-				3B9DD04DAB3E7F85E8E51C3B /* OpenLessRecordingWidget */,
-				CBE34D30A72EEC08043E5EB2 /* OpenLessKeyboard */,
 				957E6EEC1929B1529E95235C /* OpenLessAppTests */,
+				CBE34D30A72EEC08043E5EB2 /* OpenLessKeyboard */,
+				3B9DD04DAB3E7F85E8E51C3B /* OpenLessRecordingWidget */,
 				D072E08AAE6767CDD078180C /* OpenLessUITests */,
 			);
 		};
@@ -966,7 +966,6 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1058,7 +1057,6 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1124,7 +1122,6 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1165,7 +1162,6 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_ENTITLEMENTS = Config/UITests.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1184,7 +1180,6 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_ENTITLEMENTS = Config/UITests.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1316,7 +1311,6 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_ENTITLEMENTS = Config/UITests.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
