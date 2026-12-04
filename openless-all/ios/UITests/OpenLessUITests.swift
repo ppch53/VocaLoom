@@ -213,8 +213,11 @@ final class OpenLessUITests: XCTestCase {
     tap(dock.buttons["dockTab-1"].firstMatch)
     tap(dock.buttons["dockTab-2"].firstMatch)
     tap(app.tabBars["styleDock"].buttons["dockStyles"].firstMatch)
-    tap(dock.buttons["dockDictionary"].firstMatch)
+    XCTAssertTrue(app.textFields["installedStyleQuery"].waitForExistence(timeout: 10))
+    tap(dock.buttons["dockTab-3"].firstMatch)
+    XCTAssertTrue(app.buttons["searchVocabulary"].waitForExistence(timeout: 10))
     tap(dock.buttons["dockTab-0"].firstMatch)
+    XCTAssertTrue(app.buttons["keyboardSetup"].waitForExistence(timeout: 10))
   }
 
   func testDeveloperModeReloadStartsWithoutLLMAndCanExit() {
@@ -613,8 +616,7 @@ final class OpenLessUITests: XCTestCase {
     styles.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 11) + "\n")
     XCTAssertTrue(app.buttons["styleDetail-builtin.raw"].waitForExistence(timeout: 5))
     capture(app, name: "styles-native-search-single-surface")
-    app.tabBars["primaryDock"].buttons.matching(NSPredicate(
-      format: "identifier IN %@", ["dockDictionary", "dockTab-3"])).firstMatch.tap()
+    app.tabBars["primaryDock"].buttons["dockTab-3"].firstMatch.tap()
     app.tabBars["primaryDock"].buttons["历史"].firstMatch.tap()
     let history = app.textFields["historySearch"]
     XCTAssertTrue(history.waitForExistence(timeout: 5))

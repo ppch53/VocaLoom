@@ -268,7 +268,7 @@ final class DockBarHost: UIView {
       cached[item.id] = value
       value.title = bundle.localizedString(forKey: item.title, value: item.title, table: nil)
       value.accessibilityIdentifier = identifier == "primaryDock"
-        ? (items.count == 1 ? "dockDictionary" : "dockTab-\(item.id)")
+        ? "dockTab-\(item.id)"
         : (items.count == 1 ? "dockStyles" : "dockStyle-" + StyleLibrarySection.allCases[item.id].rawValue)
       return value
     }
