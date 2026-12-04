@@ -1,0 +1,72 @@
+name: Generate VocaLoom iOS update source
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        type: choice
+        options: [full, sidestore]
+        required: true
+      ipa_run_id:
+        description: Successful build run that contains the unsigned IPA
+        type: string
+        required: true
+      ipa_artifact:
+        description: Name of the build artifact containing one IPA
+        type: string
+        required: true
+      download_url:
+        description: HTTPS download URL for this exact IPA
+        type: string
+        required: true
+      icon_url:
+        description: HTTPS icon URL
+        type: string
+        required: true
+      notes:
+        description: Release notes
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test source generation
+        run: python3 openless-all/ios/scripts/test-generate-feather-source.py
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ipa_run_id }}
+          name: ${{ inputs.ipa_artifact }}
+          path: ${{ runner.temp }}/vocaloom-ipa
+      - name: Validate the deployed IPA and write its variant's source
+        shell: bash
+        env:
+          IPA_DIR: ${{ runner.temp }}/vocaloom-ipa
+          VARIANT: ${{ inputs.variant }}
+          DOWNLOAD_URL: ${{ inputs.download_url }}
+          ICON_URL: ${{ inputs.icon_url }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          mapfile -d '' ipas < <(find "$IPA_DIR" -type f -name '*.ipa' -print0)
+          if [ "${#ipas[@]}" -ne 1 ]; then
+            echo 'Expected exactly one IPA in the selected artifact.' >&2
+            exit 1
+          fi
+          python3 openless-all/ios/scripts/generate-feather-source.py \
+            --ipa "${ipas[0]}" --variant "$VARIANT" --download-url "$DOWNLOAD_URL" \
+            --icon-url "$ICON_URL" --notes "$NOTES" \
+            --verify-download \
+            --output "$RUNNER_TEMP/vocaloom-ios-$VARIANT-source.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vocaloom-ios-${{ inputs.variant }}-source
+          path: ${{ runner.temp }}/vocaloom-ios-${{ inputs.variant }}-source.json
+          if-no-files-found: error

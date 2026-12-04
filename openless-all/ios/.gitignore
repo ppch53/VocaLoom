@@ -15,9 +15,6 @@ CoreHost/target/
 Packages/OpenLessShared/.build/
 Packages/OpenLessShared/.swiftpm/
 Frameworks/
-Resources/SenseVoice/*.onnx
-Resources/SenseVoice/tokens.txt
-Resources/SenseVoice/*.download
 Resources/Rime/build/
 Resources/Rime/user.yaml
 Resources/Prediction/*.sqlite3

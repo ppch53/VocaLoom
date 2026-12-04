@@ -182,7 +182,7 @@ fn voice_intent_configured_off_and_invalid_requests_reject_before_native_capture
             ),
             0
         );
-        assert_eq!(next(c)["code"], "PermissionDenied");
+        assert_eq!(next(c)["code"], "InvalidState");
     }
     ol_ios_destroy(h);
 }
@@ -611,24 +611,6 @@ fn voice_intent_cancel_pending_asr_rejects_late_transcript_and_never_composes() 
             break;
         }
     }
-    ol_ios_destroy(h);
-}
-
-#[test]
-fn voice_intent_unregistered_local_adapter_fails_without_cloud_or_native_fallback() {
-    let (h, _c, _dir) = opened(true);
-    let owner = host(h).unwrap();
-    let err = owner
-        .executor
-        .block_on(
-            owner
-                .backend
-                .start_local_raw_dictation("unregistered-local", false),
-        )
-        .unwrap_err();
-    assert_eq!(err.code, BackendErrorCode::Unsupported);
-    assert!(owner.broker.captures.lock().unwrap().is_empty());
-    assert!(owner.broker.partials.lock().unwrap().is_empty());
     ol_ios_destroy(h);
 }
 

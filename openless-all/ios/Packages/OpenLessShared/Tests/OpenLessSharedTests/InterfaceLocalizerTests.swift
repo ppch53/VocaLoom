@@ -46,8 +46,6 @@ final class InterfaceLocalizerTests: XCTestCase {
       XCTAssertEqual(en.repolishStyle("%@ 原文"), "Re-polish · %@ 原文")
       XCTAssertEqual(en.copyTitle("Original recognition text"), "Copy Original recognition text")
       XCTAssertEqual(en.temporaryArchiveCleanupError("disk"), "Temporary ZIP cleanup failed: disk")
-      XCTAssertEqual(en.asrDescription("SenseVoice", developerMode: false), "SenseVoice. Standard mode uses local ASR only, without LLM post-processing.")
-      XCTAssertTrue(en.asrDescription("Custom", developerMode: true).contains("You configure"))
       XCTAssertTrue(en.activityTrendNote(duration: true).contains("Chart unit: minutes."))
       XCTAssertFalse(en.activityTrendNote(duration: false).contains("Chart unit"))
       XCTAssertEqual(en.duration(seconds: 3661), "1h 1m")

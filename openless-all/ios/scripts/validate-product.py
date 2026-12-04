@@ -123,8 +123,6 @@ for extension in extensions:
 keyboard, keyboard_info = identified["com.apple.keyboard-service"]
 widget, widget_info = identified["com.apple.widgetkit-extension"]
 require_file(keyboard / "Assets.car")
-if widget_info.get("MinimumOSVersion") != "18.0":
-    parser.error("The recording control widget must have an iOS 18.0 deployment floor")
 if "NSMicrophoneUsageDescription" in widget_info or "NSSpeechRecognitionUsageDescription" in widget_info:
     parser.error("The recording widget must not own microphone or speech permissions")
 groups = app_groups(app, info)
@@ -151,23 +149,26 @@ require_file(keyboard / "Prediction/lexicon.sqlite3")
 prediction_manifest = json.loads((keyboard / "Prediction/manifest.json").read_text())
 if hashlib.sha256((keyboard / "Prediction/lexicon.sqlite3").read_bytes()).hexdigest() != prediction_manifest["database_sha256"]:
     parser.error("Packaged prediction dictionary does not match its source manifest")
-# Verify actual product resources, not only the bootstrap download cache.
-for name, expected in {
-    "model.int8.onnx": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
-    "tokens.txt": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
-}.items():
-    path = app / "SenseVoice" / name
-    require_file(path)
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    if digest.hexdigest() != expected:
-        parser.error(f"Bundled SenseVoice checksum mismatch: {path}")
-if (keyboard / "SenseVoice").exists():
-    parser.error("The speech model must not be bundled inside the keyboard")
+if "NSSpeechRecognitionUsageDescription" in info:
+    parser.error("The cloud-only app must not request access to Apple Speech")
+for path in app.rglob("*"):
+    if path.suffix.lower() == ".onnx" or any(name in path.name.lower() for name in ("sensevoice", "onnxruntime", "localspeech")):
+        parser.error(f"Local recognition content is bundled in the cloud-only product: {path}")
+natives = [app / info["CFBundleExecutable"],
+           keyboard / keyboard_info["CFBundleExecutable"],
+           widget / widget_info["CFBundleExecutable"],
+           *app.rglob("*.dylib")]
+runtime_symbols = re.compile(r"\b_?(?:OrtGetApiBase|SherpaOnnx[A-Z][A-Za-z0-9_]*)\b")
+for native in natives:
+    symbols = subprocess.check_output(["xcrun", "nm", "-g", str(native)], text=True)
+    links = subprocess.check_output(["xcrun", "otool", "-L", str(native)], text=True)
+    # Rust preferences retain legacy schema names. Only link paths and real
+    # runtime exports indicate a linked recognizer.
+    linked_path = re.search(r"^\s+\S*(?:onnxruntime|sherpa[-_]onnx|localspeech)\S*", links, re.I | re.M)
+    if match := runtime_symbols.search(symbols) or linked_path:
+        parser.error(f"Local recognition runtime in {native}: {match.group().strip()}")
 subprocess.run([sys.executable, str(Path(__file__).with_name("validate-deployment.py")), "--app", str(app)], check=True)
 if args.unsigned_device:
-    print(f"Unsigned device structure verified: {info['CFBundleIdentifier']}; app/keyboard iOS 16, widget iOS 18, declared App Group IDs, icon, Rime and pinned speech resources. Signed entitlements, provisioning and iPhone installation are NOT verified.")
+    print(f"Unsigned device structure verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Declared App Groups, icon, Rime and cloud-only product checks passed.")
 else:
-    print(f"Product verified: {info['CFBundleIdentifier']}; app/keyboard iOS 16, recording widget iOS 18, matching product App Groups, icon, Rime and pinned local speech resources.")
+    print(f"Product verified: {info['CFBundleIdentifier']}; app, keyboard and widget require iOS 18.0. Matching App Groups, icon, Rime and cloud-only product checks passed.")

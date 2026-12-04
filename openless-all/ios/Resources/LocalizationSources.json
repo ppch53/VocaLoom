@@ -43,18 +43,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "Apple Speech · 系统": {
-      "callsites": [
-        "App/DeveloperSettings.swift:32"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "Apple 将管理中英混合识别所需的系统语音资源。下载大小由系统提供，建议连接无线网络。准备资源不会开始录音。": {
-      "callsites": [
-        "App/OpenLessApp.swift:101"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "Core 已保存配置；未验证云服务、模型或权限。": {
       "callsites": [
         "App/StyleLibrary.swift:114"
@@ -133,18 +121,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "SenseVoice Small · 本地": {
-      "callsites": [
-        "App/DeveloperSettings.swift:31"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "SenseVoice Small · 本机识别": {
-      "callsites": [
-        "App/AppController.swift:50"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "。提供商和处理模式由你配置。": {
       "callsites": [
         "App/SettingsView.swift:65"
@@ -160,12 +136,6 @@
     "下一项": {
       "callsites": [
         "Keyboard/KeyboardViewController.swift:586"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "下载并准备": {
-      "callsites": [
-        "App/OpenLessApp.swift:54"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -822,12 +792,6 @@
       "callsites": [
         "App/HomeView.swift:85",
         "Keyboard/KeyboardViewController.swift:906"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "在主应用中运行；键盘不加载模型、不打开麦克风。SenseVoice 使用已打包资源，Apple 为可选系统识别器。": {
-      "callsites": [
-        "App/DeveloperSettingsView.swift:146"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1641,33 +1605,15 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "普通模式使用打包的 SenseVoice 本地模型，不需要服务商密钥。隐藏式跨应用免跳转尚未实现。": {
-      "callsites": [
-        "App/HelpView.swift:8"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "普通模式固定本地 ASR，不使用这里的 LLM 或云端配置。需要桌面 OAuth 环境的提供商未开放。": {
       "callsites": [
         "App/DeveloperSettingsView.swift:32"
       ],
       "translationSource": "Native iOS translation"
     },
-    "普通模式在本机识别。开发者模式下，主应用会按你的配置向所选提供商发送主动录制的声音或主动请求处理的文字。历史保存在本机，只有点击“复制”才写入剪贴板。": {
-      "callsites": [
-        "App/SettingsView.swift:226"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "普通模式：可以导入和管理；只允许激活原文风格。": {
       "callsites": [
         "App/StyleLibraryView.swift:26"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "暂不下载": {
-      "callsites": [
-        "App/OpenLessApp.swift:53"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1753,12 +1699,6 @@
     "未识别到文字": {
       "callsites": [
         "App/HistoryModels.swift:33"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "本地 SenseVoice、KeyboardKit 与 Rime": {
-      "callsites": [
-        "App/HelpView.swift:33"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2171,12 +2111,6 @@
       "callsites": [
         "App/HistoryView.swift:61",
         "App/HistoryView.swift:67"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "清空本机识别历史及其录音？": {
-      "callsites": [
-        "App/HistoryView.swift:66"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2725,12 +2659,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "请先在主应用下载系统语音资源。": {
-      "callsites": [
-        "App/Speech/AudioPCM.swift:11"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "请先打开 OpenLess": {
       "callsites": [
         "Packages/OpenLessShared/Sources/OpenLessShared/Contract.swift:106"
@@ -3214,13 +3142,6 @@
       "callsites": [],
       "translationSource": "Native iOS translation"
     },
-    "需要下载系统语音资源": {
-      "callsites": [
-        "App/OpenLessApp.swift:52",
-        "App/AppController.swift:224"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "音频处理未能跟上输入，已停止录音，请重试。": {
       "callsites": [
         "App/Speech/AudioPCM.swift:12"
@@ -3380,18 +3301,6 @@
       "translationSource": "Native iOS format"
     },
     "interface.archive.cleanup.format": {
-      "callsites": [
-        "Packages/OpenLessShared/Sources/OpenLessShared/InterfaceLocalizer.swift"
-      ],
-      "translationSource": "Native iOS format"
-    },
-    "interface.asr.developer.format": {
-      "callsites": [
-        "Packages/OpenLessShared/Sources/OpenLessShared/InterfaceLocalizer.swift"
-      ],
-      "translationSource": "Native iOS format"
-    },
-    "interface.asr.local.format": {
       "callsites": [
         "Packages/OpenLessShared/Sources/OpenLessShared/InterfaceLocalizer.swift"
       ],
@@ -4764,15 +4673,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
     },
-    "普通模式在本机识别。使用自配模型时，会向所选提供商发送你主动录制的声音或请求处理的文字。历史保存在本机；点击“复制”才写入剪贴板。": {
-      "callsites": [
-        "App/StyleLibraryView.swift",
-        "App/SettingsView.swift",
-        "App/AccountSettingsView.swift"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight usability patches"
-    },
     "添加新键盘 → OpenLess": {
       "callsites": [
         "App/StyleLibraryView.swift",
@@ -4923,9 +4823,9 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
-    "控制中心 → 添加控制 → OpenLess 录音": {
+    "在控制中心添加录音控件。": {
       "callsites": [
-        "App/SettingsView.swift:220"
+        "App/SettingsView.swift:457"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -5003,13 +4903,6 @@
     "先在 App 中完成麦克风授权和语音准备，再主动开始录音。轻点开始，再次轻点结束。": {
       "callsites": [
         "App/HelpView.swift:7"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "普通模式使用本机 SenseVoice 模型，无需服务商密钥。": {
-      "callsites": [
-        "App/HelpView.swift:8"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -5719,7 +5612,7 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
     },
-    "本地语音识别与中文键盘": {
+    "云端语音转写与中文键盘": {
       "callsites": [
         "App/HelpView.swift:41"
       ],
@@ -5900,13 +5793,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
     },
-    "默认在本机识别声音。": {
-      "callsites": [
-        "App/HelpView.swift:8"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-17 consumer interface redesign"
-    },
     "停用此风格": {
       "callsites": [
         "App/StyleLibraryView.swift:308"
@@ -6010,13 +5896,6 @@
       "callsites": [
         "App/StyleTranslationSettingsView.swift:47",
         "App/StyleModels.swift:83"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-17 consumer interface redesign"
-    },
-    "使用本机识别？": {
-      "callsites": [
-        "App/SettingsView.swift:98"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -6333,9 +6212,9 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
     },
-    "在 App 中录音，完成后文字会自动输入到当前输入框。": {
+    "在 App 中录音后，可在历史中复制转写结果。": {
       "callsites": [
-        "App/SettingsView.swift:275"
+        "App/SettingsView.swift:463"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
@@ -6738,12 +6617,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer": {
-      "callsites": [
-        "App/SettingsView.swift:111"
-      ],
-      "translationSource": "Native iOS audio settings (2026-10-24)"
-    },
     "语音增强": {
       "callsites": [
         "App/SettingsView.swift:115",
@@ -6961,6 +6834,78 @@
     "保存失败，当前修改尚未应用。": {
       "callsites": [
         "App/SettingsView.swift:328"
+      ],
+      "translationSource": "Native iOS audio settings (2026-10-24)"
+    },
+    "云端服务与模型": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:59",
+        "App/HomeView.swift:71",
+        "App/SettingsView.swift:114"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请先配置云端语音服务。": {
+      "callsites": [
+        "App/AppController.swift:236",
+        "App/AppController.swift:262",
+        "App/HelpView.swift:8"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "自动学词模型": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:33"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "Decision 模型": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:37",
+        "App/DeveloperSettingsView.swift:221",
+        "App/DeveloperSettingsView.swift:263"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "通用 OpenAI Chat 兼容": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:227"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "纯文本。可填豆包、百炼、DeepSeek 等兼容服务的 API 地址和模型 ID。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:230"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "切换开发者模式时会重新加载应用及其独立设置。": {
+      "callsites": [
+        "App/SettingsView.swift:176"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "录音与请求处理的文字会发送给你在云端服务与模型中选择的提供商。历史保存在本机；点击“复制”才写入剪贴板。": {
+      "callsites": [
+        "App/SettingsView.swift:472"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "先配置云端语音服务，再授权麦克风。": {
+      "callsites": [
+        "App/HomeView.swift:27"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "清空本机识别历史及其录音？": {
+      "callsites": [
+        "App/HistoryView.swift:66"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models": {
+      "callsites": [
+        "App/SettingsView.swift:111"
       ],
       "translationSource": "Native iOS audio settings (2026-10-24)"
     }

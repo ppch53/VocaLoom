@@ -84,6 +84,14 @@ impl Host {
         intent: Option<&VoiceIntent>,
         insert: bool,
     ) -> Result<DictationStartOptions, BackendError> {
+        let status = self.backend.get_credentials_status().await?;
+        let configured = match status.pipeline_mode {
+            PipelineMode::Traditional => status.asr_configured,
+            PipelineMode::Multimodal => status.omni_configured,
+        };
+        if !configured {
+            return Err(error(BackendErrorCode::InvalidState, "configure a cloud voice provider before recording"));
+        }
         let mut options = DictationStartOptions {
             insert_text: insert,
             ..Default::default()
@@ -106,18 +114,6 @@ impl Host {
         if intent.kind == IntentKind::HelpWrite && intent.style_pack_id.is_some() {
             return Err(invalid("helpWrite does not support stylePackID"));
         }
-        if !self.developer_mode
-            && (intent.kind != IntentKind::Dictation
-                || intent
-                    .style_pack_id
-                    .as_deref()
-                    .is_some_and(|style| style != "builtin.raw"))
-        {
-            return Err(error(
-                BackendErrorCode::PermissionDenied,
-                "ordinary mode supports local raw dictation only",
-            ));
-        }
         if let Some(style) = &intent.style_pack_id {
             if !self.backend.get_style_pack(style)?.enabled {
                 return Err(invalid("voice style is disabled"));
@@ -129,9 +125,7 @@ impl Host {
             .style_pack_id
             .as_deref()
             .unwrap_or(&prefs.active_style_pack_id);
-        if self.developer_mode
-            && (intent.kind != IntentKind::Dictation || selected != "builtin.raw")
-        {
+        if intent.kind != IntentKind::Dictation || selected != "builtin.raw" {
             // Configured is only admission, never proof of model/network access.
             let capability = self.capability_snapshot().await?;
             let required = if intent.kind == IntentKind::Translation {
@@ -149,8 +143,9 @@ impl Host {
                 .target_language
                 .as_deref()
                 .ok_or_else(|| invalid("translation requires targetLanguage"))?;
-            if !prefs
-                .translation_target_languages
+            let choices = translation_targets::Targets::load(&self.translation_directory)?;
+            if !choices
+                .order
                 .iter()
                 .any(|configured| configured == target)
                 || !translation_effective(true, target, &prefs.working_languages)
@@ -167,6 +162,7 @@ impl Host {
                 return Err(invalid("helpWrite requires traditional LLM"));
             }
             options.insert_text = false;
+            options.style_pack_id = Some("builtin.raw".into());
         }
         Ok(options)
     }
@@ -208,11 +204,7 @@ impl Host {
                     *execution.compose.lock().unwrap() = Some(compose);
                 }
                 if !owner.owns_execution(client, &execution) { execution.cancel_compose(); return Err(cancelled()); }
-                if help_write || !owner.developer_mode {
-                    owner.backend.start_local_raw_dictation("ios-sensevoice", options.insert_text).await
-                } else {
-                    owner.backend.start_dictation_with_options(options).await
-                }
+                owner.backend.start_dictation_with_options(options).await
             }.await;
             // Publish cleanup ownership before the started callback. A reentrant
             // cancel must not mistake an already-started Core session for a

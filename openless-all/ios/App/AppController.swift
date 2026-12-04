@@ -2,7 +2,6 @@ import AVFoundation
 import Foundation
 import Combine
 import OpenLessShared
-import Speech
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -40,13 +39,8 @@ final class AppController: ObservableObject {
   @Published var coreReady = false
   @Published var groupAvailable = false
   @Published var speechPrepared = false
-  var speechAuthorizationDenied: Bool {
-    MicrophoneAccess.isDenied
-      || (currentProviderType == "apple-speech" && (SFSpeechRecognizer.authorizationStatus() == .denied
-      || SFSpeechRecognizer.authorizationStatus() == .restricted))
-  }
+  var speechAuthorizationDenied: Bool { MicrophoneAccess.isDenied }
   @Published var preparing = false
-  @Published var needsDownload = false
   @Published var diagnostics = ""
   @Published var hostActivation: HostVoiceActivation?
   @Published private(set) var developerMode = UserDefaults.standard.bool(forKey: "ol.ios.developerMode")
@@ -57,13 +51,8 @@ final class AppController: ObservableObject {
   private(set) var vocabularyBridge: VocabularyBridge?
   private var versionTapCount = 0
   private var lastVersionTap: TimeInterval = 0
-  var currentProviderType: String? {
-    guard developerMode else { return "ios-sensevoice" }
-    guard let configuration = developer.configuration else { return nil }
-    return configuration.isOmni ? "omni" : configuration.activeASR?.providerType
-  }
+  var cloudVoiceConfigured: Bool { developer.configuration?.cloudVoiceConfigured == true }
   var asrTitle: String {
-    guard developerMode else { return "SenseVoice Small · 本机识别" }
     guard let configuration = developer.configuration else { return "正在读取提供商" }
     if configuration.isOmni { return "全模态 · " + configuration.active.omni }
     return configuration.activeASR?.title ?? "请选择 ASR 提供商"
@@ -82,7 +71,6 @@ final class AppController: ObservableObject {
   private var observer: MailboxObserver?
   private var settingsObserver: MailboxObserver?
   private let capture = AudioCapture()
-  private let speech = NativeSpeechService()
   private var inForeground = UIApplication.shared.applicationState == .active
   private var processingBackgroundTask: UIBackgroundTaskIdentifier = .invalid
   private var systemRecordingAdmission: UUID?
@@ -101,7 +89,6 @@ final class AppController: ObservableObject {
   private var insertionDelivery = KeyboardInsertionDelivery()
   private var notificationTokens: [NSObjectProtocol] = []
   private var lastPublish = Date.distantPast
-  private var lastTranscriptPublish = Date.distantPast
   private var lastPreview = ""
   private var automaticActivationID: UUID?
   private var automaticActivationTask: Task<Void, Never>?
@@ -216,12 +203,6 @@ final class AppController: ObservableObject {
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       ).appendingPathComponent(developerMode ? "CoreDeveloper" : "Core", isDirectory: true)
       core = try await CoreBridge.open(directory: directory, developerMode: developerMode)
-      let speech = self.speech
-      core?.setAudioSink { id, data in speech.consumeFromCore(data, id: id) }
-      core?.onAudioFailure = { [weak self] id, message in
-        guard let self, self.active?.coreID == id else { return }
-        self.fail(message)
-      }
       core?.onEvent = { [weak self] event in self?.handle(event) }
       core?.onConfigurationMutation = { [weak self] in
         self?.invalidateKeyboardCapabilities()
@@ -232,12 +213,6 @@ final class AppController: ObservableObject {
       core?.onTransportFailure = { [weak self] message in
         guard self?.active != nil else { return }
         self?.fail(message)
-      }
-      core?.onAudio = { [weak self] id, data in
-        guard let self, let active = self.active, !active.cancelled, active.coreID == id else {
-          return
-        }
-        do { try self.speech.consume(data, id: id) } catch { self.fail(error.localizedDescription) }
       }
       library.connect(core)
       if let core {
@@ -254,11 +229,11 @@ final class AppController: ObservableObject {
         if affectsSpeech { self?.invalidateSpeechPreparation() }
         self?.refreshHistory()
       }
-      if developerMode { await developer.refresh() }
+      await developer.refresh()
       coreReady = true
       recoverInterruptedHostActivation()
       await refreshKeyboardCapabilities()
-      snapshot.message = "准备识别后即可在应用内试用"
+      snapshot.message = cloudVoiceConfigured ? "准备识别后即可在应用内试用" : "请先配置云端语音服务。"
       refreshHistory()
       drainCommands()
       presentPendingHostActivation()
@@ -270,12 +245,11 @@ final class AppController: ObservableObject {
     }
   }
 
-  func prepareSpeech(allowDownload: Bool, activateKeyboardSession: Bool = true) async {
+  func prepareSpeech(activateKeyboardSession: Bool = true) async {
     guard !Task.isCancelled, active == nil, !preparing, !restarting else { return }
     let revision = speechPreparationRevision
     preparing = true
     keyboardPreparationPending = false
-    needsDownload = false
     errorMessage = nil
     publish(force: true)
     defer {
@@ -285,13 +259,8 @@ final class AppController: ObservableObject {
       publish(force: true)
     }
     do {
-      guard let provider = currentProviderType else { throw DeveloperError.rejected("请先选择 ASR 提供商。") }
-      if provider == "omni", developer.configuration?.credentialsStatus.omniConfigured != true {
-        throw DeveloperError.rejected("请先配置全模态提供商和模型。")
-      }
-      try await speech.prepare(provider: provider, allowDownload: allowDownload)
-      // Provider changes may arrive while an
-      // actor loads the model. Never publish the old preparation as ready.
+      guard cloudVoiceConfigured else { throw DeveloperError.rejected("请先配置云端语音服务。") }
+      guard await MicrophoneAccess.request() else { throw VoiceFailure.permission }
       guard revision == speechPreparationRevision, !Task.isCancelled else { return }
       speechPrepared = true
       snapshot.phase = .ready
@@ -311,11 +280,6 @@ final class AppController: ObservableObject {
         }
         catch { snapshot.message = "语音已就绪；请重新启用键盘语音。" }
       }
-    } catch VoiceFailure.assetsMissing {
-      guard revision == speechPreparationRevision else { return }
-      needsDownload = true
-      speechPrepared = false
-      snapshot.message = "需要下载系统语音资源"
     } catch {
       guard revision == speechPreparationRevision else { return }
       errorMessage = error.localizedDescription
@@ -346,7 +310,7 @@ final class AppController: ObservableObject {
       // This refresh owns no capture engine and does not reactivate audio.
       // A language switch therefore keeps the already activated background
       // session usable instead of leaving canStart=false until another jump.
-      await self.prepareSpeech(allowDownload: false, activateKeyboardSession: false)
+      await self.prepareSpeech(activateKeyboardSession: false)
     }
   }
 
@@ -358,7 +322,7 @@ final class AppController: ObservableObject {
       keyboardAudio.deactivate()
       publish(force: true)
     }
-    else { await prepareSpeech(allowDownload: false) }
+    else { await prepareSpeech() }
   }
 
   func registerVersionTap() -> Bool {
@@ -391,7 +355,6 @@ final class AppController: ObservableObject {
     await previousKeyboardPreparation?.value
     keepAlive.stop()
     keyboardAudio.deactivate()
-    await speech.release()
     if let core { await core.close() }
     core = nil
     insertionDelivery = KeyboardInsertionDelivery()
@@ -466,9 +429,6 @@ final class AppController: ObservableObject {
     try Task.checkCancellation()
     guard systemRecordingAdmission == reservation, active == nil, coreReady,
       let mailbox else { throw SystemRecordingError.unavailable }
-    if currentProviderType == "apple-speech", SFSpeechRecognizer.authorizationStatus() != .authorized {
-      throw SystemRecordingError.permissionRequired
-    }
     await refreshKeyboardCapabilities()
     try Task.checkCancellation()
     guard systemRecordingAdmission == reservation, active == nil else { throw CancellationError() }
@@ -484,7 +444,7 @@ final class AppController: ObservableObject {
       throw SystemRecordingError.unavailable
     }
     hostActivation = request
-    await prepareSpeech(allowDownload: false, activateKeyboardSession: false)
+    await prepareSpeech(activateKeyboardSession: false)
     try Task.checkCancellation()
     guard systemRecordingAdmission == reservation, active == nil else { throw CancellationError() }
     guard speechPrepared else {
@@ -720,8 +680,6 @@ final class AppController: ObservableObject {
     snapshot.message = "已取消"
     publish(force: true)
     core?.command(["operation": "cancel", "clientSessionID": active.client.uuidString])
-    let id = active.coreID
-    Task { await speech.cancel(id: id) }
   }
   private func fail(_ message: String) {
     errorMessage = message
@@ -800,7 +758,7 @@ final class AppController: ObservableObject {
             guard inForeground else {
               snapshot.message = "请在 OpenLess 内完成首次语音准备。"; continue
             }
-            Task { await self.prepareSpeech(allowDownload: false) }
+            Task { await self.prepareSpeech() }
           case .start:
             if let client = command.sessionID {
               begin(client: client, target: command.target, language: command.language, command: command)
@@ -909,8 +867,6 @@ final class AppController: ObservableObject {
       if event.sessionID == active?.coreID {
         capture.stopHardware()
         if let request = event.requestID { nativeTasks[request]?.cancel() }
-        let id = event.sessionID
-        Task { await speech.cancel(id: id) }
       }
     case "started":
       if let active, event.clientSessionID?.lowercased() == active.client.uuidString.lowercased() {
@@ -1002,8 +958,6 @@ final class AppController: ObservableObject {
       endProcessingBackgroundTime()
       capture.stopHardware()
       endRecordingActivity()
-      let id = active?.coreID
-      Task { await speech.cancel(id: id) }
       previewExpiryTask?.cancel(); previewExpiryTask = nil
       snapshot.generatedPreview = nil
       if !lastPreview.isEmpty { resultText = lastPreview }
@@ -1025,7 +979,7 @@ final class AppController: ObservableObject {
     guard let request = event.requestID, let operation = event.operation, let id = event.sessionID
     else { return }
     do {
-      if ["speechStart", "captureStart"].contains(operation) {
+      if operation == "captureStart" {
         guard let current = active, !current.cancelled, !Task.isCancelled else {
           throw VoiceFailure.cancelled
         }
@@ -1034,30 +988,9 @@ final class AppController: ObservableObject {
           || (backgroundVoiceReady && keyboardAudio.admits(current.audioGeneration)) else {
           throw VoiceFailure.cancelled
         }
-        if operation == "captureStart", current.stopping { throw VoiceFailure.cancelled }
+        if current.stopping { throw VoiceFailure.cancelled }
       }
       switch operation {
-      case "speechStart":
-        guard active != nil else { throw VoiceFailure.cancelled }
-        guard let provider = event.payload?.provider else { throw ContractError.invalidTransition }
-        try await speech.start(
-          id: id, provider: provider,
-          preview: { [weak self] text in
-            guard let self, self.active?.coreID == id, self.active?.cancelled == false else {
-              return
-            }
-            self.snapshot.preview = String(text.suffix(1024))
-            self.lastPreview = text
-            if Date().timeIntervalSince(self.lastTranscriptPublish) >= 0.1 {
-              self.lastTranscriptPublish = Date()
-              self.core?.command(["operation": "transcript", "sessionID": id, "text": text])
-              self.publish()
-            }
-          }, failed: { [weak self] message in self?.fail(message) })
-        guard active?.coreID == id, active?.cancelled == false, !Task.isCancelled else {
-          throw VoiceFailure.cancelled
-        }
-        core?.reply(request)
       case "captureStart":
         guard let core, let current = active, current.coreID == id, !current.cancelled, !Task.isCancelled else {
           throw VoiceFailure.cancelled
@@ -1102,14 +1035,6 @@ final class AppController: ObservableObject {
         await capture.stopAndDrain(sessionID: id)
         if active?.coreID == id { endRecordingActivity() }
         core?.reply(request)
-      case "speechFinish":
-        let output = try await speech.finish(id: id)
-        core?.reply(request, value: ["text": output.text, "durationMs": output.duration])
-      case "speechCancel":
-        await capture.stopAndDrain(sessionID: id)
-        if active?.coreID == id { endRecordingActivity() }
-        await speech.cancel(id: id)
-        core?.reply(request)
       case "insert":
         guard let active, active.spaceDelivery == nil, active.coreID == id, !active.cancelled, !Task.isCancelled, let target = active.target,
           let text = event.payload?.text, let mailbox
@@ -1129,15 +1054,11 @@ final class AppController: ObservableObject {
       default: throw ContractError.invalidTransition
       }
     } catch {
-      if ["speechStart", "captureStart", "speechFinish"].contains(operation) {
+      if operation == "captureStart" {
         capture.stopHardware(sessionID: id)
         NSLog("OPENLESS_AUDIO_CAPTURE_START_FAILED operation=%@ session=%@ error=%@ %@",
           operation, id, error.localizedDescription, keyboardAudio.diagnosticReport)
         if active?.coreID == id { endRecordingActivity() }
-        await speech.cancel(id: id)
-        if operation == "speechStart", !(error is CancellationError) {
-          if case VoiceFailure.cancelled = error {} else { speechPrepared = false }
-        }
       }
       core?.reply(request, error: error.localizedDescription)
     }
@@ -1285,7 +1206,7 @@ final class AppController: ObservableObject {
       }
     }
     updateHostActivation(phase: .starting)
-    await prepareSpeech(allowDownload: false)
+    await prepareSpeech()
     guard !Task.isCancelled, hostActivation?.id == request.id, hostActivation?.phase == .starting,
       active == nil, inForeground else { return }
     guard speechPrepared else {

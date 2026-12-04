@@ -10,7 +10,7 @@ import Testing
       """.utf8))
     for enabled in [false, true] {
       let source = try JSONDecoder().decode(KeyboardCapabilityProjection.self, from: Data("""
-        {"developerMode":\(enabled),"llm":{"canAttemptPolish":\(enabled),"canAttemptHelpWrite":\(enabled),"canAttemptTranslation":\(enabled)},"translation":{"targetLanguages":["English","日本語"],"effectiveTargetLanguages":["日本語"],"workingLanguages":["English"]}}
+        {"developerMode":false,"llm":{"canAttemptPolish":\(enabled),"canAttemptHelpWrite":\(enabled),"canAttemptTranslation":\(enabled)},"translation":{"targetLanguages":["English","日本語"],"effectiveTargetLanguages":["日本語"],"workingLanguages":["English"]}}
         """.utf8))
       let revision = UUID()
       let snapshot = try #require(source.project(styles: styles, revision: revision))

@@ -103,12 +103,6 @@ struct RootView: View {
     .sheet(item: Binding(get: { controller.hostActivation }, set: { value in
       if value == nil { controller.closeHostActivation() }
     })) { _ in HostVoiceActivationView(controller: controller) }
-    .alert("需要下载系统语音资源", isPresented: $controller.needsDownload) {
-      Button("暂不下载", role: .cancel) {}
-      Button("下载并准备") { Task { await controller.prepareSpeech(allowDownload: true) } }
-    } message: {
-      Text("Apple 将管理中英混合识别所需的系统语音资源。下载大小由系统提供，建议连接无线网络。准备资源不会开始录音。")
-    }
   }
 }
 

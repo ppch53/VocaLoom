@@ -44,9 +44,7 @@ public struct InterfaceLocalizer {
   public func temporaryArchiveCleanupError(_ detail: String) -> String {
     format("interface.archive.cleanup.format", detail)
   }
-  public func asrDescription(_ provider: String, developerMode: Bool) -> String {
-    format(developerMode ? "interface.asr.developer.format" : "interface.asr.local.format", provider)
-  }
+
   public func activityTrendNote(duration: Bool) -> String {
     text(duration ? "interface.trend.duration" : "interface.trend.standard")
   }

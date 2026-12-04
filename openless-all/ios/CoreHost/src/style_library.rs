@@ -3,11 +3,13 @@
 //! in the keyboard container. No editor, transport, or prompt rules live here.
 use super::*;
 use openless_core::credentials::{
-    CredentialKey, CredentialNamespace, LLM_API_KEY_ACCOUNT, LLM_MODEL_ACCOUNT,
+    ChannelKind, CredentialKey, CredentialNamespace, ProviderSlot, LLM_API_KEY_ACCOUNT,
+    LLM_MODEL_ACCOUNT,
 };
 use openless_core::domains::{MarketplaceQuery, ProviderKind};
 use openless_core::shared_types::{effective_pipeline_mode, translation_effective, PipelineMode};
 use openless_core::STYLE_PACK_ARCHIVE_MAX_COMPRESSED_BYTES;
+use translation_targets::{Change, Targets};
 use std::fs::{self, File};
 use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -23,6 +25,18 @@ fn catalog() -> Value {
     // Same immutable input used by Core language_catalog.rs and desktop UI.
     serde_json::from_str(include_str!("../../../app/contract/language-catalog.json"))
         .expect("bundled language catalog is valid")
+}
+fn translation_configuration(prefs: &UserPreferences, choices: &Targets) -> Value {
+    let catalog = catalog();
+    let max_targets = catalog.as_array().expect("bundled language catalog is an array").len();
+    let effective_targets: Vec<_> = choices.order.iter()
+        .filter(|target| translation_effective(true, target, &prefs.working_languages))
+        .collect();
+    json!({"catalog":catalog,"targetLanguage":choices.selected,
+        "targetLanguages":choices.order,"effectiveTargetLanguages":effective_targets,
+        "workingLanguages":prefs.working_languages,"maxTargets":max_targets,"multipleTargetsSupported":true,
+        "targetOrderingSupported":true,"providerLanguageSupport":"notVerified",
+        "effective":translation_effective(true, &choices.selected, &prefs.working_languages)})
 }
 pub(super) fn prepare_staging(data_dir: &Path) -> Result<PathBuf, BackendError> {
     let directory = data_dir.join("style-imports");
@@ -130,13 +144,12 @@ impl Host {
         }
         Ok(json!({"pack":self.backend.set_style_pack_enabled(id, enabled)?}))
     }
-    pub(super) fn activate_style(&self, id: &str) -> Result<Value, BackendError> {
-        // Ordinary mode remains bundled local/raw, including after imports.
+    pub(super) async fn activate_style(&self, id: &str) -> Result<Value, BackendError> {
         if !self.developer_mode && id != "builtin.raw" {
-            return Err(error(
-                BackendErrorCode::PermissionDenied,
-                "developer mode required for LLM styles",
-            ));
+            let status = self.backend.get_credentials_status().await?;
+            if !status.llm_configured || status.pipeline_mode != PipelineMode::Traditional {
+                return Err(error(BackendErrorCode::PermissionDenied, "configure a cloud text model before activating this style"));
+            }
         }
         Ok(json!({"pack":self.backend.activate_style_pack(id)?}))
     }
@@ -165,46 +178,19 @@ impl Host {
     pub(super) async fn marketplace_install(&self, id: String) -> Result<Value, BackendError> {
         Ok(json!({"pack":self.backend.services().marketplace.install(id).await?}))
     }
-    pub(super) fn translation_configuration(&self) -> Value {
-        let prefs = self.backend.get_preferences();
-        let effective_targets: Vec<_> = prefs.translation_target_languages.iter()
-            .filter(|target| translation_effective(true, target, &prefs.working_languages)).cloned().collect();
-        json!({"catalog":catalog(),"targetLanguage":prefs.translation_target_language,
-            "targetLanguages":prefs.translation_target_languages,"effectiveTargetLanguages":effective_targets,
-            "workingLanguages":prefs.working_languages,"maxTargets":openless_core::language_catalog::translation_language_names().len(),"multipleTargetsSupported":true,
-            "targetOrderingSupported":true,"providerLanguageSupport":"notVerified",
-            "effective":translation_effective(true, &prefs.translation_target_language, &prefs.working_languages)})
+    pub(super) fn translation_configuration(&self) -> Result<Value, BackendError> {
+        let choices = Targets::load(&self.translation_directory)?;
+        Ok(translation_configuration(&self.backend.get_preferences(), &choices))
     }
-    pub(super) fn set_translation_target(&self, target: &str) -> Result<Value, BackendError> {
-        let target = target.trim();
-        let prefs = self.backend.get_preferences();
-        // Existing custom names remain visible/removable. New values use the
-        // canonical catalog name (not ASR locale IDs or a Swift-side rule).
-        if !target.is_empty()
-            && target != prefs.translation_target_language
-            && !catalog()
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|language| language["nativeName"] == target)
-        {
-            return Err(invalid(
-                "choose a native language name from the shared catalog, or empty to disable",
-            ));
-        }
-        if target.is_empty() {
-            self.backend.select_translation_target(None)?;
-        } else {
-            self.backend.add_translation_target(target.into())?;
-            self.backend.select_translation_target(Some(target.into()))?;
-        }
-        Ok(self.translation_configuration())
+    pub(super) fn update_translation_targets(&self, change: Change) -> Result<Value, BackendError> {
+        let choices = Targets::update(&self.translation_directory, change)?;
+        Ok(translation_configuration(&self.backend.get_preferences(), &choices))
     }
     pub(super) async fn capability_snapshot(&self) -> Result<Value, BackendError> {
         let prefs = self.backend.get_preferences();
         let status = self.backend.get_credentials_status().await?;
         let selected = self.backend.get_style_pack(&prefs.active_style_pack_id)?;
-        let enabled = self.developer_mode && prefs.active_style_pack_id != "builtin.raw";
+        let enabled = prefs.active_style_pack_id != "builtin.raw";
         let channel_id = self.backend.active_provider(ProviderSlot::Llm).await?;
         let channel = self
             .backend
@@ -242,9 +228,10 @@ impl Host {
         let pipeline_mode =
             effective_pipeline_mode(prefs.multimodal_pipeline_enabled, prefs.pipeline_mode);
         let traditional = pipeline_mode == PipelineMode::Traditional;
-        let provider_ready = self.developer_mode && traditional && configured && provider_supported;
+        let provider_ready = traditional && configured && provider_supported;
         let can_attempt = enabled && provider_ready && selected.enabled;
-        let can_translate = provider_ready && prefs.translation_target_languages.iter()
+        let choices = Targets::load(&self.translation_directory)?;
+        let can_translate = provider_ready && choices.order.iter()
             .any(|target| translation_effective(true, target, &prefs.working_languages));
         let availability = if !enabled {
             "disabled"
@@ -259,11 +246,9 @@ impl Host {
         };
         Ok(
             json!({"schemaVersion":1,"developerMode":self.developer_mode,
-            "localRaw":{"available":true,"asrProviderType":"ios-sensevoice","requiresCloudCredentials":false,
-                "availabilityMeaning":"registeredNativeRoute","verification":"nativeAdapterNotProbed"},
             "pipelineMode":pipeline_mode,"credentialsStatus":status,
             "asr":{"providerType":status.active_asr_provider,"configured":status.asr_configured,"verification":"notRecorded"},
-            "omni":{"enabled":self.developer_mode && !traditional,"configured":status.omni_configured,
+            "omni":{"enabled":!traditional,"configured":status.omni_configured,
                 "providerType":self.backend.active_provider(ProviderSlot::Omni).await?,
                 "verification":"notRecorded","modelAvailability":"unknown","entitlement":"unknown"},
             "selectedStyle":{"id":selected.id,"name":selected.name,"baseMode":selected.base_mode,
@@ -275,8 +260,8 @@ impl Host {
                 "canAttemptTranslation":can_translate,
                 "canAttemptHelpWrite":can_attempt,
                 "verification":"notRecorded","modelAvailability":"unknown","entitlement":"unknown"},
-            "translation":self.translation_configuration(),
-            "verificationLimits":["No request is made by this snapshot", "Configured credentials do not prove model access, entitlement or network availability", "validate is developer-only and its result is not persisted; SenseVoice validation is unsupported", "recommendedModel is advisory, not a model permission grant"]}),
+            "translation":translation_configuration(&prefs, &choices),
+            "verificationLimits":["No request is made by this snapshot", "Configured credentials do not prove model access, entitlement or network availability", "Validation results are not persisted", "recommendedModel is advisory, not a model permission grant"]}),
         )
     }
 }

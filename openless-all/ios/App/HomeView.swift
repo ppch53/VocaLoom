@@ -24,7 +24,7 @@ struct HomeView: View {
     case .starting: "还没开始录音，现在仍可取消。"
     case .recording: "轻点结束；按住说话时，松手结束、移出取消。"
     case .processing, .awaitingInsertion: "麦克风已释放，请稍候。"
-    default: controller.speechPrepared ? "轻点开始，再点结束。也可以按住说话。" : "授权并准备识别资源，不会开始录音。"
+    default: controller.speechPrepared ? "轻点开始，再点结束。也可以按住说话。" : "先配置云端语音服务，再授权麦克风。"
     }
   }
   private var output: String {
@@ -64,9 +64,20 @@ struct HomeView: View {
               }
             }
           ).frame(width: 230, height: 132)
+        } else if controller.coreReady && !controller.cloudVoiceConfigured {
+          NavigationLink {
+            DeveloperSettingsView(controller: controller)
+          } label: {
+            Label("云端服务与模型", systemImage: "cloud")
+              .font(.subheadline.weight(.semibold))
+              .padding(.horizontal, 22).padding(.vertical, 17)
+              .foregroundStyle(Color(uiColor: .systemBackground))
+              .background(.primary, in: Capsule())
+          }.buttonStyle(PressFeedbackStyle())
+            .accessibilityIdentifier("configureCloudVoice")
         } else {
           Button {
-            Task { await controller.prepareSpeech(allowDownload: false) }
+            Task { await controller.prepareSpeech() }
           } label: {
             HStack(spacing: 9) {
               if controller.preparing { ProgressView().tint(Color(uiColor: .systemBackground)) }

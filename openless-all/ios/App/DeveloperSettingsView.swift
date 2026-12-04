@@ -4,7 +4,11 @@ struct DeveloperSettingsView: View {
   @ObservedObject var controller: AppController
   @State private var pipeline = "traditional"
   @State private var polish = false
-  private var settings: DeveloperSettings { controller.developer }
+  @ObservedObject private var settings: DeveloperSettings
+  init(controller: AppController) {
+    self.controller = controller
+    self.settings = controller.developer
+  }
   var body: some View {
     Form {
       if let configuration = settings.configuration {
@@ -26,10 +30,15 @@ struct DeveloperSettingsView: View {
         } else {
           channelSection("音频模型", kind: "omni", channels: configuration.omniConfigurations, active: configuration.active.omni)
         }
+        Section("自动学词模型") {
+          NavigationLink {
+            DecisionModelEditor(settings: settings, configuration: configuration.preferences.decisionSettings)
+          } label: {
+            Label("Decision 模型", systemImage: "text.badge.checkmark")
+          }
+        }
         Section("数据与认证") {
           Text("密钥仅保存在此设备。")
-            .font(.footnote).foregroundStyle(.secondary)
-          Text("关闭自定义模型后，将使用本机语音识别。")
             .font(.footnote).foregroundStyle(.secondary)
         }
       } else {
@@ -39,13 +48,15 @@ struct DeveloperSettingsView: View {
       if settings.error != nil {
         Section { Text("暂时未能完成，请检查设置后重试。").foregroundStyle(.secondary).font(.footnote).accessibilityIdentifier("developerError") }
       }
-      Section {
-        Button("重载并退出开发者模式", role: .destructive) { Task { await controller.reloadDeveloperMode(false) } }
-          .accessibilityIdentifier("exitDeveloperMode")
+      if controller.developerMode {
+        Section {
+          Button("重载并退出开发者模式", role: .destructive) { Task { await controller.reloadDeveloperMode(false) } }
+            .accessibilityIdentifier("exitDeveloperMode")
+        }
       }
     }
     .disabled(settings.busy || controller.restarting)
-    .navigationTitle("开发者模式").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle("云端服务与模型").navigationBarTitleDisplayMode(.inline)
     .onAppear { syncDraft() }
     .onChange(of: settings.configuration?.preferences.pipelineMode) { _ in syncDraft() }
     .onChange(of: settings.configuration?.polishEnabled) { _ in syncDraft() }
@@ -98,7 +109,6 @@ private struct ProviderEditor: View {
     settings.configuration?.providerDescriptors.filter { $0.kind == kind && $0.supported } ?? []
   }
   private var selected: DeveloperProvider? { providers.first { $0.providerType == providerType } }
-  private var isNative: Bool { ["ios-sensevoice", "apple-speech"].contains(providerType) }
   var body: some View {
     Form {
       Section("提供商") {
@@ -107,45 +117,40 @@ private struct ProviderEditor: View {
         }.disabled(channel != nil).accessibilityIdentifier("providerType")
         TextField("名称", text: $name).accessibilityIdentifier("providerName")
       }
-      if !isNative {
-        Section("连接配置") {
-          TextField("API 地址", text: $endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            .accessibilityIdentifier("providerEndpoint")
-          TextField("模型 ID", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled()
-            .accessibilityIdentifier("providerModel")
-          SecureField(channel?.hasAPIKey == true ? "API Key（已保存，留空保留）" : "API Key", text: $apiKey)
-            .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("providerAPIKey")
-          if let channel {
-            Button("获取模型列表") { Task { modelOptions = await settings.models(kind: kind, channelID: channel.id) } }
-            if !modelOptions.isEmpty {
-              Picker("可用模型", selection: $model) { ForEach(modelOptions, id: \.self) { Text($0).tag($0) } }
-            }
-          }
-        }
-        if !credentialFields.isEmpty {
-          Section("额外认证字段") {
-            ForEach(credentialFields, id: \.0) { account, title in
-              SecureField(title + "（留空保留）", text: Binding(get: { extra[account] ?? "" }, set: { extra[account] = $0 }))
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-            }
-          }
-        }
+      Section("连接配置") {
+        TextField("API 地址", text: $endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+          .accessibilityIdentifier("providerEndpoint")
+        TextField("模型 ID", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled()
+          .accessibilityIdentifier("providerModel")
+        SecureField(channel?.hasAPIKey == true ? "API Key（已保存，留空保留）" : "API Key", text: $apiKey)
+          .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("providerAPIKey")
         if let channel {
-          Section {
-            Button("测试连接") {
-              Task {
-                let ok = await settings.validate(kind: kind, channelID: channel.id)
-                connectionResult = ok ? "连接成功" : nil
-              }
-            }
-            Text("修改后请先保存，再测试连接。")
-              .font(.footnote).foregroundStyle(.secondary)
-            if let connectionResult { Text(connectionResult) }
+          Button("获取模型列表") { Task { modelOptions = await settings.models(kind: kind, channelID: channel.id) } }
+          if !modelOptions.isEmpty {
+            Picker("可用模型", selection: $model) { ForEach(modelOptions, id: \.self) { Text($0).tag($0) } }
           }
         }
-      } else {
-        Section { Text("在此设备上识别声音。")
-          .font(.footnote).foregroundStyle(.secondary) }
+      }
+      if !credentialFields.isEmpty {
+        Section("额外认证字段") {
+          ForEach(credentialFields, id: \.0) { account, title in
+            SecureField(title + "（留空保留）", text: Binding(get: { extra[account] ?? "" }, set: { extra[account] = $0 }))
+              .textInputAutocapitalization(.never).autocorrectionDisabled()
+          }
+        }
+      }
+      if let channel {
+        Section {
+          Button("测试连接") {
+            Task {
+              let ok = await settings.validate(kind: kind, channelID: channel.id)
+              connectionResult = ok ? "连接成功" : nil
+            }
+          }
+          Text("修改后请先保存，再测试连接。")
+            .font(.footnote).foregroundStyle(.secondary)
+          if let connectionResult { Text(connectionResult) }
+        }
       }
       if settings.error != nil { Section { Text("暂时未能完成，请检查设置后重试。").foregroundStyle(.secondary).font(.footnote) } }
       Section {
@@ -178,10 +183,11 @@ private struct ProviderEditor: View {
       .onDisappear { apiKey = ""; extra = [:] }
   }
   private func save() async {
-    if !isNative {
-      guard let url = URL(string: endpoint), ["https", "http"].contains(url.scheme), url.host != nil else {
-        settings.error = "请输入有效的 HTTP 或 HTTPS API 地址。"; return
-      }
+    guard endpoint.isEmpty || (URL(string: endpoint).map {
+      ["https", "http"].contains($0.scheme) && $0.host != nil
+    } ?? false) else {
+      settings.error = "请输入有效的 HTTP 或 HTTPS API 地址。"
+      return
     }
     var value: [String: Any] = ["action": "saveChannel", "kind": kind, "providerType": providerType,
       "name": name, "endpoint": endpoint, "model": model,
@@ -197,5 +203,69 @@ private struct ProviderEditor: View {
     case "tencent-cloud": [("tencent_cloud.app_id", "App ID"), ("tencent_cloud.secret_id", "Secret ID"), ("tencent_cloud.secret_key", "Secret Key")]
     default: []
     }
+  }
+}
+
+
+private struct DecisionModelEditor: View {
+  @ObservedObject var settings: DeveloperSettings
+  let configuration: DeveloperConfiguration.Decision
+  @Environment(\.dismiss) private var dismiss
+  @State private var protocolID = "gemini"
+  @State private var endpoint = ""
+  @State private var model = ""
+  @State private var apiKey = ""
+
+  var body: some View {
+    Form {
+      Section("Decision 模型") {
+        Picker("协议", selection: $protocolID) {
+          Text("Google Gemini").tag("gemini")
+          Text("OpenRouter").tag("openrouter")
+          Text("TypeSafe").tag("typesafe")
+          Text("OpenAI Decisions").tag("openai")
+          Text("通用 OpenAI Chat 兼容").tag("openai_chat")
+        }
+        if protocolID == "openai_chat" {
+          Text("纯文本。可填豆包、百炼、DeepSeek 等兼容服务的 API 地址和模型 ID。")
+            .font(.footnote).foregroundStyle(.secondary)
+        }
+        TextField("API 地址", text: $endpoint)
+          .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+        TextField("模型 ID", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled()
+        SecureField(settings.configuration?.decisionKeyConfigured == true
+          ? "API Key（已保存，留空保留）" : "API Key", text: $apiKey)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+      }
+      Section {
+        Button("保存") {
+          Task {
+            var config: [String: Any] = ["protocol": protocolID, "baseUrl": endpoint, "model": model]
+            if protocolID != "openai_chat", protocolID == configuration.protocolID,
+               let supportsAudio = configuration.supportsAudio {
+              config["supportsAudio"] = supportsAudio
+            }
+            var action: [String: Any] = ["action": "saveDecision", "settings": config]
+            if !apiKey.isEmpty { action["apiKey"] = apiKey }
+            if await settings.perform(action, changesRuntime: false) {
+              apiKey = ""
+              dismiss()
+            }
+          }
+        }
+        .disabled(protocolID == "openai_chat" && model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        if let error = settings.error {
+          Text(error).font(.footnote).foregroundStyle(.secondary)
+        }
+      }
+    }
+    .disabled(settings.busy)
+    .navigationTitle("Decision 模型").navigationBarTitleDisplayMode(.inline)
+    .onAppear {
+      protocolID = configuration.protocolID
+      endpoint = configuration.baseUrl
+      model = configuration.model
+    }
+    .onDisappear { apiKey = "" }
   }
 }

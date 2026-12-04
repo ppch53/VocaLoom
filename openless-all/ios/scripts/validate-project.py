@@ -12,20 +12,17 @@ def plist(name):
     with (root / "Config" / name).open("rb") as stream:
         return plistlib.load(stream)
 
-project = (root / "project.yml").read_text()
-assert 'IPHONEOS_DEPLOYMENT_TARGET: "16.0"' in project, "Keep the app and keyboard deployment floor at iOS 16"
 spec = json.loads(subprocess.check_output(
     ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.load_file(ARGV.fetch(0)))", str(root / "project.yml")],
     text=True))
 targets = spec["targets"]
 global_floor = spec["settings"]["base"]["IPHONEOS_DEPLOYMENT_TARGET"]
-for name in ["OpenLess", "OpenLessKeyboard"]:
-    target = targets[name]
-    assert str(target.get("deploymentTarget", global_floor)) == "16.0", f"{name} must retain iOS 16"
-    assert str(target.get("settings", {}).get("base", {}).get("IPHONEOS_DEPLOYMENT_TARGET", global_floor)) == "16.0"
+assert global_floor == spec["options"]["deploymentTarget"]["iOS"] == "18.0"
+for name, target in targets.items():
+    assert str(target.get("deploymentTarget", global_floor)) == "18.0", f"{name} must require iOS 18.0"
+    assert str(target.get("settings", {}).get("base", {}).get("IPHONEOS_DEPLOYMENT_TARGET", global_floor)) == "18.0"
 widget_target = targets["OpenLessRecordingWidget"]
-assert str(widget_target["deploymentTarget"]) == "18.0", "Only the recording widget requires iOS 18"
-assert widget_target["dependencies"] == [{"package": "OpenLessShared"}], "Widget must not depend on LocalSpeech or native Core"
+assert widget_target["dependencies"] == [{"package": "OpenLessShared"}], "Widget must depend only on OpenLessShared"
 allowed_widget_sources = {
     "RecordingWidget", "PlatformShared/RecordingActivityIntent.swift",
     "PlatformShared/KeyboardHostIntent.swift", "PlatformShared/SharedContainer.swift",
@@ -37,10 +34,8 @@ for source in widget_target["sources"]:
     if path == "Resources":
         assert source.get("includes") == ["en.lproj/**", "zh-Hans.lproj/**"]
 assert widget_target["settings"]["base"]["APPLICATION_EXTENSION_API_ONLY"] is True
-for package in ["OpenLessShared", "LocalSpeech"]:
-    assert ".iOS(.v16)" in (root / "Packages" / package / "Package.swift").read_text()
-for path in (root / "App").rglob("*.swift"):
-    assert "import Observation" not in path.read_text(), "Do not introduce an iOS 17-only observation runtime"
+assert ".iOS(.v18)" in (root / "Packages/OpenLessShared/Package.swift").read_text()
+assert "LocalSpeech" not in spec["packages"]
 app = plist("App-Info.plist")
 keyboard = plist("Keyboard-Info.plist")
 widget = plist("RecordingWidget-Info.plist")
@@ -52,6 +47,7 @@ for metadata in [app, keyboard, widget]:
     assert metadata["CFBundleShortVersionString"] == "$(MARKETING_VERSION)"
     assert metadata["CFBundleVersion"] == "$(CURRENT_PROJECT_VERSION)"
 assert app["NSMicrophoneUsageDescription"]
+assert "NSSpeechRecognitionUsageDescription" not in app
 assert app["UIBackgroundModes"] == ["audio"]
 extension = keyboard["NSExtension"]
 assert extension["NSExtensionPointIdentifier"] == "com.apple.keyboard-service"
@@ -117,4 +113,4 @@ while offset < len(icon):
     offset += length + 12
 assert (root / "Resources/Rime/build/pinyin_simp.table.bin").is_file(), "Build licensed Rime assets first"
 assert not (root / "Config/Local.xcconfig").exists() or "YOUR_TEAM_ID" not in (root / "Config/Local.xcconfig").read_text()
-print("App/keyboard iOS 16, widget iOS 18, widget localization/no-speech dependencies, transparent brand, privacy, App Groups and unverified-PiP boundaries passed.")
+print("All targets require iOS 18.0. Widget localization and dependencies, transparent brand, privacy, App Groups and PiP evidence checks passed.")
