@@ -221,8 +221,10 @@ async fn transcribe(
 
 fn resample(resampler: &mut SpeechResampler, pcm: &[u8], finish: bool) -> Vec<i16> {
     let input: Vec<_> = pcm
-        .chunks_exact(2)
-        .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]) as f32 / 32_768.0)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|bytes| i16::from_le_bytes(*bytes) as f32 / 32_768.0)
         .collect();
     let mut output = Vec::new();
     resampler.push_into(&input, finish, &mut output);
