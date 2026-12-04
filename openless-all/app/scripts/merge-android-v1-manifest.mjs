@@ -11,6 +11,7 @@ const sourcePath = fileURLToPath(
 );
 
 const PERMISSION_LINE_RE = /<uses-permission[^>]*android:name="([^"]+)"[^>]*\/?>/g;
+const UPSTREAM_INSTALL_PERMISSION = 'android.permission.REQUEST_INSTALL_PACKAGES';
 
 function printHelp() {
   console.log(`Usage: node scripts/merge-android-v1-manifest.mjs [options]
@@ -108,15 +109,18 @@ function main() {
 
   const permissionLines = extractPermissionLines(readFileSync(sourcePath, 'utf8'));
   const manifestXml = readFileSync(targetPath, 'utf8');
-  const { changed, content } = mergePermissionLines(manifestXml, permissionLines);
+  const withoutUpstreamInstaller = manifestXml.replace(PERMISSION_LINE_RE, (entry, name) =>
+    name === UPSTREAM_INSTALL_PERMISSION ? '' : entry,
+  );
+  const { content } = mergePermissionLines(withoutUpstreamInstaller, permissionLines);
 
-  if (!changed) {
+  if (content === manifestXml) {
     console.log(`APK v1 permissions already present in ${targetPath}; skipping merge.`);
     return;
   }
 
   if (dryRun) {
-    console.log(`[dry-run] Would merge APK v1 permissions into ${targetPath}`);
+    console.log(`[dry-run] Would update APK v1 permissions in ${targetPath}`);
     for (const permission of permissionLines) {
       console.log(`[dry-run] Permission line: ${permission.line}`);
     }
@@ -124,7 +128,7 @@ function main() {
   }
 
   writeFileSync(targetPath, content, 'utf8');
-  console.log(`Merged APK v1 permissions into ${targetPath}`);
+  console.log(`Updated APK v1 permissions in ${targetPath}`);
 }
 
 try {

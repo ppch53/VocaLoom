@@ -55,8 +55,8 @@ interface SettingsModalProps {
 }
 
 const LINKS = [
-  { id: 'helpCenter', icon: 'help', href: 'https://github.com/Open-Less/openless#readme' },
-  { id: 'releaseNotes', icon: 'doc', href: 'https://github.com/Open-Less/openless/releases' },
+  { id: 'helpCenter', icon: 'help', path: '#readme' },
+  { id: 'releaseNotes', icon: 'doc', path: '/releases' },
 ];
 
 export function SettingsModal({
@@ -455,7 +455,7 @@ export function SettingsModal({
                   );
                 })}
               </nav>
-              {!mobile && <HelpLinks />}
+              {!mobile && <HelpLinks android={platformCaps?.platform === 'android'} />}
             </aside>
             <div
               ref={setChannelContainer}
@@ -700,7 +700,7 @@ export function SettingsModal({
                       )}
                       {section === 'about' && <AboutTab />}
                     </div>
-                    {mobile && !searching && <HelpLinks />}
+                    {mobile && !searching && <HelpLinks android={platformCaps?.platform === 'android'} />}
                   </TransitionViewport>
                 </div>
               </ChannelEditorHostContext.Provider>
@@ -716,8 +716,9 @@ export function SettingsModal({
   );
 }
 
-function HelpLinks() {
+function HelpLinks({ android }: { android: boolean }) {
   const { t } = useTranslation();
+  const repo = android ? 'https://github.com/ppch53/VocaLoom' : 'https://github.com/Open-Less/openless';
   return (
     <div
       style={{
@@ -733,7 +734,7 @@ function HelpLinks() {
         <button
           key={link.id}
           type="button"
-          onClick={() => void openExternal(link.href)}
+          onClick={() => void openExternal(repo + link.path)}
           className="ol-settings-rail-link"
           style={{ ...railButtonStyle, padding: '8px 10px' }}
         >

@@ -74,7 +74,6 @@ const KOTLIN_FILES = [
   'CandidateBarTilePolicy.kt',
   'LearnedBadgePolicy.kt',
   'OverlayPermissionActivity.kt',
-  'OpenLessUpdateInstaller.kt',
   'OpenLessContentReader.kt',
   'OpenLessContentWriter.kt',
   'OpenLessMigrationBundlePolicy.kt',
@@ -118,6 +117,7 @@ const KOTLIN_ANDROID_TEST_FILES = [
 ];
 
 const RETIRED_KOTLIN_FILES = [
+  'OpenLessUpdateInstaller.kt',
   'LitePinyinController.kt',
   'LitePinyinRepository.kt',
   'LitePinyinUserFrequency.kt',

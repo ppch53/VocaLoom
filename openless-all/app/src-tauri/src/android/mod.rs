@@ -12,8 +12,7 @@ pub(crate) mod local_migration;
 pub mod native_bridge;
 pub mod overlay;
 pub mod shizuku;
-#[cfg(target_os = "android")]
-pub mod updater;
+#[cfg(test)]
 pub mod updater_logic;
 pub use crate::types::android_types as types;
 

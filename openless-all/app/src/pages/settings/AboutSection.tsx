@@ -4,6 +4,7 @@
 // icon area keeps only the stable-channel "check updates" button.
 
 import { useEffect, useRef, useState } from 'react';
+import { getVersion } from '@tauri-apps/api/app';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { Row } from '../../components/ui/Row';
@@ -26,10 +27,20 @@ export function AboutSection() {
   const appIconSize = compactLayout ? 36 : 56;
   const [qqCopied, setQqCopied] = useState(false);
   const [platformCaps, setPlatformCaps] = useState<PlatformCapabilities | null>(null);
+  const [versionLabel, setVersionLabel] = useState(APP_VERSION_LABEL);
   const qqCopiedRef = useRef<number | null>(null);
 
   useEffect(() => {
-    void getPlatformCapabilities().then(setPlatformCaps);
+    let mounted = true;
+    void getPlatformCapabilities().then(async (caps) => {
+      if (!mounted) return;
+      setPlatformCaps(caps);
+      if (caps.platform === 'android') {
+        const version = await getVersion().catch(() => null);
+        if (mounted && version) setVersionLabel('v' + version);
+      }
+    });
+    return () => { mounted = false; };
   }, []);
 
   useEffect(
@@ -93,7 +104,7 @@ export function AboutSection() {
                 whiteSpace: 'nowrap',
               }}
             >
-              {t('modal.about.tagline')} · {APP_VERSION_LABEL}
+              {t('modal.about.tagline')} · {versionLabel}
             </div>
           </div>
           {/* Top right of the icon: stable-channel check-updates button. Beta channel lives on the Advanced page. */}

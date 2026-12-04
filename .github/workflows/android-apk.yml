@@ -296,10 +296,6 @@ jobs:
         working-directory: openless-all/app
         run: node scripts/patch-android-shizuku-deps.mjs
 
-      - name: Merge updater / install manifest
-        working-directory: openless-all/app
-        run: node scripts/merge-android-updater-manifest.mjs
-
       - name: Configure Android release signing
         if: needs.plan.outputs.mode == 'release' || needs.plan.outputs.signing == 'signed-debug'
         working-directory: openless-all/app

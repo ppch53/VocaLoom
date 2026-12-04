@@ -79,4 +79,28 @@ for (const endpoint of updaterEndpoints) {
   );
 }
 
+const platformTypes = await readFile(
+  join(repoRoot, 'openless-all/app/crates/openless-core/src/shared_types.rs'),
+  'utf8',
+);
+const currentPlatform = platformTypes.slice(platformTypes.indexOf('impl PlatformCapabilities'));
+const androidCapabilities = /#\[cfg\(target_os = "android"\)\]\s*\{\s*Self \{([^}]+)\}/.exec(
+  currentPlatform,
+);
+assert.match(androidCapabilities?.[1] ?? '', /supports_auto_update: false/);
+
+const platformFallback = await readFile(join(repoRoot, 'openless-all/app/src/lib/platform.ts'), 'utf8');
+assert.match(platformFallback, /if \(isAndroid\(\)\) \{\s*return \{[^}]+supportsAutoUpdate: false/);
+
+const handlers = await readFile(join(repoRoot, 'openless-all/app/src-tauri/src/lib.rs'), 'utf8');
+const mobileCommands = handlers.slice(
+  handlers.indexOf('macro_rules! app_invoke_handler_mobile'),
+  handlers.indexOf('fn run_desktop'),
+);
+assert.match(mobileCommands, /\bcommands::get_platform_capabilities\b/);
+assert.doesNotMatch(
+  mobileCommands,
+  /commands::(?:app_check_update_with_channel|app_download_and_install_android_update|fetch_latest_beta_release)/,
+);
+
 console.log('repository-owner-contract.test.mjs passed');
