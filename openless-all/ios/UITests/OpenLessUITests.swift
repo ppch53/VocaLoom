@@ -206,17 +206,21 @@ final class OpenLessUITests: XCTestCase {
     let dock = app.tabBars["primaryDock"]
     XCTAssertTrue(dock.waitForExistence(timeout: 10), app.debugDescription)
     XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "sidebar-2").firstMatch.exists)
-    func tap(_ item: XCUIElement) {
+    func tap(_ tabBar: XCUIElement, id: String, labels: [String]) {
+      // UIKit can rebuild a tab item with its accessible label during dock transitions.
+      let item = tabBar.buttons.matching(
+        NSPredicate(format: "identifier == %@ OR label IN %@", id, labels)
+      ).firstMatch
       XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
       item.tap()
     }
-    tap(dock.buttons["dockTab-1"].firstMatch)
-    tap(dock.buttons["dockTab-2"].firstMatch)
-    tap(app.tabBars["styleDock"].buttons["dockStyles"].firstMatch)
+    tap(dock, id: "dockTab-1", labels: ["历史", "History"])
+    tap(dock, id: "dockTab-2", labels: ["设置", "Settings"])
+    tap(app.tabBars["styleDock"], id: "dockStyles", labels: ["风格", "Styles"])
     XCTAssertTrue(app.textFields["installedStyleQuery"].waitForExistence(timeout: 10))
-    tap(dock.buttons["dockTab-3"].firstMatch)
+    tap(dock, id: "dockTab-3", labels: ["词典", "Dictionary"])
     XCTAssertTrue(app.buttons["searchVocabulary"].waitForExistence(timeout: 10))
-    tap(dock.buttons["dockTab-0"].firstMatch)
+    tap(dock, id: "dockTab-0", labels: ["概览", "Overview"])
     XCTAssertTrue(app.buttons["keyboardSetup"].waitForExistence(timeout: 10))
   }
 
