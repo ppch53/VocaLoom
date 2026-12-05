@@ -19,6 +19,16 @@ nonisolated final class DockTransitionTests: XCTestCase {
       expanded: expanded, language: "zh", reduceMotion: reduceMotion)
   }
 
+  @MainActor func testCompactDockKeepsCompactTabBarsInsideARegularWidthHost() {
+    let regularHost = UIView()
+    regularHost.traitOverrides.horizontalSizeClass = .regular
+    let dock = DockPairHost(frame: CGRect(x: 0, y: 0, width: 390, height: 62))
+    regularHost.addSubview(dock)
+
+    XCTAssertEqual(dock.primary.bar.traitCollection.horizontalSizeClass, .compact)
+    XCTAssertEqual(dock.styles.bar.traitCollection.horizontalSizeClass, .compact)
+  }
+
   @MainActor func testAllDestinationIconsAppearDuringExpansionAndReversal() async throws {
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
     let window = UIWindow(windowScene: scene)

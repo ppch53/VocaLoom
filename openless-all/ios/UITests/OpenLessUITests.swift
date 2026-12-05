@@ -1,6 +1,7 @@
 import XCTest
 import OpenLessShared
 import CoreFoundation
+import UIKit
 
 @MainActor
 final class OpenLessUITests: XCTestCase {
@@ -178,15 +179,15 @@ final class OpenLessUITests: XCTestCase {
   }
 
   func testAdaptiveNavigationSmoke() {
+    let iPad = UIDevice.current.userInterfaceIdiom == .pad
+    if iPad { XCUIDevice.shared.orientation = .landscapeLeft }
     let app = launch()
-    let sidebarSettings = app.descendants(matching: .any).matching(identifier: "sidebar-2").firstMatch
-    let iPad = min(app.frame.width, app.frame.height) >= 700
     if iPad {
-      XCUIDevice.shared.orientation = .landscapeLeft
+      let sidebarSettings = app.staticTexts["sidebar-2"]
       XCTAssertTrue(sidebarSettings.waitForExistence(timeout: 10), app.debugDescription)
       XCTAssertFalse(app.tabBars["primaryDock"].exists)
       for page in [1, 3, 4, 2, 0] {
-        let row = app.descendants(matching: .any).matching(identifier: "sidebar-\(page)").firstMatch
+        let row = app.staticTexts["sidebar-\(page)"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
       }
