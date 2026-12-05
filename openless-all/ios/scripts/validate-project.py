@@ -128,7 +128,7 @@ let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
 let count = image.width * image.height
 let transparent = (0..<count).filter { bytes[$0 * 4 + 3] == 0 }.count
 precondition(transparent > count / 2 && transparent < count, "Brand must retain its mark on actual transparency")
-precondition(bytes[((image.height / 2) * image.width + image.width / 2) * 4 + 3] == 0, "The mark interior must be transparent")
+precondition(bytes[3] == 0, "The mark must not bake in a background tile")
 """, str(brand)], check=True)
 else:
     from PIL import Image
@@ -138,16 +138,26 @@ else:
         transparent = alpha.histogram()[0]
         area = image.width * image.height
         assert area // 2 < transparent < area
-        assert alpha.getpixel((image.width // 2, image.height // 2)) == 0
-icon = (root / "Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()
-assert icon[:8] == b"\x89PNG\r\n\x1a\n"
-width, height, depth, color_type, *_ = struct.unpack(">IIBBBBB", icon[16:29])
-assert (width, height, depth, color_type) == (1024, 1024, 8, 2), "iOS app icon must be opaque 1024px RGB"
-offset = 8
-while offset < len(icon):
-    length = struct.unpack(">I", icon[offset:offset + 4])[0]
-    assert icon[offset + 4:offset + 8] != b"tRNS", "App icons cannot contain a transparency chunk"
-    offset += length + 12
+        assert alpha.getpixel((0, 0)) == 0
+icon_set = root / "Resources/Assets.xcassets/AppIcon.appiconset"
+expected_icons = {"default": "AppIcon.png", "dark": "AppIcon-Dark.png", "tinted": "AppIcon-Tinted.png"}
+images = json.loads((icon_set / "Contents.json").read_text())["images"]
+assert len(images) == len(expected_icons)
+for entry in images:
+    assert (entry["idiom"], entry["platform"], entry["size"]) == ("universal", "ios", "1024x1024")
+    appearances = entry.get("appearances", [])
+    assert not appearances or (len(appearances) == 1 and appearances[0]["appearance"] == "luminosity")
+    appearance = appearances[0]["value"] if appearances else "default"
+    assert entry["filename"] == expected_icons.pop(appearance)
+    icon = (icon_set / entry["filename"]).read_bytes()
+    assert icon[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height, depth, color_type, *_ = struct.unpack(">IIBBBBB", icon[16:29])
+    assert (width, height, depth, color_type) == (1024, 1024, 8, 2), "iOS app icon must be opaque 1024px RGB"
+    offset = 8
+    while offset < len(icon):
+        length = struct.unpack(">I", icon[offset:offset + 4])[0]
+        assert icon[offset + 4:offset + 8] != b"tRNS", "App icons cannot contain a transparency chunk"
+        offset += length + 12
 for removed in ("Resources/Rime", "Resources/Prediction", "RimeBridge", "Keyboard/TypingKeyboard.swift"):
     assert not (root / removed).exists(), f"Retired dependency: {removed}"
 assert not (root / "Config/Local.xcconfig").exists() or "YOUR_TEAM_ID" not in (root / "Config/Local.xcconfig").read_text()

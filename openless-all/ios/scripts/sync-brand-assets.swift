@@ -29,7 +29,7 @@ guard let source = CGImageSourceCreateWithURL(officialIcon as CFURL, nil),
       let context = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8,
                               bytesPerRow: 1024 * 4, space: CGColorSpaceCreateDeviceRGB(),
                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
-    fatalError("Cannot load the official 1024px OpenLess icon")
+    fatalError("Cannot load the official 1024px VocaLoom icon")
 }
 let bounds = CGRect(x: 0, y: 0, width: 1024, height: 1024)
 context.setFillColor(CGColor(gray: 1, alpha: 1))
@@ -46,8 +46,6 @@ guard CGImageDestinationFinalize(output) else { fatalError("Cannot save AppIcon.
 guard FileManager.default.fileExists(atPath: mark.appendingPathComponent("OpenLessBrand.png").path) else {
     fatalError("Missing transparent OpenLessBrand.png from the checked-in asset catalog")
 }
-try json(["info": info, "images": [["filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"]]],
-         icon.appendingPathComponent("Contents.json"))
 try json(["info": info, "images": [["filename": "OpenLessBrand.png", "idiom": "universal"]]],
          mark.appendingPathComponent("Contents.json"))
 let palette: [[String: Any]] = [
@@ -56,4 +54,4 @@ let palette: [[String: Any]] = [
      "color": ["color-space": "srgb", "components": ["red": "0.075", "green": "0.079", "blue": "0.09", "alpha": "1"]]]
 ]
 try json(["info": info, "colors": palette], colors.appendingPathComponent("Contents.json"))
-print("Prepared the official Apple OpenLess icon without alpha; preserved the transparent in-product mark.")
+print("Prepared the default VocaLoom icon without alpha; preserved the appearance catalog and transparent mark.")
