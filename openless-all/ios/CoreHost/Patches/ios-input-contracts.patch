@@ -835,10 +835,10 @@ index 48e90d8..a2436a7 100644
          &self,
          session_id: SessionId,
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
-index 282df893aed4f2fa49887ea348a6f43288da7d64..191be32618b13eba51a37e8b88d08a13b2cd6971 100644
+index 282df893aed4f2fa49887ea348a6f43288da7d64..6305f2a5b42fa7533159ad770713244b52a46916 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
-@@ -7,7 +7,11 @@ mod restore;
+@@ -7,7 +7,12 @@ mod restore;
  mod types;
  mod validate;
  
@@ -846,6 +846,7 @@ index 282df893aed4f2fa49887ea348a6f43288da7d64..191be32618b13eba51a37e8b88d08a13
 +pub use crate::cloud_sync_e2ee_protocol::types::{
 +    DocumentKind, DocumentSet, LogicalDocument, Revision, SourceDevice, Tombstone,
 +};
++pub(crate) use export::style_pack_document;
 +pub(crate) use validate::{validate_ios_sync_documents, validate_local_sync_documents};
 +pub(crate) use merge::diff_sync_documents_with_delete_conflicts;
  pub use export::{
@@ -1092,7 +1093,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
 +    }
 +}
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/service.rs b/crates/openless-core/src/cloud_sync_e2ee/service.rs
-index 8945fb0806946ba67c4e006a7a57c9fc067e7e35..3b0c15c9f5c6b8e322ddb88351e7aa70958d6163 100644
+index 8945fb0806946ba67c4e006a7a57c9fc067e7e35..06f892bec7e1bc0864b2791de886d12baa9b2382 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/service.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/service.rs
 @@ -32,7 +32,7 @@ use crate::{BackendError, CredentialStore, SecretValue};
@@ -1157,12 +1158,14 @@ index 8945fb0806946ba67c4e006a7a57c9fc067e7e35..3b0c15c9f5c6b8e322ddb88351e7aa70
                  Ok::<_, BackendError>((Arc::new(key), documents))
              })
              .await
-@@ -1276,6 +1284,9 @@ impl EncryptedSyncService {
+@@ -1275,7 +1283,10 @@ impl EncryptedSyncService {
+                 .data
                  .export(self.scope(&runtime, context.vault_id.as_str(), context.key_id.as_str())?)
                  .await?;
-             let documents = captured.documents.documents().clone();
+-            let documents = captured.documents.documents().clone();
++            let mut documents = captured.documents.documents().clone();
 +            if self.0.data.ios_scoped() {
-+                ios_scope::validate_published_styles(&documents, None).map_err(document_error)?;
++                ios_scope::complete_published_styles(&mut documents, None).map_err(document_error)?;
 +            }
              let (snapshot, key) = tokio::task::spawn_blocking(move || {
                  let password = NormalizedPassword::confirmed_new(password, confirmation)
@@ -1539,10 +1542,10 @@ index a76f075..3c64c6a 100644
          let backups = fs::read_dir(&directory)
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs b/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..863f0923b5b68e82de9c20d3701e0888fd98c1d5
+index 0000000000000000000000000000000000000000..dbfecfa6722bdb09ee2dcb10594b9fa86d605c28
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,327 @@
 +//! The iOS test client merges only the documents it can edit. Everything else
 +//! is carried from the authenticated remote snapshot without entering native stores.
 +use std::collections::{BTreeMap, BTreeSet};
@@ -1551,11 +1554,13 @@ index 0000000000000000000000000000000000000000..863f0923b5b68e82de9c20d3701e0888
 +use sha2::{Digest, Sha256};
 +
 +use crate::cloud_sync_e2ee_documents::{
-+    validate_ios_sync_documents, DocumentError, DocumentResult, ValidatedSyncDocuments,
++    style_pack_document, validate_ios_sync_documents, DocumentError, DocumentResult, SecretJson,
++    StylePackRecord, ValidatedSyncDocuments,
 +};
 +use crate::cloud_sync_e2ee_protocol::types::{
 +    DocumentKind, DocumentSet, LogicalDocument, Revision,
 +};
++use crate::style_packs::builtin_style_packs;
 +use crate::types::DictionaryEntry;
 +
 +const DICTIONARY_EDIT_FIELDS: &[&str] = &["phrase", "enabled", "note"];
@@ -1668,16 +1673,17 @@ index 0000000000000000000000000000000000000000..863f0923b5b68e82de9c20d3701e0888
 +        .collect()
 +}
 +
-+pub(super) fn validate_published_styles(
-+    set: &DocumentSet,
++pub(super) fn complete_published_styles(
++    set: &mut DocumentSet,
 +    remote: Option<&DocumentSet>,
 +) -> DocumentResult<()> {
-+    let styles: BTreeSet<_> = set
++    let mut styles: BTreeSet<_> = set
 +        .documents
 +        .iter()
 +        .filter(|row| row.kind == DocumentKind::StylePacks)
 +        .map(|row| row.id.as_str())
 +        .collect();
++    let mut additions = Vec::new();
 +    for row in &set.documents {
 +        if row.kind != DocumentKind::Preferences
 +            || !matches!(
@@ -1688,13 +1694,32 @@ index 0000000000000000000000000000000000000000..863f0923b5b68e82de9c20d3701e0888
 +            continue;
 +        }
 +        let id = row.value.as_str().ok_or(DocumentError::InvalidReference)?;
-+        if !id.is_empty()
-+            && !styles.contains(id)
-+            && !remote.is_some_and(|remote| remote.documents.contains(row))
++        if id.is_empty()
++            || styles.contains(id)
++            || remote.is_some_and(|remote| remote.documents.contains(row))
++        {
++            continue;
++        }
++        if set
++            .tombstones
++            .iter()
++            .any(|mark| mark.kind == DocumentKind::StylePacks && mark.id == id)
 +        {
 +            return Err(DocumentError::InvalidReference);
 +        }
++        // Core v1 readers require a style document for each new reference. Use the
++        // shipped definition so the scoped adapter never exports local style edits.
++        let pack = builtin_style_packs()
++            .into_iter()
++            .find(|pack| pack.id == id)
++            .ok_or(DocumentError::InvalidReference)?;
++        additions.push(style_pack_document(StylePackRecord {
++            pack: SecretJson::from_serializable(&pack)?,
++            icon: None,
++        })?);
++        styles.insert(id);
 +    }
++    set.documents.extend(additions);
 +    Ok(())
 +}
 +
@@ -1841,7 +1866,7 @@ index 0000000000000000000000000000000000000000..863f0923b5b68e82de9c20d3701e0888
 +        set.exported_at = merged.documents().exported_at.clone();
 +    }
 +    // Check the protocol envelope as well as the scoped projection before encryption.
-+    validate_published_styles(&set, Some(raw_remote.documents()))?;
++    complete_published_styles(&mut set, Some(raw_remote.documents()))?;
 +    set.validate().map_err(|_| DocumentError::InvalidDocument)?;
 +    Ok(ValidatedSyncDocuments {
 +        set,
@@ -1850,17 +1875,18 @@ index 0000000000000000000000000000000000000000..863f0923b5b68e82de9c20d3701e0888
 +}
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs b/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..57c7640f456d385660d3ff16bb0be667dbfe53d6
+index 0000000000000000000000000000000000000000..7cc0ad279b7d47054d4223e5b5ab70a7b245b101
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,538 @@
 +use super::*;
 +use crate::cloud_sync_e2ee_protocol::{
 +    crypto::{self, DerivedKey, EncryptContext},
 +    transport::{MetadataResult, Transport},
 +};
 +use crate::{
-+    BackendConfig, BackendDependencies, BackendRepositories, OpenLessBackend, PlatformCapabilities,
++    style_packs, BackendConfig, BackendDependencies, BackendRepositories, OpenLessBackend,
++    PlatformCapabilities, PolishMode,
 +};
 +use sha2::{Digest, Sha256};
 +use std::path::Path;
@@ -1949,23 +1975,29 @@ index 0000000000000000000000000000000000000000..57c7640f456d385660d3ff16bb0be667
 +        .unwrap()
 +        .id;
 +    mac.add_vocabulary("leave this word".into(), None).unwrap();
++    create_vault(&mac).await;
++    (directory, mac, id)
++}
++
++async fn create_vault(backend: &OpenLessBackend) {
 +    assert_eq!(
-+        mac.cloud_sync_e2ee_prepare_enable(CONSENT_VERSION.into())
++        backend
++            .cloud_sync_e2ee_prepare_enable(CONSENT_VERSION.into())
 +            .await
 +            .unwrap()
 +            .next_step,
 +        EnableStep::Create
 +    );
-+    mac.cloud_sync_e2ee_create(
-+        PASSWORD.into(),
-+        PASSWORD.into(),
-+        false,
-+        CONSENT_VERSION.into(),
-+        "0".into(),
-+    )
-+    .await
-+    .unwrap();
-+    (directory, mac, id)
++    backend
++        .cloud_sync_e2ee_create(
++            PASSWORD.into(),
++            PASSWORD.into(),
++            false,
++            CONSENT_VERSION.into(),
++            "0".into(),
++        )
++        .await
++        .unwrap();
 +}
 +
 +async fn unlock(backend: &OpenLessBackend, revision: &str) -> RestorePreview {
@@ -2043,6 +2075,154 @@ index 0000000000000000000000000000000000000000..57c7640f456d385660d3ff16bb0be667
 +        directory.join("ios-vocabulary-confirmations.json"),
 +        json!({"records": {(entry.id.clone()): {"fingerprint":hex::encode(Sha256::digest(bytes))}}}).to_string(),
 +    ).unwrap();
++}
++
++fn select_style(backend: &OpenLessBackend, directory: &Path, id: &str) {
++    backend.activate_style_pack(id).unwrap();
++    let preferences = backend.get_preferences();
++    // The iOS host persists these exact values when the user changes styles.
++    std::fs::write(
++        directory.join("ios-scoped-sync-intent.json"),
++        json!({
++            "style_values": {
++                "activeStylePackId": preferences.active_style_pack_id,
++                "defaultMode": preferences.default_mode,
++            }
++        })
++        .to_string(),
++    )
++    .unwrap();
++}
++
++fn assert_builtin_style(set: &DocumentSet, mode: PolishMode) {
++    let builtin = style_packs::builtin_style_pack_for_mode(mode);
++    assert!(set.documents.contains(&document(
++        DocumentKind::Preferences,
++        "activeStylePackId",
++        json!(builtin.id),
++    )));
++    assert!(set.documents.contains(&document(
++        DocumentKind::Preferences,
++        "defaultMode",
++        json!(mode),
++    )));
++    let styles: Vec<_> = set
++        .documents
++        .iter()
++        .filter(|row| row.kind == DocumentKind::StylePacks)
++        .collect();
++    assert_eq!(styles.len(), 1);
++    assert_eq!(styles[0].id, builtin.id);
++    assert_eq!(styles[0].value["pack"]["prompt"], builtin.prompt);
++    assert!(styles[0].value["icon"].is_null());
++}
++
++#[tokio::test]
++async fn ios_scoped_creates_vault_after_selecting_a_builtin_style() {
++    let server = Server::start().await;
++    let (directory, ios) = client(&server, "ios").await;
++    let id = style_packs::BUILTIN_STYLE_PACK_LIGHT_ID;
++    let mut local_style = ios.get_style_pack(id).unwrap();
++    local_style.prompt = "A local-only edit to the built-in prompt.".into();
++    ios.update_style_pack(local_style).unwrap();
++    select_style(&ios, directory.path(), id);
++
++    create_vault(&ios).await;
++
++    let (snapshot, _, published) = wire(&server).await;
++    assert_eq!(snapshot.revision.get(), 1);
++    assert_builtin_style(&published, PolishMode::Light);
++    assert_eq!(published.documents.len(), 3);
++    for platform in ["macos", "android"] {
++        let (_directory, reader) = client(&server, platform).await;
++        let _preview = unlock(&reader, "1").await;
++    }
++    assert_eq!(server.state.lock().unwrap().revision, 1);
++}
++
++#[tokio::test]
++async fn ios_scoped_syncs_builtin_style_and_confirmed_word_into_empty_vault() {
++    let server = Server::start().await;
++    let (directory, ios) = client(&server, "ios").await;
++    create_vault(&ios).await;
++    let (initial, _, empty) = wire(&server).await;
++    assert_eq!(initial.revision.get(), 1);
++    assert!(empty.documents.is_empty());
++
++    select_style(
++        &ios,
++        directory.path(),
++        style_packs::BUILTIN_STYLE_PACK_RAW_ID,
++    );
++    let entry = ios.add_vocabulary("confirmed word".into(), None).unwrap();
++    confirm_word(directory.path(), &entry);
++    ios.cloud_sync_e2ee_sync_now().await.unwrap();
++
++    let (snapshot, _, mut published) = wire(&server).await;
++    assert_eq!(snapshot.revision.get(), 2);
++    assert_builtin_style(&published, PolishMode::Raw);
++    assert_eq!(published.documents.len(), 4);
++    assert_eq!(
++        word(&mut published, &entry.id).value["phrase"],
++        "confirmed word"
++    );
++    documents::validate_sync_documents(published, snapshot.revision).unwrap();
++
++    ios.cloud_sync_e2ee_sync_now().await.unwrap();
++    assert_eq!(server.state.lock().unwrap().revision, 2);
++}
++
++#[test]
++fn completing_published_styles_preserves_remote_rows_and_rejects_invalid_additions() {
++    use crate::cloud_sync_e2ee::ios_scope::complete_published_styles;
++    use documents::DocumentError;
++
++    let light = style_packs::BUILTIN_STYLE_PACK_LIGHT_ID;
++    let raw = style_packs::BUILTIN_STYLE_PACK_RAW_ID;
++    let remote = DocumentSet {
++        schema_version: 1,
++        source_device: SourceDevice {
++            id: "mac-device".into(),
++            os: "macos".into(),
++            arch: "aarch64".into(),
++            app_version: "test".into(),
++        },
++        exported_at: NOW.into(),
++        documents: vec![
++            document(DocumentKind::StylePacks, light, json!({"futureField": true})),
++            document(
++                DocumentKind::Preferences,
++                "selectionPolishStylePackId",
++                json!("desktop-only"),
++            ),
++        ],
++        tombstones: vec![Tombstone {
++            id: raw.into(),
++            kind: DocumentKind::StylePacks,
++            deleted_at: NOW.into(),
++            base_revision: Revision::new(1),
++        }],
++    };
++    let mut outgoing = remote.clone();
++    outgoing.documents.push(document(
++        DocumentKind::Preferences,
++        "activeStylePackId",
++        json!(light),
++    ));
++    let original = outgoing.clone();
++    complete_published_styles(&mut outgoing, Some(&remote)).unwrap();
++    assert_eq!(outgoing, original);
++
++    for invalid_id in [raw, "builtin.unshipped"] {
++        let mut outgoing = original.clone();
++        outgoing.documents.last_mut().unwrap().value = json!(invalid_id);
++        let original = outgoing.clone();
++        assert_eq!(
++            complete_published_styles(&mut outgoing, Some(&remote)),
++            Err(DocumentError::InvalidReference)
++        );
++        assert_eq!(outgoing, original);
++    }
 +}
 +
 +#[tokio::test]
@@ -2305,7 +2485,7 @@ index df17065739c38d224f42942cb5c8d025ed2b2e8c..a13c04386011cfa54b546918045f023b
  async fn custom_token_read_failure_never_authenticates_with_github() {
      let server = Server::start().await;
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs
-index a6dc7316f39d2639725410968ca8a7f68f101487..85b55a153a5e091482f455e0dbd0f461bfc912ad 100644
+index a6dc7316f39d2639725410968ca8a7f68f101487..9d6e0d3471735bee3a42e27ff0803f95ec20af9a 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs
 @@ -12,7 +12,7 @@ use super::registry::{
@@ -2317,7 +2497,26 @@ index a6dc7316f39d2639725410968ca8a7f68f101487..85b55a153a5e091482f455e0dbd0f461
  
  pub async fn export_sync_documents(
      source: &dyn SyncDocumentSource,
-@@ -245,7 +245,7 @@ pub fn export_snapshot(mut snapshot: ExportSnapshot) -> DocumentResult<ExportedD
+@@ -150,16 +150,8 @@ pub fn export_snapshot(mut snapshot: ExportSnapshot) -> DocumentResult<ExportedD
+         let id = record_id(entry.expose())?;
+         documents.push(document(DocumentKind::Corrections, id, entry.into_value()));
+     }
+-    for mut entry in std::mem::take(&mut snapshot.style_packs) {
+-        let id = record_id(entry.pack.expose())?;
+-        let pack = entry
+-            .pack
+-            .expose_mut()
+-            .as_object_mut()
+-            .ok_or(DocumentError::InvalidDocument)?;
+-        pack.remove("iconPath");
+-        pack.remove("active");
+-        documents.push(document(DocumentKind::StylePacks, id, to_value(&entry)?));
++    for entry in std::mem::take(&mut snapshot.style_packs) {
++        documents.push(style_pack_document(entry)?);
+     }
+     for (sort_index, mut entry) in std::mem::take(&mut snapshot.history)
+         .into_iter()
+@@ -245,7 +237,7 @@ pub fn export_snapshot(mut snapshot: ExportSnapshot) -> DocumentResult<ExportedD
      };
      Ok(ExportedDocuments {
          generation: snapshot.generation,
@@ -2326,6 +2525,25 @@ index a6dc7316f39d2639725410968ca8a7f68f101487..85b55a153a5e091482f455e0dbd0f461
      })
  }
  
+@@ -368,6 +360,18 @@ pub fn export_style_packs(
+         .collect()
+ }
+ 
++pub(crate) fn style_pack_document(mut entry: StylePackRecord) -> DocumentResult<LogicalDocument> {
++    let id = record_id(entry.pack.expose())?;
++    let pack = entry
++        .pack
++        .expose_mut()
++        .as_object_mut()
++        .ok_or(DocumentError::InvalidDocument)?;
++    pack.remove("iconPath");
++    pack.remove("active");
++    Ok(document(DocumentKind::StylePacks, id, to_value(&entry)?))
++}
++
+ pub(crate) fn document(kind: DocumentKind, id: String, value: Value) -> LogicalDocument {
+     LogicalDocument {
+         id,
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs
 index 72d09f77fc6f8696211ce0fab3ddf88bb6e54d27..c8b041e89bfc6016f06cf83a6cb9aafdb06da856 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs
