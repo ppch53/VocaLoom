@@ -614,8 +614,8 @@ pub async fn app_check_update_with_channel<R: tauri::Runtime>(
 ) -> Result<Option<AppUpdateMetadata>, String> {
     // Older callers still send a channel. This build has a single release source.
     let _ = channel;
-    let route =
-        crate::update_policy::current_route(webview.app_handle().config().product_name.as_deref());
+    let app = tauri::Manager::app_handle(&webview);
+    let route = crate::update_policy::current_route(app.config().product_name.as_deref());
     match (route, timeout_ms) {
         #[cfg(target_os = "macos")]
         (crate::update_policy::UpdateRoute::Mac, timeout) => {
