@@ -23,6 +23,7 @@ on:
     # this workflow purely to warm the release caches, which cost ~25 minutes per
     # push and stored ~2.3 GB of release trees in the shared `beta` cache scope.
     # The weekly schedule keeps that warm on the default branch instead.
+    branches: ['devin/1796481024-vocaloom-preview-builds']
     tags:
       - 'v*-tauri'
   workflow_dispatch:
@@ -57,14 +58,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.platform == 'windows' && '[{"platform":"windows-latest","rust-target":"x86_64-pc-windows-msvc","updater-target":"windows","updater-arch":"x86_64"}]' || github.event_name == 'workflow_dispatch' && inputs.platform == 'macos' && '[{"platform":"macos-latest","rust-target":"aarch64-apple-darwin","updater-target":"darwin","updater-arch":"aarch64"},{"platform":"macos-15-intel","rust-target":"x86_64-apple-darwin","updater-target":"darwin","updater-arch":"x86_64"}]' || '[{"platform":"macos-latest","rust-target":"aarch64-apple-darwin","updater-target":"darwin","updater-arch":"aarch64"},{"platform":"macos-15-intel","rust-target":"x86_64-apple-darwin","updater-target":"darwin","updater-arch":"x86_64"},{"platform":"windows-latest","rust-target":"x86_64-pc-windows-msvc","updater-target":"windows","updater-arch":"x86_64"}]') }}
+        include:
+          - platform: macos-latest
+            rust-target: aarch64-apple-darwin
+            updater-target: darwin
+            updater-arch: aarch64
     runs-on: ${{ matrix.platform }}
     # A release build takes ~33 minutes from a cold cache; anything past this is
     # a hang that would otherwise hold the runner and the release for hours.
     timeout-minutes: 120
     env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.updater-target == 'darwin' && secrets.VOCALOOM_UPDATER_PRIVATE_KEY || '' }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.updater-target == 'darwin' && secrets.VOCALOOM_UPDATER_PRIVATE_KEY_PASSWORD || '' }}
+      TAURI_SIGNING_PRIVATE_KEY: ''
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
       VOCALOOM_UPDATER_PUBKEY: ${{ vars.VOCALOOM_UPDATER_PUBKEY }}
       VOCALOOM_MAC_UPDATE_MANIFEST_URL: ${{ vars.VOCALOOM_MAC_UPDATE_MANIFEST_URL }}
       VOCALOOM_UPDATE_ARTIFACT_BASE_URL: ${{ vars.VOCALOOM_UPDATE_ARTIFACT_BASE_URL }}
@@ -99,7 +104,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Repair packaging against the immutable, already-tested tag, never the tooling branch.
-          ref: ${{ inputs.release_tag || github.sha }}
+          ref: 72ca4b62fbd169c7c04b34cd10d14018f681dfb5
           submodules: false
 
       - name: Export source build provenance
@@ -272,6 +277,22 @@ jobs:
         env:
           INSTALL: '0'        # CI must not install to /Applications or reset TCC
         run: bash scripts/build-mac.sh
+
+      - name: Verify preview version, architecture and signing status
+        working-directory: openless-all/app/src-tauri/target/release/bundle
+        run: |
+          set -euo pipefail
+          app=macos/VocaLoom.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = 0.1.0
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          test "$(lipo -archs "$app/Contents/MacOS/$executable")" = arm64
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | sed -n '/^Signature=/p; /^Authority=/p; /^TeamIdentifier=/p'
+          if xcrun stapler validate dmg/*.dmg; then
+            echo "DMG notarization ticket: valid"
+          else
+            echo "DMG notarization ticket: not present or invalid"
+          fi
 
       - name: Upload macOS Cargo timings
         if: always() && startsWith(matrix.platform, 'macos')

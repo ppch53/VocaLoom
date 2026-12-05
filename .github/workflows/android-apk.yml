@@ -19,6 +19,7 @@ on:
     # Same reasoning as release-tauri: an APK per branch push cost 13-18 minutes
     # and duplicated the Gradle + Rust trees that `android-check` already keeps
     # warm. Tags, a weekly smoke build and explicit dispatch cover it.
+    branches: ['devin/1796481024-vocaloom-preview-builds']
     tags:
       - 'v*-android'
   workflow_dispatch:
@@ -61,6 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 72ca4b62fbd169c7c04b34cd10d14018f681dfb5
           submodules: false
 
       - name: Detect build mode
@@ -166,6 +168,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 72ca4b62fbd169c7c04b34cd10d14018f681dfb5
           # Android does not use the local Qwen3/Whisper C submodules.
           submodules: false
 
@@ -374,7 +377,6 @@ jobs:
         run: node scripts/collect-android-split-apks.mjs
 
       - name: Verify release package identity and signing certificate
-        if: needs.plan.outputs.mode == 'release'
         shell: bash
         env:
           APK_PATH: ${{ steps.apk.outputs.apk_path }}
@@ -385,8 +387,9 @@ jobs:
           test -x "$signer" && test -x "$aapt"
           identity="$("$aapt" dump badging "$APK_PATH" | sed -n '/^package: /p')"
           [[ "$identity" == "package: name='com.vocaloom.app' "* ]]
+          [[ "$identity" == *"versionCode='2000005' versionName='0.1.0'"* ]]
           echo "$identity" >> "$GITHUB_STEP_SUMMARY"
-          "$signer" verify --print-certs "$APK_PATH" | sed -n '/SHA-256 digest:/p' >> "$GITHUB_STEP_SUMMARY"
+          "$signer" verify --print-certs "$APK_PATH" | sed -n '/certificate DN:/p; /SHA-256 digest:/p' | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
