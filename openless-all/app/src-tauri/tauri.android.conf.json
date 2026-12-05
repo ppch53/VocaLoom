@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "VocaLoom",
-  "version": "2.0.2-private.3.android.2",
+  "version": "0.1.0",
   "identifier": "com.openless.app",
   "bundle": {
     "android": {
-      "versionCode": 2000004
+      "versionCode": 2000005
     }
   },
   "app": {
