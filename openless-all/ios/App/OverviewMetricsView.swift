@@ -42,15 +42,21 @@ struct OverviewMetricsView: View {
             ForEach(Metric.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
           }.pickerStyle(.menu)
         }
-        Chart(points) { point in
-          BarMark(x: .value("日期", point.date, unit: .day),
-                  y: .value(metric.rawValue, metric == .duration ? Double(point.durationMs) / 60_000 : Double(metric.value(point))))
-            .foregroundStyle(AppDesign.accent).cornerRadius(3)
-            .accessibilityLabel(point.date.formatted(date: .abbreviated, time: .omitted))
-            .accessibilityValue(metric == .duration ? HistoryFormatting.duration(point.durationMs) : metric.value(point).formatted())
-        }.chartXAxis { AxisMarks(values: .stride(by: .day, count: period == 7 ? 2 : 7)) { _ in AxisValueLabel(format: .dateTime.month().day()) } }
+        GeometryReader { geometry in
+          Chart(points) { point in
+            BarMark(x: .value("日期", point.date, unit: .day),
+                    y: .value(metric.rawValue, metric == .duration ? Double(point.durationMs) / 60_000 : Double(metric.value(point))))
+              .foregroundStyle(AppDesign.accent).cornerRadius(3)
+              .accessibilityLabel(point.date.formatted(date: .abbreviated, time: .omitted))
+              .accessibilityValue(metric == .duration ? HistoryFormatting.duration(point.durationMs) : metric.value(point).formatted())
+          }.chartXAxis {
+            let stride = Self.axisDayStride(period: period, chartWidth: geometry.size.width)
+            AxisMarks(values: .stride(by: .day, count: stride)) { _ in
+              AxisValueLabel(format: .dateTime.month().day(), collisionResolution: .greedy)
+            }
+          }
           .chartYAxis { AxisMarks(position: .leading) }
-          .frame(height: 112).accessibilityIdentifier("overviewActivityChart")
+        }.frame(height: 112).accessibilityIdentifier("overviewActivityChart")
           .overlay {
             if library.hasLoaded && total == 0 {
               Text("开始录音后，这里会显示趋势").font(.footnote).foregroundStyle(.secondary)
@@ -61,6 +67,11 @@ struct OverviewMetricsView: View {
       }.productCard()
     }
   }
+  static func axisDayStride(period: Int, chartWidth: CGFloat) -> Int {
+    if chartWidth < 300 { return period == 7 ? 3 : 10 }
+    return period == 7 ? 2 : 7
+  }
+
   private var metricsCard: some View {
     let tiles: [AnyView] = [
       AnyView(tile("今日字数", value: today.characters.formatted(), detail: "今天写下的文字", id: "overviewTodayCharacters")),
