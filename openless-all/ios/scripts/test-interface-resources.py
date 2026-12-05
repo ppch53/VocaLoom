@@ -57,6 +57,7 @@ class InterfaceResourceTests(unittest.TestCase):
         # Interpolated strings use explicit format keys; this checks static literals.
         paths = [*IOS.glob('App/**/*.swift'), *IOS.glob('Keyboard/**/*.swift'),
                  *IOS.glob('PlatformShared/**/*.swift'),
+                 *IOS.glob('RecordingWidget/**/*.swift'),
                  IOS / 'Packages/OpenLessShared/Sources/OpenLessShared/Contract.swift']
         for path in paths:
             for number, line in enumerate(path.read_text().splitlines(), 1):
@@ -73,6 +74,11 @@ class InterfaceResourceTests(unittest.TestCase):
         self.assertGreaterEqual(len(reused), 60)
         for entry in reused:
             self.assertTrue(entry['translationSource'].startswith('app/src/i18n/{zh-CN,en}.ts:'))
+
+    def test_localized_copy_uses_vocaloom_brand(self):
+        for language in (self.zh, self.en):
+            for copy in (*language.keys(), *language.values()):
+                self.assertNotIn('OpenLess', copy)
 
 
 if __name__ == '__main__':

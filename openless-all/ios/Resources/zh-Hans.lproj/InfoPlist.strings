@@ -1,2 +1,2 @@
-// System permission descriptions. The OpenLess display name is unchanged.
+// System permission descriptions.
 "NSMicrophoneUsageDescription" = "仅在你点按或按住录音时采集声音，结束后立即释放麦克风。";

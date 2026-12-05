@@ -3,6 +3,13 @@ import Foundation
 public enum KeyboardSizing {
   public static let maximumWidth = 520.0
   public static let scaleRange = 0.9...1.2
+  public static let minimumTarget = 44.0
+  public static let toolSpacing = 2.0
+  public static let horizontalInset = 6.0
+
+  public static func needsSecondToolRow(width: Double) -> Bool {
+    width < 7 * minimumTarget + 7 * toolSpacing + 2 * horizontalInset
+  }
 
   public static func validScale(_ value: Double) -> Double {
     value.isFinite ? min(scaleRange.upperBound, max(scaleRange.lowerBound, value)) : 1

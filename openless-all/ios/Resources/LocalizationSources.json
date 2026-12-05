@@ -1,12 +1,6 @@
 {
-  "scope": "Original App, Keyboard, PlatformShared and shared Contract.swift Chinese static literal inventory, plus additive main-integrated video/preview/Rime keys from Artifacts/execution-wave3/localization-new-keys.json. Original key provenance is retained from its earlier snapshot; additive key callsites were verified against the main integration source. Not proof of runtime coverage. Additive recording widget and foreground handoff keys include RecordingWidget static literals; historical translations and provenance are retained.",
+  "scope": "Native iOS localization inventory covering the app, keyboard, shared contracts and recording widget. Historical callsites are retained for unchanged entries.",
   "entries": {
-    " · 空格可按住录音": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:625"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "0.1.0 · 原生预览": {
       "callsites": [
         "App/HelpView.swift:32"
@@ -335,12 +329,6 @@
     "停用词条": {
       "callsites": [
         "App/VocabularyView.swift:211"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "允许完全访问时，键盘使用相同的界面语言与深浅色偏好；否则跟随系统。基础打字不需要完全访问。": {
-      "callsites": [
-        "App/InterfacePreferencesView.swift:44"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -795,33 +783,15 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "在系统设置 → 通用 → 键盘中添加 OpenLess，然后在输入框长按地球键切换。基础中文和英文打字不需要完全访问；共享偏好和语音控制需要。": {
-      "callsites": [
-        "App/HelpView.swift:15"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "在设置底部连续轻点三次版本号，确认进入开发者模式后，可以配置自己的 ASR、LLM 和全模态服务。密钥保存在本机 Keychain。进入模式不会自动打开 LLM。": {
       "callsites": [
         "App/HelpView.swift:23"
       ],
       "translationSource": "Native iOS translation"
     },
-    "在输入框中长按地球键，选择 OpenLess": {
-      "callsites": [
-        "App/SettingsView.swift:157"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "在这里输入一些文字…": {
       "callsites": [
         "App/KeyboardTrialView.swift:25"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "基础中英文输入无需完全访问。": {
-      "callsites": [
-        "App/SettingsView.swift:151"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -915,12 +885,6 @@
     "安装由 Core 下载、校验并落库。不会自动激活；重复安装不是更新。公开市场不表示账户等级或模型权限。": {
       "callsites": [
         "App/StyleLibraryView.swift:233"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "完全访问关闭时，中英文仍可在键盘内切换。主应用的键盘偏好需要完全访问才能同步。": {
-      "callsites": [
-        "App/SettingsView.swift:38"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1325,21 +1289,9 @@
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:vocab.filter.manual"
     },
-    "打字优先": {
-      "callsites": [
-        "Packages/OpenLessShared/Sources/OpenLessShared/Contract.swift:5"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "打开 GitHub 授权网页": {
       "callsites": [
         "App/AccountSettingsView.swift:52"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "打开 OpenLess 设置": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:266"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1558,12 +1510,6 @@
     "无法读取账户状态。请稍后刷新；未验证任何云服务。": {
       "callsites": [
         "App/AccountSettings.swift:112"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "无法连接语音。请手动打开 OpenLess 检查。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:779"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1963,10 +1909,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "此构建不包含私有接口诊断。请使用 OpenLessPersonal Scheme。": {
-      "callsites": [],
-      "translationSource": "Native iOS translation"
-    },
     "没有匹配的市场风格": {
       "callsites": [
         "App/StyleLibraryView.swift:90"
@@ -2245,12 +2187,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "第三方键盘不能用于系统密码框；部分应用可能禁止第三方键盘。Apple 的语音能力与资源由系统管理。": {
-      "callsites": [
-        "App/SettingsView.swift:490"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "简体中文": {
       "callsites": [
         "App/InterfacePreferencesView.swift:23"
@@ -2260,18 +2196,6 @@
     "管理": {
       "callsites": [
         "App/StyleLibraryView.swift:54"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "系统不允许从键盘打开应用。\n请手动打开 OpenLess。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:969"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "系统密码框和不支持第三方键盘的应用无法使用 OpenLess。完全访问不等于后台录音已经可用。": {
-      "callsites": [
-        "App/HelpView.swift:16"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2394,12 +2318,6 @@
     "计划范围仅为已确认词条、模式与市场风格引用；这不是已实现或已启用的同步。历史、录音和 API 密钥不会由此页面上传。": {
       "callsites": [
         "App/AccountSettingsView.swift:75"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "让 OpenLess 出现在键盘里": {
-      "callsites": [
-        "App/SettingsView.swift:151"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2603,27 +2521,9 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "语音需要“允许完全访问”\n基础打字不受影响": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:917"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "请先允许当前识别方式需要的麦克风和语音权限。": {
       "callsites": [
         "App/Speech/AudioPCM.swift:9"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "请先打开 OpenLess": {
-      "callsites": [
-        "Packages/OpenLessShared/Sources/OpenLessShared/Contract.swift:136"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "请先打开 OpenLess 启用识别。\n后台免跳转尚未实现。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:832"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -2908,12 +2808,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "选择 OpenLess": {
-      "callsites": [
-        "App/SettingsView.swift:155"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "选择 ZIP 文件": {
       "callsites": [
         "App/StyleLibraryView.swift:74"
@@ -3030,21 +2924,9 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "键盘语音尚未就绪\n可在 OpenLess 内体验识别": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:919"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "键盘连接已中断，录音已停止": {
       "callsites": [
         "App/AppController.swift:710"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "长按地球键，选择 OpenLess。": {
-      "callsites": [
-        "App/KeyboardTrialView.swift:17"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -3295,14 +3177,6 @@
       "callsites": [],
       "translationSource": "Product / technical name, unchanged"
     },
-    "OpenLess": {
-      "callsites": [],
-      "translationSource": "Product / technical name, unchanged"
-    },
-    "OpenLessPersonal": {
-      "callsites": [],
-      "translationSource": "Product / technical name, unchanged"
-    },
     "‹ 上一组": {
       "callsites": [
         "Keyboard/TranslationArcView.swift:12",
@@ -3378,13 +3252,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
     },
-    "功能列表超出共享安全范围或版本不兼容\n翻译与帮写已停用，请在 OpenLess 中检查": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1335"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
-    },
     "原文": {
       "callsites": [
         "Keyboard/KeyboardViewController.swift:1311",
@@ -3397,13 +3264,6 @@
       "callsites": [
         "Keyboard/TranslationArcView.swift:14",
         "Keyboard/TranslationArcView.swift:69"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
-    },
-    "后台免跳转尚未实现\n请手动打开 OpenLess": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1338"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
@@ -3498,13 +3358,6 @@
         "Keyboard/KeyboardViewController.swift:481"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:selectionVoiceIntent.compose",
-      "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
-    },
-    "帮我写不可用，请在 OpenLess 中配置": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1312"
-      ],
-      "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
     },
     "忽略": {
@@ -3605,13 +3458,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
     },
-    "此功能尚未配置或主应用尚未支持，请在 OpenLess 中检查。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:535"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
-    },
     "点击说话": {
       "callsites": [
         "Keyboard/KeyboardViewController.swift:419"
@@ -3668,20 +3514,6 @@
         "PlatformShared/SpaceVoiceOverlay.swift:145"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:nav.translation",
-      "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
-    },
-    "翻译不可用，请在 OpenLess 中配置": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1313"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
-    },
-    "翻译尚未可用，请在 OpenLess 中配置并启用。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:543"
-      ],
-      "translationSource": "Native iOS translation",
       "sourceSnapshot": "Main integration: Artifacts/execution-wave3/localization-new-keys.json"
     },
     "翻译：按住并向上滑动选择，也可点按选择": {
@@ -4456,13 +4288,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
     },
-    "基础打字无需完全访问": {
-      "callsites": [
-        "App/SettingsView.swift:370"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight usability patches"
-    },
     "完全访问的用途": {
       "callsites": [
         "App/SettingsView.swift:414"
@@ -4517,13 +4342,6 @@
     "识别方式": {
       "callsites": [
         "App/SettingsView.swift:114"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight usability patches"
-    },
-    "语音控制与键盘偏好共享需要完全访问；中文和英文基础输入不需要。": {
-      "callsites": [
-        "App/SettingsView.swift:415"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight usability patches"
@@ -4627,27 +4445,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
-    "停止录音后，回到 OpenLess 键盘确认插入。": {
-      "callsites": [
-        "App/SettingsView.swift:223"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "在 App 中录音，完成后回到 OpenLess 键盘确认插入。": {
-      "callsites": [
-        "App/SettingsView.swift:226"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "键盘中的录音入口会打开 OpenLess。": {
-      "callsites": [
-        "App/SettingsView.swift:228"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
     "完全访问用于键盘与 App 共享录音状态和结果，不会自动开始录音。": {
       "callsites": [
         "App/SettingsView.swift:416"
@@ -4658,13 +4455,6 @@
     "兼容性实验": {
       "callsites": [
         "App/SettingsView.swift:237"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "返回原应用，在 OpenLess 键盘预览并确认插入。": {
-      "callsites": [
-        "App/HostVoiceActivationView.swift:17"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -4721,13 +4511,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
-    "词典支持新增、编辑、启用、删除和确认建议。已确认并启用的词条可用于识别上下文，并在允许完全访问后共享给中文输入词典。": {
-      "callsites": [
-        "App/HelpView.swift:25"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
     "可查看账户并按提示登录 GitHub；远程加密同步尚未开放。": {
       "callsites": [
         "App/HelpView.swift:28",
@@ -4753,48 +4536,6 @@
     "风格库、市场安装、翻译与帮写预览": {
       "callsites": [
         "App/HelpView.swift:46"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "已确认词条建议与中文词典共享": {
-      "callsites": [
-        "App/HelpView.swift:47"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "请在 OpenLess 完成语音准备": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1488"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "控制中心也可开始录音": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1489"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "打开 OpenLess 开始录音": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1490"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "请先打开 OpenLess 完成语音准备。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1290"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "请打开 OpenLess，或使用控制中心的录音按钮。": {
-      "callsites": [
-        "App/AppController.swift:438"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -4905,13 +4646,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
-    "返回原应用后，在 OpenLess 键盘确认插入。": {
-      "callsites": [
-        "App/AppController.swift:971"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
     "返回原应用后确认插入": {
       "callsites": [
         "App/AppController.swift:974"
@@ -4984,13 +4718,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
     },
-    "正在打开 OpenLess；打开后点按开始录音。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1610"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
     "无法创建录音请求，请稍后重试。": {
       "callsites": [
         "Keyboard/KeyboardViewController.swift:1431"
@@ -5008,13 +4735,6 @@
     "未能确认插入，文字仍保留在主应用。": {
       "callsites": [
         "Keyboard/KeyboardViewController.swift:1645"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
-    },
-    "连接 OpenLess": {
-      "callsites": [
-        "PlatformShared/KeyboardHostIntent.swift:11"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Overnight recording widget and foreground handoff integration"
@@ -5132,13 +4852,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
     },
-    "请在 OpenLess 中更新语音设置": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1493"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-17 consumer interface redesign"
-    },
     "语音转写": {
       "callsites": [
         "App/DeveloperSettingsView.swift:17"
@@ -5247,13 +4960,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
     },
-    "在 OpenLess 中设置文字模型。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1468"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-17 consumer interface redesign"
-    },
     "操作未完成，请稍后重试。": {
       "callsites": [
         "App/HistoryView.swift:202"
@@ -5293,13 +4999,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
     },
-    "确认后的中文词条会用于键盘候选。": {
-      "callsites": [
-        "App/VocabularyView.swift:383"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-17 consumer interface redesign"
-    },
     "在风格页打开文字模型设置，可添加你使用的服务。密钥保存在此设备。": {
       "callsites": [
         "App/HelpView.swift:32"
@@ -5315,13 +5014,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
     },
-    "语音需打开 OpenLess，打字随时可用": {
-      "callsites": [
-        "App/HomeView.swift:150"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-17 consumer interface redesign"
-    },
     "关闭自定义模型后，将使用本机语音识别。": {
       "callsites": [
         "App/DeveloperSettingsView.swift:32"
@@ -5332,20 +5024,6 @@
     "尚未开启": {
       "callsites": [
         "App/StyleModels.swift:81"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-17 consumer interface redesign"
-    },
-    "云端语音转写与中文键盘": {
-      "callsites": [
-        "App/HelpView.swift:42"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-17 consumer interface redesign"
-    },
-    "在 OpenLess 中添加翻译目标。": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1469"
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-17 consumer interface redesign"
@@ -5669,12 +5347,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "系统录音 其他 App 控制中心 recording": {
-      "callsites": [
-        "App/SettingsView.swift:91"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "语音识别 准备 识别方式 speech recognition": {
       "callsites": [
         "App/SettingsView.swift:61"
@@ -5779,12 +5451,6 @@
         "Keyboard/KeyboardViewController.swift:1313"
       ]
     },
-    "完全访问已开启，但暂时无法连接 OpenLess。请打开主应用后重试。": {
-      "translationSource": "ios: keyboard feedback",
-      "sources": [
-        "Keyboard/KeyboardViewController.swift"
-      ]
-    },
     "需设置文字模型": {
       "translationSource": "ios: keyboard style setup",
       "sources": [
@@ -5830,13 +5496,6 @@
       ],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "Keyboard voice session lifetime fix"
-    },
-    "录音超过本地识别容量，已停止本次录音。": {
-      "callsites": [
-        "App/CoreBridge.swift:82"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Background native PCM transport"
     },
     "返回原应用后，结果会自动输入当前输入框。": {
       "callsites": [
@@ -5889,20 +5548,6 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
     },
-    "停止录音后，文字会自动输入到当前输入框。": {
-      "callsites": [
-        "App/SettingsView.swift:464"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
-    },
-    "在 App 中录音后，可在历史中复制转写结果。": {
-      "callsites": [
-        "App/SettingsView.swift:467"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
-    },
     "开始录音后，这里会显示趋势": {
       "callsites": [
         "App/OverviewMetricsView.swift:56"
@@ -5914,23 +5559,6 @@
       "callsites": [
         "App/StyleLibraryView.swift:256"
       ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
-    },
-    "正在连接 OpenLess…": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1896"
-      ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
-    },
-    "OpenLess 正忙，请稍候": {
-      "callsites": [],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
-    },
-    "首次启用需要打开 OpenLess，随后会自动返回": {
-      "callsites": [],
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-20 existing zh/en resource inventory reconciliation"
     },
@@ -6104,12 +5732,6 @@
       ],
       "translationSource": "Native iOS translation (Build 12 space voice)"
     },
-    "请先启用键盘语音，再按住空格说话": {
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:1454"
-      ],
-      "translationSource": "Native iOS translation (Build 12 space voice)"
-    },
     "请先配置翻译模型和语言": {
       "callsites": [
         "PlatformShared/SpaceVoiceOverlay.swift:218"
@@ -6173,12 +5795,6 @@
     "键盘体验": {
       "callsites": [
         "App/SettingsView.swift:28"
-      ],
-      "translationSource": "Native iOS translation"
-    },
-    "中英打字共用一个键盘。按住空格说话，上滑选择撤回、翻译或发送。": {
-      "callsites": [
-        "App/SettingsView.swift:36"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -6531,12 +6147,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "先配置云端语音服务，再授权麦克风。": {
-      "callsites": [
-        "App/HomeView.swift:27"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "清空本机识别历史及其录音？": {
       "callsites": [
         "App/HistoryView.swift:89"
@@ -6657,23 +6267,10 @@
         "App/SettingsView.swift:402"
       ]
     },
-    "首次启用或后台会话过期时，键盘会短暂打开 VocaLoom 并自动返回；其余情况直接在键盘内录音。": {
-      "translationSource": "ios: VocaLoom iOS",
-      "callsites": [
-        "App/SettingsView.swift:469"
-      ]
-    },
     "语音需要“允许完全访问”": {
       "translationSource": "ios: VocaLoom iOS",
       "callsites": [
         "Keyboard/KeyboardViewController.swift:430"
-      ]
-    },
-    "共享容器不可用。请打开 VocaLoom 录音并复制结果。": {
-      "translationSource": "ios: VocaLoom iOS",
-      "callsites": [
-        "Keyboard/KeyboardViewController.swift:431",
-        "Keyboard/KeyboardViewController.swift:1344"
       ]
     },
     "敏感输入框已停用语音。": {
@@ -7186,6 +6783,199 @@
       "callsites": [
         "App/RecordingShortcuts.swift:30"
       ]
+    },
+    "系统录音 其他 App 控制中心 recording control center": {
+      "callsites": [
+        "App/SettingsView.swift:94"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "系统录音 其他 App 快捷指令 recording shortcuts": {
+      "callsites": [
+        "App/SettingsView.swift:95"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "在普通输入框听写时，光标附近的文字与同一输入框近期的听写可能发送给所选模型服务；密码框不读取这些内容。": {
+      "callsites": [
+        "App/SettingsView.swift:164"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "仅在概览点按系统粘贴控件后，符合安全检查的文字才会用于下一次听写并发送给所选模型服务。系统可能询问是否允许粘贴。": {
+      "callsites": [
+        "App/SettingsView.swift:167"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "1 · 麦克风": {
+      "callsites": [
+        "App/SettingsView.swift:410"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "允许 VocaLoom 在你开始录音时使用麦克风。": {
+      "callsites": [
+        "App/SettingsView.swift:411"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "已允许麦克风访问": {
+      "callsites": [
+        "App/SettingsView.swift:413"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "允许麦克风访问": {
+      "callsites": [
+        "App/SettingsView.swift:415"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "2 · 添加键盘并开启完全访问": {
+      "callsites": [
+        "App/SettingsView.swift:428"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "点按 VocaLoom，开启「允许完全访问」。这让键盘与主 App 交换录音状态和结果，不会自行开始录音。": {
+      "callsites": [
+        "App/SettingsView.swift:431"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "只保留一个系统键盘和 VocaLoom，就能点一下 🌐 来回切换。系统键盘负责打字，VocaLoom 负责听写。": {
+      "callsites": [
+        "App/SettingsView.swift:432"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘暂时无法与 VocaLoom 连接。你仍可在概览中录音，再点按「复制」使用结果。": {
+      "callsites": [
+        "App/SettingsView.swift:439"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "前往概览录音": {
+      "callsites": [
+        "App/SettingsView.swift:441"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "3 · 可选：免跳转与自动开录": {
+      "callsites": [
+        "App/SettingsView.swift:446"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "画中画（PiP）可帮助键盘直接录音。若系统结束保活，请返回 VocaLoom 录音或重新启用键盘语音。": {
+      "callsites": [
+        "App/SettingsView.swift:448"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "自动开录默认关闭。开启后仍需要完全访问、保活就绪和普通输入框。": {
+      "callsites": [
+        "App/SettingsView.swift:451"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "4 · 配置云端模型": {
+      "callsites": [
+        "App/SettingsView.swift:454"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "选择 ASR＋LLM，或用一个 Omni 模型完成听写。切回学词使用单独的 Decision 模型，也支持 openai_chat 兼容服务。": {
+      "callsites": [
+        "App/SettingsView.swift:455"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "停止后，若原输入框仍可用，键盘会尝试插入；也可到 VocaLoom 复制结果。": {
+      "callsites": [
+        "App/SettingsView.swift:514"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "在「快捷指令」或 Spotlight 中运行 VocaLoom 录音快捷指令，打开主 App 录音。完成后点按「复制」。": {
+      "callsites": [
+        "App/SettingsView.swift:517"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "后台会话不可用时，键盘可能打开 VocaLoom。若未自动返回，请手动切回原 App。": {
+      "callsites": [
+        "App/SettingsView.swift:520"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "词典支持新增、编辑、启用、删除和确认建议。已确认并启用的词条可用于听写上下文。": {
+      "callsites": [
+        "App/HelpView.swift:25"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "云端转写与单页语音键盘": {
+      "callsites": [
+        "App/HelpView.swift:42"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "听写词典与词条建议确认": {
+      "callsites": [
+        "App/HelpView.swift:47"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "首次使用？打开设置指南，确认麦克风权限并配置云端模型。": {
+      "callsites": [
+        "App/HomeView.swift:27"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "首次使用指南": {
+      "callsites": [
+        "App/HomeView.swift:150"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘暂时未连接。请在 VocaLoom 中录音并复制结果。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:431",
+        "Keyboard/KeyboardViewController.swift:1345"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘连接已断开，请打开 VocaLoom 查看录音。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:913"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "确认并启用的词条可用于听写上下文。": {
+      "callsites": [
+        "App/VocabularyView.swift:383"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请先打开 VocaLoom": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/Contract.swift:136"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models ASR LLM Omni Decision openai_chat": {
+      "callsites": [
+        "App/SettingsView.swift:101"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "若打开的是 VocaLoom 设置，请先返回设置首页，再进入「通用」。": {
+      "callsites": [
+        "App/SettingsView.swift:438"
+      ],
+      "translationSource": "Native iOS translation"
     }
   },
   "infoPlistEntries": {

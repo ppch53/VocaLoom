@@ -5,6 +5,7 @@ import UIKit
 struct SettingsView: View {
   @ObservedObject var controller: AppController
   var onOpenStyles: (() -> Void)? = nil
+  var onOpenRecording: (() -> Void)? = nil
   private enum ContextPermission: String, Identifiable {
     case cursor, clipboard, returnEdit
     var id: String { rawValue }
@@ -13,9 +14,10 @@ struct SettingsView: View {
   @State private var query = ""
   @State private var showDeveloperUnlock = false
   @StateObject private var profile: AccountSettings
-  init(controller: AppController, onOpenStyles: (() -> Void)? = nil) {
+  init(controller: AppController, onOpenStyles: (() -> Void)? = nil, onOpenRecording: (() -> Void)? = nil) {
     self.controller = controller
     self.onOpenStyles = onOpenStyles
+    self.onOpenRecording = onOpenRecording
     _profile = StateObject(wrappedValue: AccountSettings(core: controller.styleLibraryCore))
   }
   @EnvironmentObject private var interfacePreferences: InterfacePreferences
@@ -24,7 +26,7 @@ struct SettingsView: View {
       if matches("键盘 高度 添加 全部访问 自动开录 免跳转 后台保活 轻触反馈 keyboard height full access automatic recording background keep alive haptics") {
       Section("键盘") {
         NavigationLink {
-          KeyboardInstallationView(controller: controller)
+          KeyboardInstallationView(controller: controller, onOpenRecording: onOpenRecording)
         } label: {
           SettingsLabel("添加 VocaLoom 键盘", symbol: "keyboard.badge.ellipsis")
         }
@@ -88,12 +90,14 @@ struct SettingsView: View {
         }.accessibilityIdentifier("openAccountSettings")
       }
       }
-      if matches("系统录音 其他 App 控制中心 recording") {
+      if matches(SystemRecordingInstructions.hasRecordingWidget
+        ? "系统录音 其他 App 控制中心 recording control center"
+        : "系统录音 其他 App 快捷指令 recording shortcuts") {
       Section("系统录音") {
         DisclosureGroup { SystemRecordingInstructions() } label: { SettingsLabel("在其他 App 中录音", symbol: "mic.badge.plus") }
       }
       }
-      if matches("语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models") {
+      if matches("语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models ASR LLM Omni Decision openai_chat") {
       Section("语音识别") {
         NavigationLink { DeveloperSettingsView(controller: controller) } label: {
           SettingsLabel("云端服务与模型", symbol: "cloud")
@@ -157,10 +161,10 @@ struct SettingsView: View {
       switch permission {
       case .cursor:
         title = "允许光标上下文？"
-        message = "当前所选模型服务会收到光标附近的文字，以及在同一输入框中连续完成的听写。"
+        message = "在普通输入框听写时，光标附近的文字与同一输入框近期的听写可能发送给所选模型服务；密码框不读取这些内容。"
       case .clipboard:
         title = "允许剪贴板上下文？"
-        message = "当前所选模型服务会收到你在概览中主动粘贴并通过敏感过滤的文字，仅用于下一次听写。"
+        message = "仅在概览点按系统粘贴控件后，符合安全检查的文字才会用于下一次听写并发送给所选模型服务。系统可能询问是否允许粘贴。"
       case .returnEdit:
         title = "允许切回学词？"
         message = "所选 Decision 服务将收到对上一段听写的局部修正。候选词须由你确认后才会入库。"
@@ -394,37 +398,81 @@ struct StyleLibrarySettingsDestination: View {
 
 struct KeyboardInstallationView: View {
   @ObservedObject var controller: AppController
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.openURL) private var openURL
+  @State private var microphoneGranted = MicrophoneAccess.isGranted
+  @State private var requestingMicrophone = false
+  var onOpenRecording: (() -> Void)? = nil
+
   var body: some View {
     List {
-      Section("添加步骤") {
-        Label("打开系统设置 → 通用 → 键盘", systemImage: "1.circle")
+      Section("1 · 麦克风") {
+        Text("允许 VocaLoom 在你开始录音时使用麦克风。")
+        if microphoneGranted {
+          Label("已允许麦克风访问", systemImage: "checkmark.circle")
+        } else {
+          Button("允许麦克风访问") {
+            if MicrophoneAccess.isDenied {
+              openSystemSettings()
+            } else {
+              requestingMicrophone = true
+              Task {
+                microphoneGranted = await MicrophoneAccess.request()
+                requestingMicrophone = false
+              }
+            }
+          }.disabled(requestingMicrophone)
+        }
+      }.accessibilityIdentifier("setupMicrophone")
+      Section("2 · 添加键盘并开启完全访问") {
+        Text("打开系统设置 → 通用 → 键盘")
         Label("添加新键盘 → VocaLoom", systemImage: "2.circle")
-        Label("输入时长按地球键，选择 VocaLoom", systemImage: "3.circle")
+        Text("点按 VocaLoom，开启「允许完全访问」。这让键盘与主 App 交换录音状态和结果，不会自行开始录音。")
+        Text("只保留一个系统键盘和 VocaLoom，就能点一下 🌐 来回切换。系统键盘负责打字，VocaLoom 负责听写。")
         Button {
-          UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
+          openSystemSettings()
         } label: {
           Label("打开系统设置", systemImage: "arrow.up.right")
         }.accessibilityIdentifier("openSystemSettings")
+        Text("若打开的是 VocaLoom 设置，请先返回设置首页，再进入「通用」。")
+          .font(.footnote).foregroundStyle(.secondary)
+        if !controller.groupAvailable {
+          Text("键盘暂时无法与 VocaLoom 连接。你仍可在概览中录音，再点按「复制」使用结果。")
+            .foregroundStyle(.secondary)
+          Button("前往概览录音") {
+            if let onOpenRecording { onOpenRecording() } else { dismiss() }
+          }.accessibilityIdentifier("setupAppRecording")
+        }
+      }
+      Section("3 · 可选：免跳转与自动开录") {
+        Toggle("免跳转后台保活", isOn: $controller.preferences.backgroundKeepAlive)
+        Text("画中画（PiP）可帮助键盘直接录音。若系统结束保活，请返回 VocaLoom 录音或重新启用键盘语音。")
+          .foregroundStyle(.secondary)
+        Toggle("切到语音键盘时自动开录", isOn: $controller.preferences.automaticRecording)
+        Text("自动开录默认关闭。开启后仍需要完全访问、保活就绪和普通输入框。")
+          .foregroundStyle(.secondary)
+      }
+      Section("4 · 配置云端模型") {
+        Text("选择 ASR＋LLM，或用一个 Omni 模型完成听写。切回学词使用单独的 Decision 模型，也支持 openai_chat 兼容服务。")
+          .foregroundStyle(.secondary)
+        NavigationLink { DeveloperSettingsView(controller: controller) } label: {
+          Label("云端服务与模型", systemImage: "cloud")
+        }.accessibilityIdentifier("setupCloudModels")
       }
       Section("录音与插入") {
         SystemRecordingInstructions()
       }
-      Section {
-        Label("用地球键切回系统键盘打字", systemImage: "globe")
-        DisclosureGroup("完全访问的用途") {
-          Text("语音控制与键盘偏好共享需要完全访问；中文和英文基础输入不需要。")
-          Text("完全访问用于键盘与 App 共享录音状态和结果，不会自动开始录音。")
-            .foregroundStyle(.secondary)
-        }
-        DisclosureGroup("连接状态") {
-          Label(controller.groupAvailable ? "已连接" : "暂未连接",
-            systemImage: controller.groupAvailable ? "checkmark.circle" : "exclamationmark.circle")
-            .font(.subheadline).foregroundStyle(.secondary)
-        }
-      }
     }
     .listStyle(.insetGrouped).navigationTitle("添加键盘").navigationBarTitleDisplayMode(.inline)
     .toolbar(.visible, for: .navigationBar)
+    .onChange(of: scenePhase) { phase in
+      if phase == .active { microphoneGranted = MicrophoneAccess.isGranted }
+    }
+  }
+
+  private func openSystemSettings() {
+    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
   }
 }
 
@@ -443,6 +491,7 @@ struct SettingsLabel: View {
 /// Instructions only: adding a system control remains an explicit system action.
 struct SystemRecordingInstructions: View {
   static let hasRecordingWidget = {
+    #if VOCALOOM_RECORDING_WIDGET
     guard let plugins = Bundle.main.builtInPlugInsURL,
           let extensions = try? FileManager.default.contentsOfDirectory(
             at: plugins, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
@@ -454,6 +503,9 @@ struct SystemRecordingInstructions: View {
       }
       return info["NSExtensionPointIdentifier"] as? String == "com.apple.widgetkit-extension"
     }
+    #else
+    return false
+    #endif
   }()
 
   var body: some View {
@@ -461,12 +513,13 @@ struct SystemRecordingInstructions: View {
       Text("在控制中心添加录音控件。")
       Text("首次使用请在 App 中授权麦克风并准备语音。")
         .font(.subheadline).foregroundStyle(.secondary)
-      Text("停止录音后，文字会自动输入到当前输入框。")
+      Text("停止后，若原输入框仍可用，键盘会尝试插入；也可到 VocaLoom 复制结果。")
         .font(.subheadline).foregroundStyle(.secondary)
     } else {
-      Text("在 App 中录音后，可在历史中复制转写结果。")
+      Text("在「快捷指令」或 Spotlight 中运行 VocaLoom 录音快捷指令，打开主 App 录音。完成后点按「复制」。")
+        .accessibilityIdentifier("shortcutRecordingInstructions")
     }
-    Text("首次启用或后台会话过期时，键盘会短暂打开 VocaLoom 并自动返回；其余情况直接在键盘内录音。")
+    Text("后台会话不可用时，键盘可能打开 VocaLoom。若未自动返回，请手动切回原 App。")
       .font(.footnote).foregroundStyle(.secondary)
   }
 }
@@ -487,7 +540,7 @@ private struct PrivacyView: View {
           .font(.footnote).foregroundStyle(.secondary)
       }
       Section("系统限制") {
-        Text("第三方键盘不能用于系统密码框；部分应用可能禁止第三方键盘。Apple 的语音能力与资源由系统管理。")
+        Text("系统密码框和不支持第三方键盘的应用无法使用 VocaLoom。")
           .font(.subheadline)
       }
     }.navigationTitle("隐私与数据").navigationBarTitleDisplayMode(.inline)
@@ -508,4 +561,3 @@ private struct LicenseView: View {
     }.navigationTitle("开源许可").navigationBarTitleDisplayMode(.inline)
   }
 }
-

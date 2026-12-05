@@ -12,8 +12,10 @@ struct VocaLoomApp: App {
   @ViewBuilder private var windowContent: some View {
     let root = RootView(controller: controller, tab: $selectedTab)
     #if DEBUG && targetEnvironment(simulator)
-    if ProcessInfo.processInfo.arguments.contains("--test-compact-ipad") {
-      root.environment(\.horizontalSizeClass, .compact).frame(width: 390)
+    let args = ProcessInfo.processInfo.arguments
+    if let index = args.firstIndex(of: "--test-ipad-width"),
+      index + 1 < args.count, let width = Double(args[index + 1]), (320...700).contains(width) {
+      root.environment(\.horizontalSizeClass, .regular).frame(width: CGFloat(width))
     } else {
       root
     }
@@ -70,17 +72,23 @@ struct RootView: View {
     Destination(id: 2, title: "设置", icon: "slider.horizontal.3")
   ]
 
-  static func usesSidebar(for size: UserInterfaceSizeClass?) -> Bool { size == .regular }
+  static func usesSidebar(for size: UserInterfaceSizeClass?, width: CGFloat) -> Bool {
+    size == .regular && width >= 680
+  }
 
   private var dockVisible: Bool { !keyboardVisible && !(tab == 0 && !homePath.isEmpty) }
 
   var body: some View {
-    Group {
-      if Self.usesSidebar(for: horizontalSizeClass) {
-        sidebar
-      } else {
-        compactNavigation
+    GeometryReader { geometry in
+      let useSidebar = Self.usesSidebar(for: horizontalSizeClass, width: geometry.size.width)
+      Group {
+        if useSidebar {
+          sidebar
+        } else {
+          compactNavigation
+        }
       }
+      .animation(nil, value: useSidebar)
     }
     .background(AppDesign.canvas)
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
@@ -105,6 +113,7 @@ struct RootView: View {
       guard url.scheme == "vocaloom-ios" else { return }
       if url.host == "settings" { tab = 2 }
       else if url.host == "styles" { tab = 4 }
+      else if url.host == "home" { homePath.removeAll(); tab = 0 }
       // Voice activation is handled by KeyboardVoiceSceneDelegate so the
       // system-provided source application survives the SwiftUI URL boundary.
       // Only the matching, fresh keyboard voice request can authorize auto-start.
@@ -124,10 +133,11 @@ struct RootView: View {
       }
       .listStyle(.sidebar)
       .navigationTitle("VocaLoom")
-      .navigationSplitViewColumnWidth(min: 200, ideal: 245, max: 300)
+      .navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 272)
     } detail: {
       page(tab)
-        .frame(maxWidth: 780)
+        .frame(maxWidth: 768)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppDesign.canvas)
     }
@@ -163,7 +173,12 @@ struct RootView: View {
     case 1:
       NavigationStack { HistoryView(controller: controller, library: controller.library) }
     case 2:
-      NavigationStack { SettingsView(controller: controller, onOpenStyles: { tab = 4 }) }
+      NavigationStack {
+        SettingsView(controller: controller, onOpenStyles: { tab = 4 }, onOpenRecording: {
+          homePath.removeAll()
+          tab = 0
+        })
+      }
     case 3:
       NavigationStack { VocabularyView(library: controller.library, controller: controller) }
     case 4:
@@ -182,4 +197,3 @@ struct RootView: View {
   }
 
 }
-

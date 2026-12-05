@@ -13,7 +13,7 @@ struct KeyboardTrialView: View {
     VStack(alignment: .leading, spacing: 16) {
       if verticalSizeClass != .compact {
         HStack(spacing: 10) {
-          OpenLessMark(size: 28)
+          VocaLoomMark(size: 28)
           Text("使用地球键在 VocaLoom 与系统键盘之间切换。")
             .font(.footnote).foregroundStyle(.secondary)
         }
@@ -41,4 +41,3 @@ struct KeyboardTrialView: View {
       .onDisappear { focused = false }
   }
 }
-

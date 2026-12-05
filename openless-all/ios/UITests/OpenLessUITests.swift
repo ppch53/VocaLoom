@@ -192,13 +192,28 @@ final class OpenLessUITests: XCTestCase {
       }
       capture(app, name: "ipad-regular-sidebar")
       app.terminate()
-      let narrowApp = launch(arguments: ["--test-compact-ipad"])
+      let narrowApp = launch(arguments: ["--test-ipad-width", "390"])
       verifyCompactNavigation(narrowApp)
       XCTAssertLessThan(narrowApp.tabBars["primaryDock"].frame.width, 430)
       capture(narrowApp, name: "ipad-390-point-compact-dock")
+      narrowApp.terminate()
+      let halfWidthApp = launch(arguments: ["--test-ipad-width", "620"])
+      XCTAssertTrue(halfWidthApp.tabBars["primaryDock"].waitForExistence(timeout: 10))
+      XCTAssertFalse(halfWidthApp.descendants(matching: .any).matching(identifier: "sidebar-2").firstMatch.exists)
+      capture(halfWidthApp, name: "ipad-620-point-compact-dock")
     } else {
       verifyCompactNavigation(app)
       capture(app, name: "iphone-compact-dock")
+      app.buttons["keyboardSetup"].tap()
+      let settings = app.buttons["openSystemSettings"]
+      show(settings, in: app)
+      XCTAssertTrue(settings.isHittable)
+      XCTAssertFalse(app.tabBars["primaryDock"].isHittable)
+      capture(app, name: "iphone-keyboard-setup")
+      let cloud = app.buttons["setupCloudModels"]
+      show(cloud, in: app)
+      XCTAssertTrue(cloud.isHittable)
+      capture(app, name: "iphone-cloud-setup")
     }
   }
 

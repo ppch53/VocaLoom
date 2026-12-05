@@ -380,7 +380,7 @@ private struct VocabularyDetails: View {
           if let note = entry.note, !note.isEmpty { Text(note).textSelection(.enabled) }
         }
         Section {
-          Text("确认后的中文词条会用于键盘候选。")
+          Text("确认并启用的词条可用于听写上下文。")
             .font(.footnote).foregroundStyle(.secondary)
         }
       }.navigationTitle("词条详情").navigationBarTitleDisplayMode(.inline)

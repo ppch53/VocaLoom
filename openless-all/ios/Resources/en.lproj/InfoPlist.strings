@@ -1,2 +1,2 @@
-// System permission descriptions. The OpenLess display name is unchanged.
+// System permission descriptions.
 "NSMicrophoneUsageDescription" = "Audio is captured only when you tap or hold to record. The microphone is released as soon as recording ends.";

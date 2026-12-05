@@ -88,6 +88,10 @@ final class KeyboardViewController: UIInputViewController {
   private var notice: String?
   private var viewHeight: NSLayoutConstraint?
   private let root = UIStackView()
+  private let toolbar = UIStackView()
+  private let secondaryToolbar = UIStackView()
+  private var hasSecondToolRow = false
+  private var showsToolTitles = false
   private let speak = SpeakButton()
   private let status = UILabel()
   private let globe = UIButton(type: .system)
@@ -158,9 +162,34 @@ final class KeyboardViewController: UIInputViewController {
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     let width = Double(view.safeAreaLayoutGuide.layoutFrame.width)
-    viewHeight?.constant = CGFloat(KeyboardSizing.panelHeight(width: width, scale: preferences.keyboardScale))
-      + view.safeAreaInsets.bottom + (learnedCapsule.isHidden ? 0 : 28)
     globe.isHidden = !needsInputModeSwitchKey
+    layoutTools(width: width)
+    let statusHeight = status.isHidden ? 0 : ceil(status.sizeThatFits(CGSize(width: root.bounds.width, height: .greatestFiniteMagnitude)).height) + root.spacing
+    let minimum = 8 + 76 + root.spacing + CGFloat(KeyboardSizing.minimumTarget) + statusHeight
+    let extraRow = secondaryToolbar.isHidden ? 0 : CGFloat(KeyboardSizing.minimumTarget) + root.spacing
+    let capsule = learnedCapsule.isHidden ? 0 : CGFloat(KeyboardSizing.minimumTarget) + root.spacing
+    viewHeight?.constant = max(CGFloat(KeyboardSizing.panelHeight(width: width, scale: preferences.keyboardScale)), minimum)
+      + view.safeAreaInsets.top + view.safeAreaInsets.bottom + extraRow + capsule
+  }
+
+  private func layoutTools(width: Double) {
+    let secondRow = KeyboardSizing.needsSecondToolRow(width: width)
+    if hasSecondToolRow != secondRow {
+      hasSecondToolRow = secondRow
+      for (index, button) in [styleButton, optionsButton, proposalButton].enumerated() {
+        (secondRow ? toolbar : secondaryToolbar).removeArrangedSubview(button)
+        button.removeFromSuperview()
+        if secondRow { secondaryToolbar.addArrangedSubview(button) }
+        else { toolbar.insertArrangedSubview(button, at: index + 2) }
+      }
+    }
+    secondaryToolbar.isHidden = !secondRow || [styleButton, optionsButton, proposalButton].allSatisfy(\.isHidden)
+    let titles = width >= 440
+    if showsToolTitles != titles {
+      showsToolTitles = titles
+      updateReturnKey()
+      styleButton.configuration?.title = titles ? styleButton.accessibilityValue : nil
+    }
   }
 
   override func textDidChange(_ textInput: (any UITextInput)?) {
@@ -235,11 +264,12 @@ final class KeyboardViewController: UIInputViewController {
 
   private func setupLayout() {
     let safeArea = view.safeAreaLayoutGuide
+    let inset = CGFloat(KeyboardSizing.horizontalInset)
     root.axis = .vertical
     root.spacing = 4
     root.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(root)
-    let width = root.widthAnchor.constraint(equalTo: safeArea.widthAnchor, constant: -12)
+    let width = root.widthAnchor.constraint(equalTo: safeArea.widthAnchor, constant: -2 * inset)
     width.priority = .defaultHigh
     let height = view.heightAnchor.constraint(equalToConstant: 176)
     height.priority = .defaultHigh
@@ -248,14 +278,15 @@ final class KeyboardViewController: UIInputViewController {
       width, height,
       root.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
       root.widthAnchor.constraint(lessThanOrEqualToConstant: CGFloat(KeyboardSizing.maximumWidth)),
-      root.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: 6),
-      root.trailingAnchor.constraint(lessThanOrEqualTo: safeArea.trailingAnchor, constant: -6),
+      root.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: inset),
+      root.trailingAnchor.constraint(lessThanOrEqualTo: safeArea.trailingAnchor, constant: -inset),
       root.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: 4),
       root.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -4)
     ])
 
     learnedCapsule.axis = .horizontal
     learnedCapsule.alignment = .center
+    learnedCapsule.distribution = .fillEqually
     learnedCapsule.spacing = 4
     learnedCapsule.isHidden = true
     learnedCapsule.accessibilityIdentifier = "returnLearningCapsule"
@@ -274,6 +305,9 @@ final class KeyboardViewController: UIInputViewController {
       speak.widthAnchor.constraint(equalToConstant: 172),
       speak.heightAnchor.constraint(equalToConstant: 76)
     ])
+    let recordingHeight = recordingArea.heightAnchor.constraint(greaterThanOrEqualTo: speak.heightAnchor)
+    recordingHeight.priority = .defaultHigh
+    recordingHeight.isActive = true
 
     previewPanel.axis = .vertical
     previewPanel.alignment = .fill
@@ -292,7 +326,7 @@ final class KeyboardViewController: UIInputViewController {
       previewPanel.bottomAnchor.constraint(equalTo: recordingArea.bottomAnchor),
       previewPanel.leadingAnchor.constraint(equalTo: recordingArea.leadingAnchor),
       previewPanel.trailingAnchor.constraint(equalTo: recordingArea.trailingAnchor),
-      insertPreview.heightAnchor.constraint(greaterThanOrEqualToConstant: 32)
+      insertPreview.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(KeyboardSizing.minimumTarget))
     ])
 
     status.font = .preferredFont(forTextStyle: .caption1)
@@ -302,11 +336,16 @@ final class KeyboardViewController: UIInputViewController {
     status.accessibilityIdentifier = "keyboardVoiceStatus"
     root.addArrangedSubview(status)
 
-    let toolbar = UIStackView()
-    toolbar.alignment = .fill
-    toolbar.spacing = 2
-    toolbar.heightAnchor.constraint(equalToConstant: 44).isActive = true
-    root.addArrangedSubview(toolbar)
+    for row in [secondaryToolbar, toolbar] {
+      row.alignment = .fill
+      row.spacing = CGFloat(KeyboardSizing.toolSpacing)
+      let height = row.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.minimumTarget))
+      height.priority = UILayoutPriority(999)
+      height.isActive = true
+      root.addArrangedSubview(row)
+    }
+    secondaryToolbar.distribution = .fillEqually
+    secondaryToolbar.isHidden = true
 
     configureTool(globe, symbol: "globe", id: "keyboardGlobe")
     configureTool(undoButton, symbol: "arrow.uturn.backward", id: "keyboardUndo")
@@ -318,11 +357,6 @@ final class KeyboardViewController: UIInputViewController {
     configureTool(styleButton, symbol: "sparkles", id: "keyboardStyle")
     styleButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     styleButton.titleLabel?.lineBreakMode = .byTruncatingTail
-    for control in [globe, undoButton, voiceDelete, voiceReturn, optionsButton, cancelButton] {
-      let minimum = control.widthAnchor.constraint(greaterThanOrEqualToConstant: 44)
-      minimum.priority = .defaultHigh
-      minimum.isActive = true
-    }
     for item in [globe, undoButton, styleButton, optionsButton, proposalButton, UIView(),
       voiceDelete, voiceReturn, cancelButton] {
       toolbar.addArrangedSubview(item)
@@ -342,6 +376,9 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func configureTool(_ button: UIButton, symbol: String, id: String) {
+    let minimum = button.widthAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(KeyboardSizing.minimumTarget))
+    minimum.priority = UILayoutPriority(999)
+    minimum.isActive = true
     button.configuration = .plain()
     button.configuration?.image = UIImage(systemName: symbol)
     button.configuration?.imagePadding = 3
@@ -394,7 +431,7 @@ final class KeyboardViewController: UIInputViewController {
     case .join: title = "加入"
     default: title = "换行"
     }
-    voiceReturn.configuration?.title = textDocumentProxy.returnKeyType == .send ? uiText.text(title) : nil
+    voiceReturn.configuration?.title = showsToolTitles && textDocumentProxy.returnKeyType == .send ? uiText.text(title) : nil
     voiceReturn.accessibilityLabel = uiText.text(title)
     voiceReturn.isEnabled = returnKeyEnabled && !localPhase.isBusy
   }
@@ -428,7 +465,7 @@ final class KeyboardViewController: UIInputViewController {
     let message: String
     if let notice { message = uiText.text(notice) }
     else if !hasFullAccess { message = uiText.text("语音需要“允许完全访问”") }
-    else if mailbox == nil { message = uiText.text("共享容器不可用。请打开 VocaLoom 录音并复制结果。") }
+    else if mailbox == nil { message = uiText.text("键盘暂时未连接。请在 VocaLoom 中录音并复制结果。") }
     else if isSensitiveInput { message = uiText.text("敏感输入框已停用语音。") }
     else if localPhase == .recording, activeStart?.intent.kind == .helpWrite {
       message = uiText.text("描述要写的内容\n再次点击以完成")
@@ -461,6 +498,7 @@ final class KeyboardViewController: UIInputViewController {
     if busy || !keyboardIsVisible { proposalButton.isHidden = true }
     updateReturnKey()
     updateStyleMenu()
+    view.setNeedsLayout()
   }
 
   private func updateOptionsMenu() {
@@ -910,7 +948,7 @@ final class KeyboardViewController: UIInputViewController {
           if self.activeHostActivationID == client {
             // This timer is not a user cancel. Detach only; the App owns capture.
             self.stopForDestinationChange()
-            self.notice = "键盘连接已断开，请在主应用或系统录音控制中检查。"
+            self.notice = "键盘连接已断开，请打开 VocaLoom 查看录音。"
           } else {
             self.voiceAction(.cancel)
             self.notice = "语音连接已中断，请在 VocaLoom 中检查。"
@@ -1257,6 +1295,7 @@ final class KeyboardViewController: UIInputViewController {
       config.image = UIImage(systemName: word.added == true ? "arrow.uturn.backward" : "plus")
       config.imagePadding = 4
       let button = UIButton(configuration: config)
+      button.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(KeyboardSizing.minimumTarget)).isActive = true
       button.titleLabel?.lineBreakMode = .byTruncatingTail
       button.accessibilityLabel = uiText.text(word.added == true ? "撤销已添加词条" : "添加到词典") + " " + word.phrase
       button.addAction(UIAction { [weak self] _ in self?.actOnLearnedWord(word, session: reply.session) }, for: .touchUpInside)
@@ -1309,7 +1348,7 @@ final class KeyboardViewController: UIInputViewController {
     styleMenuLanguage = interfacePreferences.language
     let styles = capabilities?.styleCatalog ?? capabilities?.styles ?? []
     let title = styles.first { $0.id == selectedStyleID }?.title ?? (selectedStyleID == nil ? "原文" : "模式不可用")
-    styleButton.configuration?.title = view.bounds.width >= 360 ? uiText.text(title) : nil
+    styleButton.configuration?.title = showsToolTitles ? uiText.text(title) : nil
     styleButton.accessibilityLabel = uiText.text("选择风格")
     styleButton.accessibilityValue = uiText.text(title)
     styleButton.titleLabel?.lineBreakMode = .byTruncatingTail
@@ -1341,7 +1380,8 @@ final class KeyboardViewController: UIInputViewController {
     if !hasFullAccess {
       notice = "设置 → VocaLoom 键盘 → 允许完全访问\n仅语音需要此权限"
     } else if mailbox == nil {
-      notice = "共享容器不可用。请打开 VocaLoom 录音并复制结果。"
+      if let url = URL(string: "vocaloom-ios://home") { openContainingApp(url) }
+      notice = "键盘暂时未连接。请在 VocaLoom 中录音并复制结果。"
     } else if isSensitiveInput {
       notice = "敏感输入框已停用语音。"
     } else if target == nil {

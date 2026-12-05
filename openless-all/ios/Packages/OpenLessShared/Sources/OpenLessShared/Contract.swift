@@ -133,7 +133,7 @@ public struct VoiceSnapshot: Codable, Equatable, Sendable {
   public var level: Float = 0
   public var elapsedMilliseconds: UInt64 = 0
   public var preview = ""
-  public var message = "请先打开 OpenLess"
+  public var message = "请先打开 VocaLoom"
   public var updatedAt = Date()
   public var canStart = false
   public var backgroundReady = false

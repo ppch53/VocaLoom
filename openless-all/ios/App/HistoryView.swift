@@ -171,9 +171,12 @@ private struct HistoryDetailView: View {
               Text("录音").font(.subheadline.weight(.semibold))
               Button { player.toggle(audioURL) } label: {
                 Label(player.playing ? "停止播放" : "播放录音", systemImage: player.playing ? "stop.fill" : "play.fill")
+                  .frame(minHeight: 44, alignment: .leading)
               }.disabled(locked).accessibilityIdentifier("historyPlayAudio")
               if entry.canExportAudio {
-                ShareLink(item: audioURL) { Label("导出录音", systemImage: "square.and.arrow.up") }
+                ShareLink(item: audioURL) {
+                  Label("导出录音", systemImage: "square.and.arrow.up").frame(minHeight: 44, alignment: .leading)
+                }
                   .disabled(locked).accessibilityIdentifier("historyExportAudio")
               }
               if player.error != nil { Text("录音暂时无法播放。").font(.footnote).foregroundStyle(.secondary) }
@@ -227,7 +230,9 @@ private struct HistoryDetailView: View {
       HStack {
         Text(LocalizedStringKey(title)).font(.subheadline.weight(.semibold))
         Spacer()
-        Button { UIPasteboard.general.string = text } label: { Label("复制", systemImage: "doc.on.doc") }
+        Button { UIPasteboard.general.string = text } label: {
+          Label("复制", systemImage: "doc.on.doc").frame(minHeight: 44)
+        }
           .font(.footnote).accessibilityLabel("复制\(title)").accessibilityIdentifier(id + "Copy")
       }
       Text(text).font(.body).lineSpacing(6).textSelection(.enabled).accessibilityIdentifier(id)

@@ -104,7 +104,7 @@ struct PressFeedbackStyle: ButtonStyle {
   }
 }
 
-struct OpenLessMark: View {
+struct VocaLoomMark: View {
   var size: CGFloat = 40
   var body: some View {
     Image("OpenLessBrand").renderingMode(.original).resizable().scaledToFit()

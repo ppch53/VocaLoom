@@ -24,7 +24,7 @@ struct HomeView: View {
     case .starting: "还没开始录音，现在仍可取消。"
     case .recording: "轻点结束；按住说话时，松手结束、移出取消。"
     case .processing, .awaitingInsertion: "麦克风已释放，请稍候。"
-    default: controller.speechPrepared ? "轻点开始，再点结束。也可以按住说话。" : "先配置云端语音服务，再授权麦克风。"
+    default: controller.speechPrepared ? "轻点开始，再点结束。也可以按住说话。" : "首次使用？打开设置指南，确认麦克风权限并配置云端模型。"
     }
   }
   private var output: String {
@@ -132,7 +132,7 @@ struct HomeView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: AppDesign.Space.section) {
         HStack(spacing: 10) {
-          OpenLessMark(size: 34)
+          VocaLoomMark(size: 34)
           Text("VocaLoom").font(.system(size: 22, weight: .semibold)).tracking(-0.6)
           Spacer()
           NavigationLink(value: HomeRoute.installation) {
@@ -144,6 +144,12 @@ struct HomeView: View {
         }
 
         voiceCard
+
+        if !controller.speechPrepared && !phase.isBusy {
+          NavigationLink(value: HomeRoute.installation) {
+            Label("首次使用指南", systemImage: "list.number").frame(minHeight: 44)
+          }
+        }
 
         if controller.clipboardContextEnabled {
           HStack(spacing: 12) {

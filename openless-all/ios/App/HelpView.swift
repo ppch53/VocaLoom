@@ -22,7 +22,7 @@ struct HelpView: View {
         Text("历史可查看、复制原文和处理结果；配置文字模型后可重新润色预览。未完成识别的录音可恢复、播放或导出。")
       }
       Section("词典与统计") {
-        Text("词典支持新增、编辑、启用、删除和确认建议。已确认并启用的词条可用于识别上下文，并在允许完全访问后共享给中文输入词典。")
+        Text("词典支持新增、编辑、启用、删除和确认建议。已确认并启用的词条可用于听写上下文。")
         Text("今日指标来自当前历史；近 7 天、30 天来自独立活动统计，清空历史不会清空这些趋势。平均段落表示今日每段记录的平均时长。")
       }
       Section("账户与同步") {
@@ -39,12 +39,12 @@ struct ReleaseNotesView: View {
   var body: some View {
     Form {
       Section("0.1.0") {
-        Label("云端语音转写与中文键盘", systemImage: "waveform")
+        Label("云端转写与单页语音键盘", systemImage: "waveform")
         if SystemRecordingInstructions.hasRecordingWidget {
           Label("iOS 18+ 控制中心录音与实时活动", systemImage: "mic.circle")
         }
         Label("风格库、市场安装、翻译与帮写预览", systemImage: "sparkles")
-        Label("已确认词条建议与中文词典共享", systemImage: "text.book.closed")
+        Label("听写词典与词条建议确认", systemImage: "text.book.closed")
         Label("历史详情、原文复制、删除与重新润色预览", systemImage: "clock.arrow.circlepath")
         Label("未完成识别的录音恢复与导出", systemImage: "waveform.path")
         Label("概览统计、词典管理与应用外观", systemImage: "chart.bar")

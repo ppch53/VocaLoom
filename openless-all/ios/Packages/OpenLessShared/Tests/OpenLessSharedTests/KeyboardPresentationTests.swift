@@ -66,6 +66,14 @@ struct KeyboardPresentationTests {
     #expect(KeyboardSizing.panelHeight(width: 800, scale: 1) == 160)
     #expect(KeyboardSizing.maximumWidth == 520)
   }
+  @Test func toolbarWrapsBeforeSevenTargetsAndMarginsStopFitting() {
+    #expect(KeyboardSizing.needsSecondToolRow(width: 280))
+    #expect(KeyboardSizing.needsSecondToolRow(width: 320))
+    #expect(KeyboardSizing.needsSecondToolRow(width: 333))
+    #expect(!KeyboardSizing.needsSecondToolRow(width: 334))
+    #expect(!KeyboardSizing.needsSecondToolRow(width: 390))
+    #expect(!KeyboardSizing.needsSecondToolRow(width: 650))
+  }
   @Test func malformedHeightCannotCollapseOrExplodeKeyboard() throws {
     #expect(KeyboardSizing.validScale(.nan) == 1)
     #expect(KeyboardSizing.validScale(.infinity) == 1)
