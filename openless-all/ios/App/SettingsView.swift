@@ -128,10 +128,10 @@ struct SettingsView: View {
         }.accessibilityIdentifier("openReleaseNotes")
         NavigationLink { PrivacyView() } label: {
           SettingsLabel("隐私与数据", symbol: "lock.shield")
-        }
+        }.accessibilityIdentifier("openPrivacy")
         NavigationLink { LicenseView() } label: {
           SettingsLabel("开源许可", symbol: "doc.text")
-        }
+        }.accessibilityIdentifier("openLicenses")
       }
       }
       if matches("版本 VocaLoom version") {
@@ -147,6 +147,7 @@ struct SettingsView: View {
       }
     }
     .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(AppDesign.canvas)
+    .accessibilityIdentifier("settingsList")
     .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
     .safeAreaInset(edge: .top, spacing: 0) {
       PinnedSearchBar(text: $query, placeholder: "搜索设置", identifier: "settingsSearch")
@@ -361,13 +362,15 @@ struct StyleLibrarySettingsDestination: View {
   @ObservedObject var productLibrary: ProductLibrary
   @ObservedObject var developer: DeveloperSettings
   let section: Binding<StyleLibrarySection>?
+  let showsSectionPicker: Bool
   @State private var localSection = StyleLibrarySection.library
   @State private var showModels = false
   @State private var loadingModels = false
   @State private var configurationRevision = 0
-  init(controller: AppController, section: Binding<StyleLibrarySection>? = nil) {
+  init(controller: AppController, section: Binding<StyleLibrarySection>? = nil, showsSectionPicker: Bool = false) {
     self.controller = controller
     self.section = section
+    self.showsSectionPicker = showsSectionPicker
     self.productLibrary = controller.library
     self.developer = controller.developer
   }
@@ -376,6 +379,16 @@ struct StyleLibrarySettingsDestination: View {
       isBusy: controller.styleLibraryActivityBusy || productLibrary.busy || developer.busy,
       section: section ?? $localSection, configurationRevision: configurationRevision,
       onConfigureModels: { openModelsWithFreshSnapshot() })
+      .safeAreaInset(edge: .top, spacing: 0) {
+        if showsSectionPicker {
+          Picker("风格与翻译", selection: section ?? $localSection) {
+            ForEach(StyleLibrarySection.allCases) { item in
+              Text(LocalizedStringKey(item.title)).tag(item)
+            }
+          }.pickerStyle(.segmented).padding(.horizontal, AppDesign.Space.page).padding(.vertical, 8)
+            .accessibilityIdentifier("styleSectionPicker")
+        }
+      }
       .sheet(isPresented: $showModels, onDismiss: { configurationRevision += 1 }) {
         NavigationStack {
           DeveloperSettingsView(controller: controller)

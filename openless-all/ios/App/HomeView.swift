@@ -31,8 +31,8 @@ struct HomeView: View {
     controller.resultText.isEmpty ? controller.snapshot.preview : controller.resultText
   }
 
-  static func copyResult(_ text: String) {
-    UIPasteboard.general.string = text
+  static func copyResult(_ text: String, to clipboard: UIPasteboard = .general) {
+    clipboard.string = text
   }
 
   private var recording: Bool { phase == .recording }

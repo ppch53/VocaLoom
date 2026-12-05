@@ -8,8 +8,9 @@ final class UIAuditTests: XCTestCase {
   private var dir: String { ProcessInfo.processInfo.environment["AUDIT_DIR"] ?? "/tmp/openless-audit" }
   private var prefix: String { ProcessInfo.processInfo.environment["AUDIT_PREFIX"] ?? "audit" }
   override func setUpWithError() throws {
-    continueAfterFailure = true
-    XCUIDevice.shared.orientation = .portrait
+    continueAfterFailure = false
+    XCUIDevice.shared.orientation = ProcessInfo.processInfo.environment["AUDIT_LANDSCAPE"] == "1"
+      ? .landscapeLeft : .portrait
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
   }
   private func shot(_ name: String, wait: TimeInterval = 0.8) {
@@ -19,7 +20,7 @@ final class UIAuditTests: XCTestCase {
   }
   private func selectTab(_ app: XCUIApplication, _ id: Int) {
     let sidebar = app.staticTexts["sidebar-\(id)"]
-    if sidebar.exists { sidebar.tap() }
+    if sidebar.exists && sidebar.isHittable { sidebar.tap() }
     else if id == 4 { app.tabBars["styleDock"].buttons["dockStyles"].tap() }
     else {
       let titles = [0: "概览", 1: "历史", 2: "设置", 3: "词典"]
@@ -31,7 +32,6 @@ final class UIAuditTests: XCTestCase {
 
   private func launchAudit() -> XCUIApplication {
     let environment = ProcessInfo.processInfo.environment
-    if environment["AUDIT_LANDSCAPE"] == "1" { XCUIDevice.shared.orientation = .landscapeLeft }
     let app = XCUIApplication()
     app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
     if let width = environment["AUDIT_WIDTH"] {
@@ -45,6 +45,7 @@ final class UIAuditTests: XCTestCase {
   func testSetupTour() {
     let app = launchAudit()
     app.buttons["keyboardSetup"].tap()
+    shot("keyboard-install")
     XCTAssertTrue(app.buttons["允许麦克风访问"].waitForExistence(timeout: 5) ||
       app.staticTexts["已允许麦克风访问"].exists)
     shot("setup-1-microphone")
@@ -64,40 +65,37 @@ final class UIAuditTests: XCTestCase {
       XCTAssertFalse(app.staticTexts["在控制中心添加录音控件。"].exists)
     }
     shot("setup-system-recording")
-    if !models.isHittable { app.swipeDown() }
+    show(models, in: app, forward: !shortcuts)
     models.tap()
-    XCTAssertTrue(app.segmentedControls["pipelinePicker"].waitForExistence(timeout: 10))
+    let pipeline = app.segmentedControls["pipelinePicker"]
+    XCTAssertTrue(pipeline.waitForExistence(timeout: 10))
     shot("cloud-asr-llm")
     let decision = app.buttons["Decision 模型"]
     show(decision, in: app)
     decision.tap()
     shot("cloud-decision")
-    app.navigationBars["Decision 模型"].buttons.firstMatch.tap()
-    let pipeline = app.segmentedControls["pipelinePicker"]
-    if !pipeline.isHittable { app.swipeDown() }
-    pipeline.buttons["音频模型"].tap()
+    goBack(from: "Decision 模型", in: app)
+    show(pipeline, in: app, forward: false)
+    let omni = pipeline.buttons["音频模型"]
+    XCTAssertTrue(omni.isHittable)
+    omni.tap()
+    XCTAssertTrue(omni.isSelected)
     shot("cloud-omni")
   }
 
   func testTour() {
     let app = launchAudit()
     shot("home", wait: 2)
-    app.swipeUp(); shot("home-scrolled")
-    app.swipeUp(); shot("home-bottom")
-    app.swipeDown(); app.swipeDown()
-    if app.buttons["keyboardSetup"].exists {
-      app.buttons["keyboardSetup"].tap()
-      shot("keyboard-install")
-      app.navigationBars["添加键盘"].buttons.firstMatch.tap()
-    }
-    if app.buttons["openKeyboardTrial"].exists || { app.swipeUp(); return app.buttons["openKeyboardTrial"].exists }() {
-      app.buttons["openKeyboardTrial"].tap(); shot("keyboard-trial")
-      app.navigationBars["试用键盘"].buttons.firstMatch.tap()
-    }
+    let trial = app.buttons["openKeyboardTrial"]
+    show(trial, in: app)
+    shot("home-scrolled")
+    trial.tap(); shot("keyboard-trial")
+    goBack(from: "试用键盘", in: app)
     selectTab(app, 1); shot("history")
     selectTab(app, 3); shot("dictionary")
     selectTab(app, 2); shot("settings")
-    app.swipeUp(); shot("settings-scrolled")
+    let settings = app.collectionViews["settingsList"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
     for (id, name, title) in [
       ("openInterfacePreferences", "interface", "界面语言与外观"),
       ("openAccountSettings", "account", "我的主页"),
@@ -107,51 +105,79 @@ final class UIAuditTests: XCTestCase {
       ("openPrivacy", "privacy", "隐私与数据"),
       ("openLicenses", "licenses", "开源许可")
     ] {
-      app.swipeDown(); app.swipeDown()
-      let row = app.buttons[id]
-      show(row, in: app)
-      guard row.isHittable else { continue }
+      let row = settings.buttons[id]
+      show(row, in: app, surface: settings)
+      if name == "interface" { shot("settings-scrolled") }
       row.tap()
-      let bar = app.navigationBars[title]
-      guard bar.waitForExistence(timeout: 3) else {
-        XCTFail("Could not navigate to \(title)")
-        if app.keyboards.firstMatch.exists { app.swipeUp() }
-        continue
-      }
+      XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), app.debugDescription)
       shot("settings-\(name)")
       if name == "account" {
         show(app.textFields["customSyncServer"], in: app)
         shot("settings-sync")
       }
-      bar.buttons.firstMatch.tap()
+      goBack(from: title, in: app)
+      XCTAssertTrue(settings.waitForExistence(timeout: 5))
     }
     selectTab(app, 4)
     shot("styles-library", wait: 1.5)
     let detail = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "styleDetail-")).firstMatch
-    if detail.exists { detail.tap(); shot("style-detail"); app.navigationBars.buttons.firstMatch.tap() }
-    guard app.tabBars["styleDock"].exists else { return }
-    app.tabBars["styleDock"].buttons["dockStyle-market"].tap(); shot("styles-market", wait: 2)
-    app.tabBars["styleDock"].buttons["dockStyle-translation"].tap(); shot("styles-translation", wait: 1.2)
-    if app.buttons["addTranslationTarget"].exists { app.buttons["addTranslationTarget"].tap(); shot("translation-picker"); }
+    if detail.exists && detail.isHittable {
+      detail.tap(); shot("style-detail")
+      app.navigationBars.containing(.button, identifier: "我的风格").firstMatch.buttons["我的风格"].tap()
+    }
+    let picker = app.segmentedControls["styleSectionPicker"]
+    let dock = app.tabBars["styleDock"]
+    let isSidebar = app.staticTexts["sidebar-4"].exists
+    let market = isSidebar ? picker.buttons["风格市场"] : dockButton(dock, id: "dockStyle-market", title: "风格市场")
+    XCTAssertTrue(market.waitForExistence(timeout: 5))
+    market.tap()
+    XCTAssertTrue(app.textFields["styleMarketQuery"].waitForExistence(timeout: 5))
+    shot("styles-market")
+    let translation = isSidebar ? picker.buttons["翻译目标"] : dockButton(dock, id: "dockStyle-translation", title: "翻译目标")
+    translation.tap()
+    XCTAssertTrue(app.buttons["addTranslationTarget"].waitForExistence(timeout: 5))
+    shot("styles-translation")
+    let addTarget = app.buttons["addTranslationTarget"]
+    if addTarget.exists && addTarget.isEnabled { addTarget.tap(); shot("translation-picker") }
   }
 
-  private func show(_ element: XCUIElement, in app: XCUIApplication, attempts: Int = 8) {
-    for _ in 0..<attempts {
-      let search = app.textFields["settingsSearch"]
-      let top = search.isHittable ? search.frame.maxY + 6 : app.navigationBars.allElementsBoundByIndex
-        .map { $0.frame.maxY }.max() ?? app.frame.minY
-      var direction: CGFloat = 1
+  private func dockButton(_ dock: XCUIElement, id: String, title: String) -> XCUIElement {
+    dock.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", id, title)).firstMatch
+  }
+
+  private func goBack(from title: String, in app: XCUIApplication) {
+    let back = app.navigationBars[title].buttons.firstMatch
+    XCTAssertTrue(back.waitForExistence(timeout: 5))
+    back.tap()
+  }
+
+  private func show(_ element: XCUIElement, in app: XCUIApplication,
+                    surface: XCUIElement? = nil, forward: Bool = true) {
+    let target = surface ?? app
+    let frame = target.frame.intersection(app.frame)
+    let search = app.textFields["settingsSearch"]
+    let searchBottom = search.exists && search.isHittable ? search.frame.maxY : frame.minY
+    let navBottom = app.navigationBars.allElementsBoundByIndex
+      .filter { $0.frame.intersects(frame) }.map { $0.frame.maxY }.max() ?? frame.minY
+    let dock = app.tabBars["primaryDock"]
+    let bottom = dock.exists && dock.isHittable ? min(dock.frame.minY, frame.maxY) : frame.maxY
+    let top = max(frame.minY, searchBottom, navBottom)
+    let x = frame.midX
+    let upper = top + (bottom - top) * 0.22
+    let lower = top + (bottom - top) * 0.82
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    for _ in 0..<10 {
+      var towardBottom = forward
       if element.exists && element.isHittable {
-        let frame = element.frame
-        let tabBar = app.tabBars["primaryDock"]
-        let bottom = tabBar.isHittable ? tabBar.frame.minY : app.frame.maxY
-        if frame.midY < bottom && frame.midY >= top { return }
-        if frame.midY < top { direction = -1 }
+        let center = element.frame.midY
+        if (top..<bottom).contains(center) { return }
+        towardBottom = center >= bottom
       }
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.60 + direction * 0.18))
-        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.60 - direction * 0.18)))
+      origin.withOffset(CGVector(dx: x - app.frame.minX, dy: (towardBottom ? lower : upper) - app.frame.minY))
+        .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(
+          dx: x - app.frame.minX, dy: (towardBottom ? upper : lower) - app.frame.minY)))
     }
-    XCTAssertTrue(element.exists, "Missing element after scrolling: \(element)\n\(app.debugDescription)")
+    XCTFail("Could not reveal \(element)\n\(app.debugDescription)")
   }
   func testProbeKeyboardSettings() {
     let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")

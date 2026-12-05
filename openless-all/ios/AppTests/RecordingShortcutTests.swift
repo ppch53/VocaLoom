@@ -6,12 +6,12 @@ nonisolated final class RecordingShortcutTests: XCTestCase {
   @MainActor
   func testCompletionLeavesClipboardUntilExplicitCopy() throws {
     let controller = AppController.shared
-    let clipboard = UIPasteboard.general
-    let previousItems = clipboard.items
+    let clipboard = UIPasteboard.withUniqueName()
+    let generalChangeCount = UIPasteboard.general.changeCount
     let previousResult = controller.resultText
     let previousSnapshot = controller.snapshot
     defer {
-      clipboard.items = previousItems
+      UIPasteboard.remove(withName: clipboard.name)
       controller.resultText = previousResult
       controller.snapshot = previousSnapshot
     }
@@ -24,10 +24,11 @@ nonisolated final class RecordingShortcutTests: XCTestCase {
     XCTAssertFalse(controller.shortcutRecording)
     XCTAssertTrue(controller.shortcutResultReady)
     XCTAssertEqual(controller.resultText, transcript)
+    XCTAssertEqual(UIPasteboard.general.changeCount, generalChangeCount)
     XCTAssertEqual(clipboard.changeCount, changeCount)
     XCTAssertEqual(clipboard.string, "Existing clipboard contents")
 
-    HomeView.copyResult(controller.resultText)
+    HomeView.copyResult(controller.resultText, to: clipboard)
     XCTAssertEqual(clipboard.string, transcript)
   }
 }

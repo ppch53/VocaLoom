@@ -135,7 +135,7 @@ struct RootView: View {
       .navigationTitle("VocaLoom")
       .navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 272)
     } detail: {
-      page(tab)
+      page(tab, inSidebar: true)
         .frame(maxWidth: 768)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -168,7 +168,7 @@ struct RootView: View {
     .animation(ProductMotion.resolve(ProductMotion.quick, reduce: reduceMotion), value: dockVisible)
   }
 
-  @ViewBuilder private func page(_ destination: Int) -> some View {
+  @ViewBuilder private func page(_ destination: Int, inSidebar: Bool = false) -> some View {
     switch destination {
     case 1:
       NavigationStack { HistoryView(controller: controller, library: controller.library) }
@@ -182,7 +182,9 @@ struct RootView: View {
     case 3:
       NavigationStack { VocabularyView(library: controller.library, controller: controller) }
     case 4:
-      NavigationStack { StyleLibrarySettingsDestination(controller: controller, section: $styleSection) }
+      NavigationStack {
+        StyleLibrarySettingsDestination(controller: controller, section: $styleSection, showsSectionPicker: inSidebar)
+      }
     default:
       NavigationStack(path: $homePath) {
         HomeView(controller: controller)

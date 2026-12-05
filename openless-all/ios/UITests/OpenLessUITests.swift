@@ -48,7 +48,9 @@ final class OpenLessUITests: XCTestCase {
     let link = app.buttons["openKeyboardTrial"]
     show(link, in: app)
     link.tap()
-    XCTAssertTrue(app.navigationBars["试用键盘"].waitForExistence(timeout: 5))
+    let trial = app.navigationBars.matching(NSPredicate(
+      format: "identifier IN %@", ["试用键盘", "Try the keyboard"])).firstMatch
+    XCTAssertTrue(trial.waitForExistence(timeout: 5), app.debugDescription)
     let editor = app.textViews["keyboardTestEditor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     editor.tap()
@@ -105,12 +107,17 @@ final class OpenLessUITests: XCTestCase {
         settings.navigationBars.buttons.firstMatch.tap()
       }
       for _ in 0..<4 { settings.swipeDown() }
-      for labels in [["通用", "General"], ["键盘", "Keyboard"], ["键盘", "Keyboards"]] {
-        let destination = settings.navigationBars.matching(NSPredicate(format: "identifier IN %@ OR label IN %@", labels, labels)).firstMatch
+      let keyboards = settings.cells["KEYBOARDS"]
+      for (labels, destination, rowIdentifier) in [
+        (["通用", "General"], settings.navigationBars.matching(
+          NSPredicate(format: "identifier IN %@", ["通用", "General"])).firstMatch, nil as String?),
+        (["键盘", "Keyboard"], keyboards, nil),
+        (["键盘", "Keyboards"], add, "KEYBOARDS")
+      ] {
         for attempt in 0..<3 {
           let chinese = settings.cells.containing(.staticText, identifier: labels[0]).firstMatch
           let english = settings.cells.containing(.staticText, identifier: labels[1]).firstMatch
-          let row = chinese.exists ? chinese : english
+          let row = rowIdentifier.map { settings.cells[$0] } ?? (chinese.exists ? chinese : english)
           if !row.exists || !row.isHittable { show(row, in: settings) }
           row.tap()
           if destination.waitForExistence(timeout: 4) { break }
@@ -474,12 +481,15 @@ final class OpenLessUITests: XCTestCase {
     XCTAssertTrue(app.buttons["keyboardReturn"].exists)
     XCTAssertTrue(app.buttons["keyboardStyle"].exists)
     XCTAssertFalse(app.buttons["keyboardKey-q"].exists)
-    XCTAssertTrue(app.staticTexts["keyboardVoiceStatus"].label.contains("完全访问"))
+    let status = app.staticTexts["keyboardVoiceStatus"].label
+    XCTAssertTrue(status.contains("完全访问") || status.contains("Full Access"), status)
     capture(app, name: "voice-keyboard-portrait")
     XCUIDevice.shared.orientation = .landscapeLeft
     XCTAssertTrue(microphone.waitForExistence(timeout: 8))
-    let width = app.buttons["keyboardReturn"].frame.maxX - app.buttons["keyboardGlobe"].frame.minX
-    XCTAssertLessThanOrEqual(width, 520)
+    let toolbar = ["keyboardGlobe", "keyboardStyle", "keyboardVoiceOptions", "keyboardDelete", "keyboardReturn"]
+      .map { app.buttons[$0] }.filter(\.exists)
+      .reduce(CGRect.null) { $0.union($1.frame) }
+    XCTAssertLessThanOrEqual(toolbar.width, 520)
     capture(app, name: "voice-keyboard-landscape")
   }
 
