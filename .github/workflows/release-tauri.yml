@@ -104,7 +104,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Repair packaging against the immutable, already-tested tag, never the tooling branch.
-          ref: 72ca4b62fbd169c7c04b34cd10d14018f681dfb5
+          ref: 1d962e7a01984accf0e649a647868c74fc4fa21f
           submodules: false
 
       - name: Export source build provenance

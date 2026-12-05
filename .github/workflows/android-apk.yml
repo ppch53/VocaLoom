@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 72ca4b62fbd169c7c04b34cd10d14018f681dfb5
+          ref: 1d962e7a01984accf0e649a647868c74fc4fa21f
           submodules: false
 
       - name: Detect build mode
@@ -168,7 +168,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 72ca4b62fbd169c7c04b34cd10d14018f681dfb5
+          ref: 1d962e7a01984accf0e649a647868c74fc4fa21f
           # Android does not use the local Qwen3/Whisper C submodules.
           submodules: false
 
