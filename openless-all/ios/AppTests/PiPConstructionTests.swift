@@ -4,6 +4,14 @@ import XCTest
 
 nonisolated final class PiPConstructionTests: XCTestCase {
   @MainActor
+  func testEnabledPreferenceDoesNotClaimInactiveSessionIsTurnedOff() {
+    let pip = ExperimentalPiPKeepAlive()
+    XCTAssertEqual(pip.explanation(preferenceEnabled: true), "已允许后台保活；启用键盘语音后才会开始保活。")
+    XCTAssertEqual(pip.explanation(preferenceEnabled: false), "免跳转后台保活已关闭。")
+    XCTAssertFalse(pip.isReady)
+  }
+
+  @MainActor
   func testInstalledRuntimeAcceptsHiddenControllerConstruction() throws {
     // Check real AVKit ABI/construction without starting PiP. This does not
     // establish that the remote service accepts background coexistence.

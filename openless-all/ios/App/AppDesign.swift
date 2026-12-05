@@ -106,9 +106,11 @@ struct PressFeedbackStyle: ButtonStyle {
 
 struct VocaLoomMark: View {
   var size: CGFloat = 40
+  @Environment(\.colorScheme) private var colorScheme
   var body: some View {
     Image("OpenLessBrand").renderingMode(.original).resizable().scaledToFit()
       .frame(width: size, height: size)
+      .brightness(colorScheme == .dark ? 0.36 : 0)
       .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
       .accessibilityHidden(true)
   }

@@ -51,7 +51,7 @@
 "不受信任的包内容 · 只读文本" = "Untrusted package content · Read-only text";
 "不支持的消息版本" = "Unsupported message version";
 "不自动读写剪贴板" = "No automatic clipboard access";
-"中文全拼与英文，即刻输入" = "Chinese Pinyin and English, ready to type";
+"试用语音键盘，打字可切回系统键盘" = "Try voice input, or switch back to the system keyboard to type";
 "中文语音输入" = "Chinese dictation";
 "主动录音后，文字会保存在这里。\n历史保留在本机，不随词典同步上传。" = "Text is saved here after you start recording.\nHistory stays on this device and is not uploaded with dictionary sync.";
 "主应用会话已更新，请重新连接" = "The app session changed. Reconnect.";
@@ -510,7 +510,7 @@
 "风格市场" = "Marketplace";
 "风格库、市场与翻译目标" = "Style library, marketplace and translation targets";
 "风格详情" = "Style details";
-"首次使用，先启用语音" = "First, enable speech";
+"先设置语音" = "Set up speech";
 "验证未通过，请检查已保存的配置。" = "Verification failed. Check the saved configuration.";
 "验证通过" = "Check passed";
 "麦克风已释放，请稍候。" = "Microphone released. Please wait.";
@@ -842,6 +842,7 @@
 "返回键盘工具栏" = "Back to keyboard toolbar";
 "免跳转后台保活" = "No-jump background keep-alive";
 "免跳转后台保活已关闭。" = "No-jump background keep-alive is off.";
+"已允许后台保活；启用键盘语音后才会开始保活。" = "Background keep-alive is allowed. Enable keyboard dictation to start it.";
 "免跳转后台保活已激活；待机时不会采集麦克风。" = "No-jump background keep-alive is active. The microphone is not captured while idle.";
 "首次离开主应用时建立 PiP 保活；待机时不会采集麦克风。" = "PiP keep-alive is established when you first leave the app. The microphone is not captured while idle.";
 "\nPiP 使用公开 AVSampleBufferDisplayLayer/ContentSource；未调用私有接口。" = "\nPiP uses public AVSampleBufferDisplayLayer/ContentSource APIs, without private interfaces.";

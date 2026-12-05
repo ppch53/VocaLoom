@@ -8,18 +8,18 @@ struct HomeView: View {
   @State private var copied = false
 
   private var phase: VoicePhase { controller.snapshot.phase }
-  private var stateTitle: String {
+  private var stateTitle: LocalizedStringKey {
     if controller.preparing { return "正在准备语音" }
     return switch phase {
     case .starting: "正在准备麦克风"
     case .recording: "正在聆听"
-    case .processing: "thinking"
+    case .processing: "正在处理…"
     case .awaitingInsertion: "正在输入"
     case .done: "转写完成"
-    default: controller.speechPrepared ? "可以开始了" : "首次使用，先启用语音"
+    default: controller.speechPrepared ? "可以开始了" : "先设置语音"
     }
   }
-  private var hint: String {
+  private var hint: LocalizedStringKey {
     switch phase {
     case .starting: "还没开始录音，现在仍可取消。"
     case .recording: "轻点结束；按住说话时，松手结束、移出取消。"
@@ -198,13 +198,13 @@ struct HomeView: View {
         OverviewMetricsView(library: controller.library)
 
         NavigationLink(value: HomeRoute.keyboard) {
-          ProductRow(title: "试用键盘", subtitle: "中文全拼与英文，即刻输入", symbol: "keyboard")
+          ProductRow(title: "试用键盘", subtitle: "试用语音键盘，打字可切回系统键盘", symbol: "keyboard")
             .productCard()
         }.buttonStyle(PressFeedbackStyle()).accessibilityIdentifier("openKeyboardTrial")
         HStack(alignment: .top, spacing: 9) {
           Image(systemName: "info.circle").padding(.top, 1)
           Text("启用键盘语音后，可在其他应用中录音")
-            .lineLimit(1).minimumScaleFactor(0.8)
+            .fixedSize(horizontal: false, vertical: true)
         }.font(.footnote).foregroundStyle(.secondary).lineSpacing(3)
           .accessibilityElement(children: .combine).accessibilityIdentifier("keyboardVoiceBoundary")
       }.padding(.horizontal, AppDesign.Space.page).padding(.top, 12).padding(.bottom, 28)

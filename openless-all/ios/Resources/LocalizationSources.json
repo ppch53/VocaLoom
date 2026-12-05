@@ -166,12 +166,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "中文全拼与英文，即刻输入": {
-      "callsites": [
-        "App/HomeView.swift:191"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "中文语音输入": {
       "callsites": [
         "Keyboard/KeyboardViewController.swift:907"
@@ -3020,7 +3014,7 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "首次使用，先启用语音": {
+    "先设置语音": {
       "callsites": [
         "App/HomeView.swift:19"
       ],
@@ -5602,6 +5596,12 @@
       "translationSource": "Native iOS translation",
       "sourceSnapshot": "2026-10-20 public PiP keep-alive"
     },
+    "已允许后台保活；启用键盘语音后才会开始保活。": {
+      "callsites": [
+        "App/ExperimentalPiPKeepAlive.swift:62"
+      ],
+      "translationSource": "Native iOS translation"
+    },
     "免跳转后台保活已关闭。": {
       "callsites": [
         "App/ExperimentalPiPKeepAlive.swift:61"
@@ -6931,6 +6931,12 @@
     "首次使用？打开设置指南，确认麦克风权限并配置云端模型。": {
       "callsites": [
         "App/HomeView.swift:27"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "试用语音键盘，打字可切回系统键盘": {
+      "callsites": [
+        "App/HomeView.swift:201"
       ],
       "translationSource": "Native iOS translation"
     },

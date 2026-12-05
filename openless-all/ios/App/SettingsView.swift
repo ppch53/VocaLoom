@@ -51,7 +51,7 @@ struct SettingsView: View {
         Toggle(isOn: $controller.preferences.backgroundKeepAlive) {
           SettingsLabel("免跳转后台保活", symbol: "pip")
         }.accessibilityIdentifier("backgroundKeepAliveToggle")
-        Text(controller.keepAlive.explanation)
+        Text(LocalizedStringKey(controller.keepAlive.explanation(preferenceEnabled: controller.preferences.backgroundKeepAlive)))
           .font(.caption).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
       }

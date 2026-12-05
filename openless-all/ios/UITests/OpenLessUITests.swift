@@ -238,6 +238,10 @@ final class OpenLessUITests: XCTestCase {
     XCTAssertTrue(app.buttons["searchVocabulary"].waitForExistence(timeout: 10))
     tap(dock, id: "dockTab-0", labels: ["概览", "Overview"])
     XCTAssertTrue(app.buttons["keyboardSetup"].waitForExistence(timeout: 10))
+    let trial = app.buttons["openKeyboardTrial"]
+    show(trial, in: app)
+    XCTAssertTrue(trial.label.contains("试用语音键盘") || trial.label.contains("Try voice input"), trial.debugDescription)
+    app.swipeDown()
   }
 
   func testDeveloperModeReloadStartsWithoutLLMAndCanExit() {

@@ -57,8 +57,9 @@ final class ExperimentalPiPKeepAlive: NSObject {
       && !protectedDataUnavailable && UIApplication.shared.isProtectedDataAvailable
   }
 
-  var explanation: String {
-    if !enabled { return "免跳转后台保活已关闭。" }
+  func explanation(preferenceEnabled: Bool) -> String {
+    if !preferenceEnabled { return "免跳转后台保活已关闭。" }
+    if !enabled { return "已允许后台保活；启用键盘语音后才会开始保活。" }
     if isReady { return "免跳转后台保活已激活；待机时不采集麦克风、不播放音频。" }
     if protectedDataUnavailable { return "设备已锁定；解锁后恢复免跳转状态。" }
     if let lastError { return "PiP 保活暂不可用：\(lastError)" }
