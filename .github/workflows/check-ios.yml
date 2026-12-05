@@ -3,13 +3,13 @@ name: iOS 18 tests and builds
 on:
   workflow_dispatch:
   push:
-    branches: [feat/ios-vocaloom]
+    branches: [main, feat/ios-vocaloom]
     paths:
       - 'openless-all/ios/**'
       - 'openless-all/app/crates/openless-core/**'
       - '.github/workflows/check-ios.yml'
   pull_request:
-    branches: [feat/ios-vocaloom]
+    branches: [main, feat/ios-vocaloom]
     paths:
       - 'openless-all/ios/**'
       - 'openless-all/app/crates/openless-core/**'
@@ -28,6 +28,30 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
+  release-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: openless-all/app/package-lock.json
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - name: Test application contracts
+        working-directory: openless-all/app
+        run: |
+          npm ci
+          for test in scripts/*-contract.test.mjs; do
+            node "$test"
+          done
+      - name: Test context fitting in the shared Core
+        working-directory: openless-all/app
+        run: cargo test -p openless-core context_fit --locked
+      - name: Test Feather source generation
+        run: python3 openless-all/ios/scripts/test-generate-feather-source.py
+
   test:
     runs-on: xcode-27
     timeout-minutes: 30

@@ -1,333 +1,64 @@
-# Releasing OpenLess
-
-This document defines who may cut releases and how. It is policy, not a how-to for
-day-to-day development.
-
-## Authority: admins only
-
-**Only repository administrators may create version tags and publish releases.**
-
-- Only an admin may create a release tag (`v*-tauri` or `v*-android`) or publish a GitHub Release. Linux assets ride the same tag, but the L01-L12 device acceptance must be finished *before* the tag is cut.
-- Contributors (including AI agents) **must not** create release tags, publish
-  releases, or trigger release automation. If a release is needed, **request an admin
-  to cut it** — open an issue or ping a maintainer with the target version and the
-  channel (Beta or Stable).
-- Release automation (CI workflows that build, sign, and publish artifacts, and the
-  auto-updater feed) must be **admin-triggered only**. Tag-triggered pipelines are
-  considered admin-triggered because only admins may push the triggering tag.
-
-## Channels and tags
-
-Two channels; the branch name equals the channel name:
-
-- **`beta`** — default development branch and the Beta channel.
-- **`main`** — the Stable channel (正式版). Always releasable; only maintainers merge
-  `beta → main`.
-
-Tauri host release tags (created by an admin only):
-
-- **Stable release:** push tag `v<version>-tauri`.
-- **Beta release:** push tag `v<X.Y.Z>-Beta.<N>-tauri`, for example
-  `v1.3.15-Beta.1-tauri` (published as a GitHub prerelease).
-
-A dated build may carry SemVer build metadata in the synchronized application
-version, for example `2.0.0-Beta.2+build.20260924`. Keep its release tag in the existing
-`v2.0.0-Beta.2-tauri` format: released clients only recognize a numeric `Beta.N`
-tag suffix. Include the complete application version in the release title and
-updater manifests. Build metadata does not advance SemVer precedence; each new
-public Beta still increments `N`. Use the `build.` prefix for date metadata:
-Tauri 2.10.1 otherwise maps a numeric date to the fourth Windows product-version
-component, which is a 16-bit field. The full version still appears in the app and
-updater manifest; NSIS uses its supported numeric fallback for file metadata.
-See [the pinned NSIS bundler](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.10.1/crates/tauri-bundler/src/bundle/windows/nsis/mod.rs#L149).
-
-Tauri tags build macOS and Windows. Android uses an independent `v<version>-android` tag and the versions in `tauri.android.conf.json`.
-
-Linux and HarmonyOS ride in the same Release through two dispatch-only entry
-points, `.github/workflows/release-linux-egui.yml` and
-`.github/workflows/release-harmony.yml`. Neither reacts to a `push:` event, so an
-arbitrary commit can never rebuild a package; `release-tauri.yml` dispatches both
-through `dispatch-platform-releases` as soon as the desktop assets of a
-`v*-tauri` tag are published. That dispatch is what makes a tag push ship a
-complete Release: the two workflows only wait ten minutes for the Release to
-exist, less than the desktop matrix needs, which is why they cannot be triggered
-by the tag itself. To rebuild one platform for an already-published tag, dispatch
-it by hand on the same tag - that stays the repair path.
-
-Linux runs the same Core/host/deb/rpm verification as CI and **attaches the
-verified packages to that Release automatically**; nothing is uploaded by hand,
-and there is no in-app updater manifest or AppImage. Because the tag now ships
-Linux unattended, the device acceptance in
-[docs/linux-egui-handoff/07-acceptance.md](docs/linux-egui-handoff/07-acceptance.md)
-is a **pre-tag** gate rather than a post-build one.
-
-HarmonyOS builds, signs and attaches `OpenLess_harmony_arm64.hap` plus the
-`OpenLess_harmony.hap` alias, and can upload the signed package (App Pack) to
-HUAWEI AppGallery Connect. The automatic dispatch uses `channel: none`, the
-repository path: the HAP is attached to the GitHub Release unsigned and nothing
-reaches the store. Set the repository variable `HARMONY_AUTO_CHANNEL` to
-`release` (production) or `test` (test channel) to have the signed package
-uploaded as the AGC candidate package automatically; the upload never submits it
-for review, so store submission remains a human decision either way.
-
-The build needs the official HarmonyOS command-line tools (SDK + hvigor + ohpm +
-bundled node). Huawei's download page wants an account, but the same archive is
-mirrored publicly - the mirror `k2-fsa/sherpa-onnx`'s own `harmony-os` workflow
-uses - so `scripts/prepare-harmony-sdk.sh` downloads
-`commandline-tools-linux-x64-6.0.1.251.zip` from it, verifies the pinned SHA-256
-and lays it out under `~/.local/share/harmony/current`. **No repository variable
-and no self-hosted runner is required**; the toolchain is cached by
-`actions/cache` under the tools version.
-
-Override `HARMONY_SDK_URL` / `HARMONY_SDK_SHA256` to move to a newer tools
-release, or set `HARMONY_TOOLCHAIN` and dispatch with
-`runner_labels: ["self-hosted","harmony"]` on a machine that already has the
-tools installed. Do not commit the archive: the SDK licence does not permit
-redistribution, which is also why it is fetched at job time rather than vendored.
-
-### Which channel gets which package
-
-| Channel | Artifact | Signing | Where it goes |
-| --- | --- | --- | --- |
-| Repository / GitHub Release | `OpenLess_harmony_arm64.hap` (+ `OpenLess_harmony.hap`) | **unsigned** | Release assets, `SHA256SUMS` |
-| AppGallery 正式版 | `OpenLess_harmony_arm64-signed.hap` | `release.*` material | AppGallery only, never a Release asset |
-| 测试渠道 | `OpenLess_harmony_arm64-signed.hap` | `test.*` material | AppGallery test channel |
-
-Dispatch the workflow with `channel: none` (default), `channel: release` or
-`channel: test`:
-
-- `none` is the repository path. It builds the HAP, attaches the **unsigned**
-  package to the GitHub Release and touches neither the signing step nor the
-  store, so it needs no secret at all.
-- `release` / `test` select the signing prefix (`release.cer/p7b/p12` vs
-  `test.cer/p7b/p12`), sign, and upload to AppGallery.
+# VocaLoom 三端发版与自更新手册
 
-The workflow artifact bundle carries both packages; the Release step uploads only
-the unsigned pair, and the AppGallery step uploads only the signed one. CI never
-signs: `ci.yml` always builds with `OPENLESS_HARMONY_CHANNEL=none`.
+首版只推荐四个安装包：Apple Silicon Mac DMG、Android ARM64 APK、iOS/iPadOS Full IPA、iOS/iPadOS SideStore IPA。安装说明见 [README](README.md) / [中文 README](README.zh.md)。安装包及对应源文件须来自同一个已核验的版本；Actions 的无签名 IPA 不等于可直接安装的成品。
 
-A local machine without store certificates can still produce a package:
-`OPENLESS_HARMONY_CHANNEL=none` builds and ships the unsigned HAP only, and
-`scripts/verify-harmony-hap.sh <hap> <toolchain> <name> <code> --allow-unsigned`
-checks its contents without a device.
-For each new Linux package candidate, increment `openless-all/app/linux-egui/package-revision`
-from the last `-N` suffix (for example `2.0.0-Beta.2-79` → `2.0.0-Beta.2-80`).
-Both local packaging and the shared CI/tag build use this explicit revision; never drop
-it or derive it from the Tauri tag, whose SemVer remains `2.0.0-Beta.2`.
+| 通道 | 工作流 | 首版提供的文件 |
+| --- | --- | --- |
+| macOS · Apple Silicon | [release-tauri.yml](.github/workflows/release-tauri.yml)；标签 `v<ver>-tauri` | VocaLoom `.dmg`、`VocaLoom_aarch64.app.tar.gz`、同名 `.sig`、`latest-darwin-aarch64.json` |
+| Android · arm64 | [android-apk.yml](.github/workflows/android-apk.yml)；标签 `v<ver>-android` | `VocaLoom_<ver>_arm64-v8a.apk`、同名 `.sig`、`latest-android-aarch64.json` |
+| iOS / iPadOS 18+ · Full | [check-ios.yml](.github/workflows/check-ios.yml) | `VocaLoom-full-unsigned.ipa`（App、键盘、录音 Widget），以及 Full Feather 订阅源 |
+| iOS / iPadOS 18+ · SideStore | [check-ios.yml](.github/workflows/check-ios.yml) | `VocaLoom-sidestore-unsigned.ipa`（App、键盘）；此变体另有可选源，不与 Full 混用 |
 
-## Direct download aliases
+Android 工作流使用上表带版本及 ABI 的资产名，不生成 `VocaLoom-arm64-release.apk` 或不带架构的 `latest-android.json`。公开说明只推荐上表三端，但现有标签工作流并不只构建这四个包：桌面还构建 Intel Mac 与 Windows，并会派发 Linux/HarmonyOS；Android 标签构建四个 ABI。不要把额外产物列为本次支持范围；管理员须在发布前审阅草稿资产，不要把未验收的附加产物一并公开。
 
-The release workflows also publish stable, version-independent asset names for the official website:
+## GitHub Secrets 与 Variables
 
-- macOS Apple Silicon: `OpenLess_macos_aarch64.dmg`
-- macOS Intel: `OpenLess_macos_x86_64.dmg`
-- Windows x64: `OpenLess_windows_x86_64-setup.exe`
-- Android: `OpenLess_android_<abi>.apk` (one each for `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`)
-- Linux: `OpenLess_linux_x86_64.deb` and `OpenLess_linux_x86_64.rpm`
+- **macOS 和 Android 更新签名：** Secrets `VOCALOOM_UPDATER_PRIVATE_KEY`、`VOCALOOM_UPDATER_PRIVATE_KEY_PASSWORD`（私钥有密码时）；Variable `VOCALOOM_UPDATER_PUBKEY` 填对应公钥。保持同一把 Tauri updater（minisign）密钥；更换密钥会影响已安装版本对后续更新的验证。
+- **macOS Developer ID 与公证：** `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD` 用于导入证书；公证配置读取 `APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`，还可读取 `APPLE_PROVIDER_SHORT_NAME`；`KEYCHAIN_PASSWORD` 可选。无相关凭据时不要声称已签名公证；未公证构建须明确标注。Apple 代码签名与 updater 签名是两回事。
+- **Android APK 签名：** `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。升级必须保持同一个签名身份与应用 ID，并提高 `versionCode`。
+- **更新地址（Variables）：** `VOCALOOM_MAC_UPDATE_MANIFEST_URL`、`VOCALOOM_ANDROID_UPDATE_MANIFEST_URL`（可含 `{arch}`）决定构建内置的清单地址；`VOCALOOM_UPDATE_ARTIFACT_BASE_URL` 可替换清单内的包下载根地址（工作流追加 `/<tag>/<filename>`）。无镜像时，客户端默认读 GitHub 全仓的 `releases/latest/download/`。Android 草稿设为 `make_latest: false`，因此 **签名前要为 Android 配置独立 HTTPS 清单地址**并实际验证；不要假设全仓 Latest 会指向 Android。
+- **iOS / iPadOS：** 两个 CI 工作流不需要上传 P12 或描述文件；它们不为用户签名。自签材料留在本机或个人签名工具里，不提交到仓库。
+- **不在本次发布范围内：** 桌面标签会派发 [HarmonyOS 工作流](.github/workflows/release-harmony.yml)。保持 `HARMONY_AUTO_CHANNEL` 的默认值 `none`，不要为本次发布配置其签名凭据（`HARMONY_KEYSTORE_BASE64`、`HARMONY_CERT_BASE64`、`HARMONY_PROFILE_BASE64`、`HARMONY_KEYSTORE_PASSWORD`、`HARMONY_KEY_ALIAS`）或 AppGallery 凭据（`APPGALLERY_CLIENT_ID`、`APPGALLERY_CLIENT_SECRET`、`APPGALLERY_APP_ID`）。
 
-Stable website links use `https://github.com/ppch53/VocaLoom/releases/latest/download/<asset-name>`.
-Beta links must use the release tag because `latest` excludes pre-releases:
-`https://github.com/ppch53/VocaLoom/releases/download/<tag>/<asset-name>`.
+## 合入与首版操作清单（仅仓库管理员执行）
 
-The Tauri and Android workflows attach their aliases automatically. Linux remains administrator-attached after product acceptance, so the administrator must attach the two files from the `openless-linux-egui-direct-download` Actions artifact to the accepted Release as well as the versioned packages. Do not replace the versioned assets; the aliases are an additional website-facing contract.
+1. 将 `feat/open-source-docs-release` 审阅合入 `main`。如果 `main` 不存在，先由管理员从核验过的合流提交创建该分支；如已存在，通过 PR 合入。默认分支和简介可参考（不执行发布）：
 
-Under the [2026-09-06 2.0 requirements](docs/2.0-requirements.md), Windows and macOS must fully retain their respective Tauri 1.x features. The egui team owns Linux Host/UI work and Linux product acceptance. Linux application gaps do not block the Windows/macOS delivery, but shared Core defects do. Linux packages must not be attached before their own product acceptance. Existing Android builds do not expand this scope into a new full-support commitment.
+   ```sh
+   gh repo edit ppch53/VocaLoom --default-branch main --description "Open-source cloud dictation and text polishing for macOS, Android, iPhone, and iPad"
+   ```
 
-## Version-sync gate
+2. 在待发布提交核对桌面版本与标签一致；Android 标签须匹配 APK 实际 `versionName`，并与 `tauri.android.conf.json` 中显式配置的版本一致；`versionCode` 必须大于前一公开版本（无历史 Release 时也须大于工作流的首发基线）。核对两个 iOS 变体内 App 及扩展的版本和构建号、更新公钥与 HTTPS 镜像。做一次干净安装、一次从前版覆盖升级；首版可用同签名的前置测试包验证。
 
-A Tauri release fails CI unless **five** locations carry the same version. Bump them together
-with `scripts/bump-version.sh <X.Y.Z>`:
+3. 只有审核者确认后，才在待发布提交上推送平台标签。两平台版本不必相同；先设置 `RELEASE_COMMIT` 为已核验的合流提交 SHA，`MAC_VERSION` 和 `ANDROID_VERSION` 为第 2 步核对过的实际版本：
 
-- `openless-all/app/package.json`
-- `openless-all/app/package-lock.json` (root and nested `packages.""`)
-- `openless-all/app/src-tauri/tauri.conf.json`
-- `openless-all/app/src-tauri/Cargo.toml`
-- `openless-all/app/src-tauri/Cargo.lock` (the `name = "openless"` block)
+   ```sh
+   git tag -a "v${MAC_VERSION}-tauri" -m "VocaLoom macOS ${MAC_VERSION}" "$RELEASE_COMMIT"
+   git push origin "refs/tags/v${MAC_VERSION}-tauri"
+   git tag -a "v${ANDROID_VERSION}-android" -m "VocaLoom Android ${ANDROID_VERSION}" "$RELEASE_COMMIT"
+   git push origin "refs/tags/v${ANDROID_VERSION}-android"
+   ```
 
-The root `openless-all/app/Cargo.lock` belongs only to the framework-independent core/Linux workspace and is not one of the five Tauri application version locations.
+   标签工作流把资产上传到各自的 GitHub Release 草稿；从分支手动运行桌面或 Android 工作流不会自动公开发布。发布前核验两个草稿、目标平台签名、清单版本/签名/下载地址，以及管理员待发布的资产与说明。桌面自动生成的模板含旧安装文案；改为 VocaLoom 的实际签名与公证状态。对 Android，验收系统安装器能更新原 App、数据保留，镜像也能访问最终签名 APK。
 
-## License boundary
-
-Published 1.x releases remain MIT. `2.0.0-Beta.1` is the effective boundary for
-the repository's `AGPL-3.0-only` license; third-party vendor files retain their
-own MIT, Apache, LGPL, or other upstream terms.
-
-The script takes a plain `X.Y.Z`; for a prerelease version such as
-`X.Y.Z-Beta.N`, edit the files by hand.
-
-## Pre-release checklist (for the admin cutting the release)
-
-1. Branch is the intended channel (`beta` for Beta, `main` for Stable).
-2. All five version files match (version-sync gate green).
-3. CI is green on the commit being tagged.
-4. The applicable [desktop feature and device acceptance](docs/2.0-desktop-acceptance.md), signing, and distribution requirements are met; green builds alone do not establish product readiness. Linux acceptance below is required before including Linux assets.
-5. Then, and only then, push the release tag.
-6. Verify the platform assets on the desktop or Android draft, then publish the verified draft. Keep the platform update manifests and signed files together when deploying the configured HTTPS mirror. [VocaLoom update configuration](docs/VOCALOOM-UPDATE.md)
-
-Before dispatching the Linux release build, additionally require all of the following:
-
-1. The egui team has completed the [Linux Host/UI gaps and acceptance](docs/linux-egui-handoff/07-acceptance.md). The existing `eframe::App` is a starting implementation; its presence and successful packaging alone do not establish product completeness.
-2. Linux core/host tests, dependency gates, and secret-surface gates are green on Ubuntu.
-3. The Linux workflow verifies ELF dependencies, deb/rpm contents, desktop metadata, fcitx5 plugin paths and package SHA-256 checksums. There is no AppImage, minisign key or Linux updater manifest.
-4. The dispatch pins the tag as an input; the workflow checks that tag out and rejects a `package.json` version mismatch, so the packages provably come from the reviewed commit.
-5. The checksum file is produced and attached as `SHA256SUMS-linux` so it does not replace an existing desktop/Android checksum file.
-
-## HarmonyOS signing material and AppGallery credentials
-
-The HAP build reads everything from the environment; no key material is ever
-committed, cached or printed.
-
-### Where each piece comes from
-
-Everything below is done once, on a machine you trust, with your own HUAWEI
-developer account. Nothing here can be automated: AppGallery issues the material
-only to a verified developer, and it will not accept a self-signed substitute.
-
-| Step | Where | What you get |
-|---|---|---|
-| 1 | <https://developer.huawei.com> → 注册 + 实名认证（个人或企业） | an account that may create certificates |
-| 2 | AppGallery Connect → 我的项目 → 创建项目 → 添加应用（HarmonyOS，包名必须是 `openless.hm.com`，与 `harmony/AppScope/app.json5` 一致） | `APPGALLERY_APP_ID`（应用信息里的 APP ID） |
-| 3 | 本地：生成密钥库与证书请求 | `release.p12` + `release.csr` + 两个密码 |
-| 4 | AGC → 用户与访问 → 证书管理 → 申请证书（**发布证书**）→ 上传 `release.csr` | `release.cer` |
-| 5 | AGC → Profile 管理 → 申请 Profile（**发布 Profile**，绑定上面的证书与包名） | `release.p7b` |
-| 6 | AGC → 用户与访问 → API 密钥 → 创建客户端（勾选发布相关权限） | `APPGALLERY_CLIENT_ID` / `APPGALLERY_CLIENT_SECRET` |
-
-Step 3, without DevEco Studio:
-
-```bash
-keytool -genkeypair -keystore release.p12 -storetype PKCS12 \
-  -alias harmony-release -keyalg EC -groupname secp256r1 \
-  -sigalg SHA256withECDSA -validity 9125 \
-  -dname "CN=OpenLess, O=<你的组织>, C=CN"
-keytool -certreq -keystore release.p12 -alias harmony-release -file release.csr
-```
-
-Keep `release.p12` and both passwords offline; they are the only copy of the
-private key that AppGallery will trust.
-
-Before uploading anything, dry-run the material:
-
-```bash
-bash openless-all/app/scripts/check-harmony-signing.sh \
-  ~/.local/share/harmony/signing/release release
-```
-
-It proves the four things that fail late otherwise: the certificate belongs to
-the keystore key, the profile was issued for that certificate, `bundle-info.bundle-name`
-equals `harmony/AppScope/app.json5`, and nothing has expired. The workflow runs the
-same check before it starts building.
-
-### Storing them in the repository
-
-```bash
-base64 -w0 release.cer       # → HARMONY_RELEASE_CERT_BASE64
-base64 -w0 release.p7b       # → HARMONY_RELEASE_PROFILE_BASE64
-base64 -w0 release.p12       # → HARMONY_RELEASE_KEYSTORE_BASE64
-```
-
-`HARMONY_<CHANNEL>_*` names let production and test material coexist. The
-channel-agnostic `HARMONY_CERT_BASE64` / `HARMONY_PROFILE_BASE64` /
-`HARMONY_KEYSTORE_BASE64` are still accepted and are used when no
-channel-specific secret is set.
-
-### What the workflow does, and what it cannot do
-
-Automated: build → sign → verify the signature → upload as the AppGallery
-*candidate* package → attach the **unsigned** HAP to the GitHub Release.
-
-Manual, always: AGC requires a human to fill in the store listing (icon,
-screenshots, privacy-policy URL, 软件著作权, 分类与年龄分级) and to press
-提交审核. `scripts/upload-appgallery.mjs` deliberately stops at replacing the
-candidate package.
-
-| Kind | Name | Purpose |
-|---|---|---|
-| Secret | `HARMONY_KEYSTORE_BASE64` | base64 of the release `.p12` keystore |
-| Secret | `HARMONY_CERT_BASE64` | base64 of the release `.cer` certificate |
-| Secret | `HARMONY_PROFILE_BASE64` | base64 of the release `.p7b` provisioning profile |
-| Secret | `HARMONY_KEYSTORE_PASSWORD` | keystore password |
-| Secret | `HARMONY_KEY_PASSWORD` | key password (falls back to the keystore password) |
-| Variable (optional) | `HARMONY_KEY_ALIAS` | key alias inside the keystore; defaults to `harmony-<channel>` |
-| Variable (optional) | `HARMONY_TOOLCHAIN` | absolute path of the DevEco / HarmonyOS SDK on a self-hosted runner |
-| Variable (optional) | `HARMONY_SDK_URL` | override the tools archive URL |
-| Variable (optional) | `HARMONY_SDK_SHA256` | SHA-256 of that archive |
-| Variable (optional) | `HARMONY_AUTO_CHANNEL` | `none` (default) / `release` / `test` - the channel the automatic tag-build dispatch runs with; `release` or `test` upload the signed App Pack to AppGallery as the candidate package (never submitted for review) |
-
-The `test` channel reads the same three Secrets (`HARMONY_KEYSTORE_BASE64`,
-`HARMONY_CERT_BASE64`, `HARMONY_PROFILE_BASE64`). Store the test profile there
-and switch channels by dispatching with `channel: test`, so one secret set at a
-time matches the channel being built.
-| Secret | `APPGALLERY_CLIENT_ID` | AppGallery Connect API client id |
-| Secret | `APPGALLERY_CLIENT_SECRET` | AppGallery Connect API client secret |
-| Secret | `APPGALLERY_APP_ID` | AppGallery Connect app id of the HarmonyOS app |
-
-Nothing else has to be configured: the build downloads the official command-line
-tools from the checksum-pinned mirror, so a hosted runner needs no variable, no
-self-hosted machine and no Huawei account. The signing directory is exported by
-the workflow itself (`$RUNNER_TEMP/harmony-signing`) and must not be redeclared as
-an `env:` key - YAML `env` outranks `$GITHUB_ENV`, so an empty placeholder would
-shadow it and the build would fall back to a directory that does not exist.
-
-The upload replaces the candidate package in AppGallery Connect; it never submits
-the app for review, because AGC requires a human submission. Without the
-`APPGALLERY_*` secrets the workflow still attaches the HAP to the GitHub Release
-and reports that the store upload was skipped.
-
-`versionName`/`versionCode` in `openless-all/app/harmony/AppScope/app.json5` are a
-development placeholder; the packaging script rewrites them for the build
-(`versionName` from `package.json`, `versionCode` from
-`linux-egui/package-revision`, which only increases) and restores the file
-afterwards.
-
-## Release notes and contributor attribution
-
-Every release page must use this order:
-
-1. **User-visible features and improvements** — describe what users can do, with
-   platform and experimental-status boundaries where applicable.
-2. **Bug fixes** — summarize the affected behavior and the correction.
-3. **Architecture changes** — explain relevant Core/Host, data, protocol and
-   dependency changes without presenting internal refactors as new user features.
-4. **Build and distribution changes** — cover packaging, CI, signing, updater and
-   distribution work. Distinguish post-tag build-tooling repairs from application
-   changes contained in the tag.
-5. **PRs and participants** — provide a complete, source-linked attribution index.
-6. **Download/upgrade instructions and verification evidence**.
-
-For Stable, compare against the **previous publicly released Stable**, including
-features accumulated across intervening Betas. An unpublished draft or reserved
-version tag is not the comparison baseline. For Beta, name the previous public
-Beta used as the baseline. Always state both comparison tags explicitly.
-
-Under **every feature, fix, architecture and build item**, link the relevant PRs
-and identify their submitters. The linked attribution index must distinguish PR
-submitter, commit authors/co-authors, formal reviewers (including review state),
-discussion participants and merger. Retrieve all pages of commits/reviews/comments
-when needed. Preserve unlinked Git author names as names; do not invent GitHub
-accounts, roles, approvals or human identities for bot/AI signatures. Comments are
-not code review approvals, and an integration PR's participants are not necessarily
-the authors of every feature it contains. Do not publish contributor email addresses.
-
-For work incorporated through a squash, cherry-pick or integration branch, credit
-both the **original contribution PR** and the **actual integration PR/commit**.
-Label a closed-but-integrated source PR accurately; do not call it independently
-merged. Verify inclusion from ancestry, file history and integration records, not
-from PR titles or dates alone. If a PR is unavailable, cite the verified commit and
-record the attribution limitation. Link the full comparison and retain platform
-exclusions (for example, Linux source work does not imply Linux packages shipped).
-
-Keep the release-page Markdown in `docs/releases/<version>-release-notes.md`.
-Before editing an existing public release, save its current body and asset metadata;
-after editing, read it back and verify the body, channel/publication flags and asset
-names/digests/sizes. A notes-only change must not rebuild packages, move tags or
-change the published channel. The same format applies to subsequent releases.
-
-## Process summary
-
-1. Land work on `beta` via PRs (open PRs against `beta`, never `main`).
-2. For a Stable release, a maintainer merges `beta → main`.
-3. An **admin** bumps the Tauri version (five-location sync), verifies CI is green,
-   and pushes the release tag, which triggers the macOS/Windows/Android asset
-   workflows and their channel updater manifests.
-4. After both release workflows pass, an admin verifies and publishes the shared
-   draft. Linux packages are attached independently only after Linux acceptance.
+4. 从同一发布提交的 `check-ios.yml` 成功运行下载两个 IPA；`main` 上的相关改动会自动触发，如需单独验收可运行：
+
+   ```sh
+   gh workflow run check-ios.yml --ref main
+   gh run download "$IOS_RUN_ID" -n VocaLoom-full-unsigned -n VocaLoom-sidestore-unsigned
+   ```
+
+   CI 会给 IPA 文件名附加 run ID；对外上传时可重命名为上表名称，不修改实际字节。确认 Full 有 App、键盘和录音 Widget；SideStore 无 Widget。分别使用 P12 + Feather 和 SideStore 在真机自签验证键盘、App Group 及变体入口。把两个 IPA 上传到审核过的草稿，并在生成订阅源前通过最终公开 HTTPS 地址（或字节完全相同的 HTTPS 镜像）部署。
+
+5. 用 [vocaloom-ios-update-source.yml](.github/workflows/vocaloom-ios-update-source.yml) 生成 Full 的 Feather JSON。将变量设为成功构建的 run ID、该 IPA 的公开 HTTPS 下载地址、公开 HTTPS 图标地址与更新说明：
+
+   ```sh
+   gh workflow run vocaloom-ios-update-source.yml --ref main \
+     -f variant=full -f "ipa_run_id=$IOS_RUN_ID" -f ipa_artifact=VocaLoom-full-unsigned \
+     -f "download_url=$FULL_IPA_URL" -f "icon_url=$ICON_URL" -f "notes=$RELEASE_NOTES"
+   gh run download "$SOURCE_RUN_ID" -n vocaloom-ios-full-source
+   ```
+
+   工作流验证 HTTPS 所提供的 IPA 字节与 CI 产物完全相同，并上传 `vocaloom-ios-full-source.json`，不会自动发布。可将它部署为 Full 路径下的 `apps.json`，在 Feather 导入并验证安装及后续更新。若另建 SideStore 源，使用 `variant=sidestore`、`ipa_artifact=VocaLoom-sidestore-unsigned` 和该包的 URL，部署在独立路径下；不要用 Full 源替代。若只能使用尚未公开的 GitHub 资产 URL，先发布审核过的 IPA，再生成并发布订阅源。
+
+6. 最后由管理员公开已验收的 Releases，并从无登录网络确认下载、架构清单及 Feather 订阅可用。附带版本说明、签名状态、对应源码链接和 [AGPL-3.0-only 许可证](LICENSE)；保留对 [Open-Less/openless](https://github.com/Open-Less/openless) 的致谢，不把未验证的生产同步或真机覆盖安装写成已完成。

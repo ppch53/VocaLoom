@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(estimate_tokens("the quick brown fox jumps"), 7);
         // Code and identifiers tokenize worse than either rule alone; the larger
         // estimate is the one that keeps the budget honest.
-        let urls = "api.ppch.qzz.io/very/long/path?with=query&and=more";
+        let urls = "api.example.com/very/long/path?with=query&and=more";
         assert!(estimate_tokens(urls) >= 12);
         assert_eq!(estimate_tokens(""), 0);
     }
