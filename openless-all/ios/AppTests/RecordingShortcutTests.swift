@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 @testable import VocaLoom
 
-final class RecordingShortcutTests: XCTestCase {
+nonisolated final class RecordingShortcutTests: XCTestCase {
   @MainActor
   func testCompletionLeavesClipboardUntilExplicitCopy() throws {
     let controller = AppController.shared

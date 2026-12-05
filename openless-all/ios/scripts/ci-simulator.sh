@@ -9,8 +9,13 @@ case "$family" in iPhone|iPad) ;; *) exit 2 ;; esac
 : "${OPENLESS_DERIVED_DATA:?Set OPENLESS_DERIVED_DATA for simulator testing}"
 
 runtimes=$(xcrun simctl list runtimes -j)
-runtime=$(jq -er '[.runtimes[] | select(.isAvailable and (.identifier | contains(".iOS-")))]
-  | sort_by(.version | split(".") | map(tonumber)) | last | .identifier' <<< "$runtimes")
+# Device-specific images can share the same version. Both families use the generic runtime.
+runtime=$(jq -er '
+  [.runtimes[] | select(.isAvailable and (.identifier | test("[.]iOS-[0-9]+(-[0-9]+)*$")))]
+  | sort_by(.version | split(".") | map(tonumber)) | last | .identifier' <<< "$runtimes") || {
+  printf 'No available general-purpose iOS Simulator runtime\n' >&2
+  exit 1
+}
 devices=$(xcrun simctl list devices available -j)
 type=$(jq -r --arg runtime "$runtime" --arg family "$family" '
   [.devices[$runtime][]? | select(.isAvailable and (.name | startswith($family))) | .deviceTypeIdentifier]
