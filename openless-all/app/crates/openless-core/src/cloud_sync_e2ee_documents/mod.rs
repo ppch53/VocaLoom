@@ -15,6 +15,7 @@ pub use export::{
     activity_record, export_provider_credentials_for_sync, export_snapshot, export_style_packs,
     export_sync_documents, secret_rows, ui_preferences, vocabulary_records,
 };
+pub(crate) use export::project_native_configuration;
 pub use merge::{
     diff_local_replace_documents, diff_sync_documents, record_missing_tombstones, ConflictChoice,
     ConflictReason, ConflictSide, MergePreview, RedactedConflict,

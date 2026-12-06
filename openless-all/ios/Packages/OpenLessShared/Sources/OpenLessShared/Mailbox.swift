@@ -157,6 +157,7 @@ public final class Mailbox: @unchecked Sendable {
     do {
       let removed = try transaction {
         guard bytes <= clipboardHistorySettings().maximumPhotoBytes else { return [id] }
+        try removeOrphanedClipboardImages()
         let device = try clipboardSourceDevice()
         let stmt = try prepare("""
           INSERT INTO clipboard_history(id, copied_ms, device, image_type, image_bytes) VALUES(?,?,?,?,?)
@@ -169,6 +170,12 @@ public final class Mailbox: @unchecked Sendable {
         sqlite3_bind_int64(stmt, 5, Int64(bytes))
         try done(stmt)
         try FileManager.default.createDirectory(at: clipboardImages, withIntermediateDirectories: true)
+        #if os(iOS)
+        var directory = clipboardImages
+        var resources = URLResourceValues()
+        resources.isExcludedFromBackup = true
+        try directory.setResourceValues(resources)
+        #endif
         try FileManager.default.copyItem(at: source, to: destination)
         #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
@@ -216,6 +223,7 @@ public final class Mailbox: @unchecked Sendable {
         bind(id.uuidString, to: stmt, at: 1)
         try done(stmt)
       } else {
+        try removeOrphanedClipboardImages()
         try execute("DELETE FROM clipboard_history")
       }
       return images
@@ -295,6 +303,16 @@ public final class Mailbox: @unchecked Sendable {
 
   private func removeClipboardFiles(_ ids: [UUID]) {
     for id in ids { try? FileManager.default.removeItem(at: clipboardImageURL(id: id)) }
+  }
+
+  private func removeOrphanedClipboardImages() throws {
+    guard FileManager.default.fileExists(atPath: clipboardImages.path) else { return }
+    let stored = try Set(clipboardHistory().filter(\.isImage).map(\.id))
+    for file in try FileManager.default.contentsOfDirectory(at: clipboardImages, includingPropertiesForKeys: nil) {
+      if let id = UUID(uuidString: file.lastPathComponent), !stored.contains(id) {
+        try? FileManager.default.removeItem(at: file)
+      }
+    }
   }
 
   public func set<T: Encodable>(_ value: T, for key: String) throws {

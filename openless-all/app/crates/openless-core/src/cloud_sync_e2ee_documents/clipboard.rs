@@ -50,8 +50,12 @@ pub(crate) fn read_clipboard(doc: &LogicalDocument) -> DocumentResult<Vec<Clipbo
         return Err(DocumentError::InvalidDocument);
     }
     let entries: Vec<ClipboardText> = super::validate::deserialize(&doc.value)?;
-    if entries.len() > MAX_CLIPBOARD_RECORDS || !entries.iter().all(valid)
-        || serde_json::to_vec(&doc.value).map_err(|_| DocumentError::InvalidDocument)?.len() > MAX_HISTORY_JSON_BYTES
+    if entries.len() > MAX_CLIPBOARD_RECORDS
+        || !entries.iter().all(valid)
+        || serde_json::to_vec(&doc.value)
+            .map_err(|_| DocumentError::InvalidDocument)?
+            .len()
+            > MAX_HISTORY_JSON_BYTES
     {
         return Err(DocumentError::InvalidDocument);
     }
@@ -63,19 +67,31 @@ pub(crate) fn read_clipboard(doc: &LogicalDocument) -> DocumentResult<Vec<Clipbo
 pub fn merge_clipboard(mut entries: Vec<ClipboardText>, limit: usize) -> Vec<ClipboardText> {
     entries.retain(valid);
     entries.sort_unstable_by(|a, b| {
-        (b.copied_at_ms, &b.source_device, b.id, &b.text)
-            .cmp(&(a.copied_at_ms, &a.source_device, a.id, &a.text))
+        (b.copied_at_ms, &b.source_device, b.id, &b.text).cmp(&(
+            a.copied_at_ms,
+            &a.source_device,
+            a.id,
+            &a.text,
+        ))
     });
     let mut ids = HashSet::new();
     let mut texts = HashSet::new();
     let mut bytes = 2;
     let mut merged = Vec::new();
     for entry in &entries {
-        if merged.len() >= limit.min(MAX_CLIPBOARD_RECORDS) { break; }
-        if !ids.insert(entry.id) || !texts.insert(entry.text.as_str()) { continue; }
-        let Ok(json) = serde_json::to_vec(entry) else { continue };
+        if merged.len() >= limit.min(MAX_CLIPBOARD_RECORDS) {
+            break;
+        }
+        if !ids.insert(entry.id) || !texts.insert(entry.text.as_str()) {
+            continue;
+        }
+        let Ok(json) = serde_json::to_vec(entry) else {
+            continue;
+        };
         let size = json.len() + usize::from(!merged.is_empty());
-        if bytes + size > MAX_HISTORY_JSON_BYTES { continue; }
+        if bytes + size > MAX_HISTORY_JSON_BYTES {
+            continue;
+        }
         bytes += size;
         merged.push(entry.clone());
     }
@@ -96,18 +112,33 @@ mod tests {
     use super::*;
 
     fn entry(id: u128, text: &str, time: i64) -> ClipboardText {
-        ClipboardText { id: uuid::Uuid::from_u128(id), text: text.into(), copied_at_ms: time, source_device: format!("fixture-{id}") }
+        ClipboardText {
+            id: uuid::Uuid::from_u128(id),
+            text: text.into(),
+            copied_at_ms: time,
+            source_device: format!("fixture-{id}"),
+        }
     }
 
     #[test]
     fn merges_by_time_and_deduplicates_with_an_encoded_size_budget() {
-        let entries = vec![entry(1, "duplicate", 2), entry(2, "duplicate", 3), entry(3, "local", 1)];
+        let entries = vec![
+            entry(1, "duplicate", 2),
+            entry(2, "duplicate", 3),
+            entry(3, "local", 1),
+        ];
         let merged = merge_clipboard(entries.clone(), 2);
         assert_eq!(merged, vec![entries[1].clone(), entries[2].clone()]);
-        assert_eq!(merge_clipboard(entries.into_iter().rev().collect(), 1), vec![merged[0].clone()]);
+        assert_eq!(
+            merge_clipboard(entries.into_iter().rev().collect(), 1),
+            vec![merged[0].clone()]
+        );
         let escaped = "\0".repeat(100_000);
         let huge = entry(4, &escaped, 5);
-        assert_eq!(merge_clipboard(vec![huge, merged[0].clone()], 10), vec![merged[0].clone()]);
+        assert_eq!(
+            merge_clipboard(vec![huge, merged[0].clone()], 10),
+            vec![merged[0].clone()]
+        );
         let mut doc = clipboard_document(&merged).unwrap();
         doc.value[0]["image"] = "base64".into();
         assert!(read_clipboard(&doc).is_err());

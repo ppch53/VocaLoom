@@ -289,6 +289,48 @@ pub async fn export_provider_credentials_for_sync(
     Ok(records)
 }
 
+/// Resolve defaults and public settings for native stores while the scoped
+/// adapter keeps the authenticated original for unchanged wire documents.
+pub(crate) fn project_native_configuration(set: &mut DocumentSet) -> DocumentResult<()> {
+    let records: BTreeMap<_, ProviderCredentialRecord> = set.documents.iter()
+        .filter(|doc| doc.kind == DocumentKind::ProviderCredentials)
+        .map(|doc| Ok((doc.id.clone(), super::validate::deserialize(&doc.value)?)))
+        .collect::<DocumentResult<_>>()?;
+    for row in &mut set.documents {
+        match (row.kind, row.id.as_str()) {
+            (DocumentKind::Channels, id) => {
+                let mut channel: ChannelRecord = super::validate::deserialize(&row.value)?;
+                if let Some(credentials) = records.get(id) {
+                    for (account, value) in &credentials.accounts {
+                        if public_credential_account(channel.namespace, account)
+                            && public_credential_value_safe(account, value)
+                        {
+                            channel.configuration.entry(account.clone()).or_insert_with(|| value.clone());
+                        }
+                    }
+                }
+                row.value = to_value(&channel)?;
+            }
+            (DocumentKind::Preferences, "decisionSettings") => {
+                let settings: crate::decision::DecisionSettings = super::validate::deserialize(&row.value)?;
+                row.value = to_value(&settings)?;
+            }
+            (DocumentKind::Preferences, "vocabularyLearningSettings") => {
+                let settings: crate::shared_types::VocabularyLearningSettings = super::validate::deserialize(&row.value)?;
+                let mut canonical = to_value(&settings)?;
+                let known = canonical.as_object_mut().ok_or(DocumentError::InvalidDocument)?;
+                let original = row.value.as_object().ok_or(DocumentError::InvalidDocument)?;
+                for (key, value) in original {
+                    known.entry(key.clone()).or_insert_with(|| value.clone());
+                }
+                row.value = canonical;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Converts a registered store's typed vector to secret rows, without dropping any row.
 pub fn secret_rows<T: serde::Serialize>(rows: &[T]) -> DocumentResult<Vec<SecretJson>> {
     rows.iter().map(SecretJson::from_serializable).collect()

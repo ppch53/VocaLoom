@@ -14,6 +14,7 @@ final class KeyboardPasteControl: UIView {
     var configuration = UIPasteControl.Configuration()
     configuration.displayMode = .iconOnly
     let control = UIPasteControl(configuration: configuration)
+    control.accessibilityIdentifier = images ? "keyboardPasteHistory" : "keyboardPasteContext"
     control.target = self
     control.translatesAutoresizingMaskIntoConstraints = false
     addSubview(control)
@@ -70,7 +71,9 @@ final class KeyboardClipboardPanel: UIView, UITableViewDataSource, UITableViewDe
   private let done = UIButton(type: .system)
   private let select = UIButton(type: .system)
   private let clear = UIButton(type: .system)
-  private let thumbnails = NSCache<NSUUID, UIImage>()
+  private var thumbnails: [(id: UUID, image: UIImage, bytes: Int)] = []
+  private var thumbnailBytes = 0
+  private static let maximumThumbnailBytes = 720_000
   private var entries: [ClipboardHistoryEntry] = []
   private var selected = Set<UUID>()
   private var selecting = false
@@ -89,7 +92,6 @@ final class KeyboardClipboardPanel: UIView, UITableViewDataSource, UITableViewDe
     layer.cornerRadius = 12
     clipsToBounds = true
     accessibilityIdentifier = "keyboardClipboardPanel"
-    thumbnails.totalCostLimit = 720_000
     header.spacing = 5
     header.alignment = .fill
     header.addArrangedSubview(importButton)
@@ -147,7 +149,7 @@ final class KeyboardClipboardPanel: UIView, UITableViewDataSource, UITableViewDe
     store = nil
     entries.removeAll()
     selected.removeAll()
-    thumbnails.removeAllObjects()
+    clearThumbnails()
     table.reloadData()
   }
 
@@ -163,7 +165,7 @@ final class KeyboardClipboardPanel: UIView, UITableViewDataSource, UITableViewDe
     guard let store else { return }
     do {
       try store.deleteClipboardEntry(id)
-      thumbnails.removeAllObjects()
+      clearThumbnails()
       reload()
       onChange?()
     } catch { return }
@@ -224,7 +226,7 @@ final class KeyboardClipboardPanel: UIView, UITableViewDataSource, UITableViewDe
   }
 
   private func thumbnail(_ id: UUID) -> UIImage? {
-    if let cached = thumbnails.object(forKey: id as NSUUID) { return cached }
+    if let cached = thumbnails.first(where: { $0.id == id }) { return cached.image }
     guard let url = store?.clipboardImageURL(id: id),
       let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
       let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -233,8 +235,19 @@ final class KeyboardClipboardPanel: UIView, UITableViewDataSource, UITableViewDe
         kCGImageSourceThumbnailMaxPixelSize: 80
       ] as CFDictionary)
     else { return nil }
+    let bytes = image.bytesPerRow * image.height
+    guard bytes <= Self.maximumThumbnailBytes else { return nil }
+    while thumbnailBytes + bytes > Self.maximumThumbnailBytes {
+      thumbnailBytes -= thumbnails.removeFirst().bytes
+    }
     let thumbnail = UIImage(cgImage: image, scale: 2, orientation: .up)
-    thumbnails.setObject(thumbnail, forKey: id as NSUUID, cost: image.bytesPerRow * image.height)
+    thumbnails.append((id: id, image: thumbnail, bytes: bytes))
+    thumbnailBytes += bytes
     return thumbnail
+  }
+
+  private func clearThumbnails() {
+    thumbnails.removeAll()
+    thumbnailBytes = 0
   }
 }

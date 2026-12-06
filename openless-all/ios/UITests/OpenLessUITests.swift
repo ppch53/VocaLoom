@@ -493,6 +493,27 @@ final class OpenLessUITests: XCTestCase {
     capture(app, name: "voice-keyboard-landscape")
   }
 
+  func testKeyboardClipboardCapturesAndInsertsOriginalText() {
+    let app = launch()
+    installKeyboard(in: app, fullAccess: true)
+    let fixture = "Clipboard fixture 482716 sk-sampleValue \(UUID().uuidString)"
+    UIPasteboard.general.string = fixture
+    let editor = openEditor(app)
+    selectVocaLoom(app)
+    let history = app.buttons["keyboardClipboardHistory"]
+    XCTAssertTrue(history.waitForExistence(timeout: 8))
+    history.tap()
+    let list = app.tables["keyboardClipboardList"]
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    let paste = app.buttons["keyboardPasteHistory"]
+    XCTAssertTrue(paste.waitForExistence(timeout: 5))
+    paste.tap()
+    let clip = list.staticTexts[fixture]
+    XCTAssertTrue(clip.waitForExistence(timeout: 8))
+    clip.tap()
+    expectValue(fixture, on: editor)
+  }
+
   func testKeyboardHeightPreferenceSurvivesRelaunch() {
     var app = launch()
     app.tabBars["primaryDock"].buttons["设置"].tap()

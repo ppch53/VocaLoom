@@ -82,56 +82,7 @@ pub(super) fn canonicalize_native_documents(
         }
         doc.value = canonical;
     }
-    // Older sync snapshots kept public provider settings only in the
-    // credential record. Normalize those records into the channel projection
-    // before restore verification so legacy snapshots remain round-trippable.
-    let public_accounts: Vec<(String, std::collections::BTreeMap<String, String>)> = set
-        .documents
-        .iter()
-        .filter(|doc| doc.kind == DocumentKind::ProviderCredentials)
-        .filter_map(|doc| {
-            let record: ProviderCredentialRecord = typed(&doc.value).ok()?;
-            Some((doc.id.clone(), record.accounts.clone()))
-        })
-        .collect();
-    for channel in set
-        .documents
-        .iter_mut()
-        .filter(|doc| doc.kind == DocumentKind::Channels)
-    {
-        let Some((_, accounts)) = public_accounts.iter().find(|(id, _)| id == &channel.id) else {
-            continue;
-        };
-        let record: ChannelRecord = typed(&channel.value)?;
-        let public: std::collections::BTreeMap<_, _> = accounts
-            .iter()
-            .filter(|(account, value)| {
-                crate::cloud_sync_e2ee_documents::registry::public_credential_account(
-                    record.namespace,
-                    account,
-                ) && crate::cloud_sync_e2ee_documents::registry::public_credential_value_safe(
-                    account, value,
-                )
-            })
-            .map(|(account, value)| (account.clone(), value.clone()))
-            .collect();
-        if public.is_empty() {
-            continue;
-        }
-        let object = channel
-            .value
-            .as_object_mut()
-            .ok_or(DocumentError::InvalidDocument)?;
-        let configuration = object
-            .entry("configuration")
-            .or_insert_with(|| serde_json::json!({}));
-        let configuration = configuration
-            .as_object_mut()
-            .ok_or(DocumentError::InvalidDocument)?;
-        for (account, value) in public {
-            configuration.entry(account).or_insert(Value::String(value));
-        }
-    }
+    project_native_configuration(&mut set)?;
     validate_sync_documents(set, desired.observed_revision())
 }
 

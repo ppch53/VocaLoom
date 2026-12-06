@@ -455,7 +455,6 @@ final class KeyboardViewController: UIInputViewController {
     configureTool(clipboardButton, symbol: "list.clipboard", id: "keyboardClipboardHistory")
     clipboardButton.addAction(UIAction { [weak self] _ in self?.openClipboard() }, for: .touchUpInside)
     clipboardPaste.onPaste = { [weak self] providers in self?.captureClipboard(providers, asContext: true) }
-    clipboardPaste.accessibilityIdentifier = "keyboardPasteContext"
     clipboardChip.addAction(UIAction { [weak self] _ in
       self?.attachedClipboard = nil
       self?.refreshClipboardAccessory()

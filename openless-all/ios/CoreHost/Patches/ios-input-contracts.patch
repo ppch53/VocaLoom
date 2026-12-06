@@ -1594,7 +1594,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs b/crates/open
 new file mode 100644
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs
-@@ -0,0 +1,357 @@
+@@ -0,0 +1,358 @@
 +//! The iOS test client merges only the documents it can edit. Everything else
 +//! is carried from the authenticated remote snapshot without entering native stores.
 +use std::collections::{BTreeMap, BTreeSet};
@@ -1674,6 +1674,7 @@ new file mode 100644
 +    revision: Revision,
 +) -> DocumentResult<ValidatedSyncDocuments> {
 +    let mut projected = scoped_set(set);
++    crate::cloud_sync_e2ee_documents::project_native_configuration(&mut projected)?;
 +    for doc in projected
 +        .documents
 +        .iter_mut()
@@ -1908,7 +1909,7 @@ new file mode 100644
 +                        row.value[*field] = edited.value[*field].clone();
 +                    }
 +                }
-+            } else {
++            } else if remote_rows.get(&key).is_none_or(|original| original.value != edited.value) {
 +                row.value = edited.value.clone();
 +            }
 +        }
@@ -1956,7 +1957,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs b/crate
 new file mode 100644
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs
-@@ -0,0 +1,649 @@
+@@ -0,0 +1,655 @@
 +use super::*;
 +use crate::cloud_sync_e2ee_protocol::{
 +    crypto::{self, DerivedKey, EncryptContext},
@@ -2409,8 +2410,10 @@ new file mode 100644
 +        assert_eq!(preferences.active_asr_provider, "fixture");
 +        assert_eq!(preferences.active_llm_provider, "fixture");
 +        assert_eq!(client.cloud_sync_e2ee_exchange_clipboard(vec![]).await.unwrap(), vec![record.clone()]);
++        if platform == "ios" {
++            assert!(server.state.lock().unwrap().snapshot == previous_wire, "iOS republished an unchanged restore");
++        }
 +    }
-+    assert_eq!(server.state.lock().unwrap().snapshot, previous_wire);
 +}
 +
 +#[tokio::test]
@@ -2533,7 +2536,11 @@ new file mode 100644
 +    let (snapshot, _, after) = wire(&server).await;
 +    assert_eq!(snapshot.revision.get(), 3);
 +    word(&mut original, &id).value["phrase"] = json!("iOS edited word");
-+    assert_eq!(after.documents, original.documents);
++    for (actual, expected) in after.documents.iter().zip(&original.documents) {
++        assert!(actual == expected, "wire row changed: {:?}/{} vs {:?}/{}",
++            actual.kind, actual.id, expected.kind, expected.id);
++    }
++    assert_eq!(after.documents.len(), original.documents.len());
 +    assert_eq!(after.tombstones, original.tombstones);
 +}
 +
@@ -2719,7 +2726,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs b/crat
      })
  }
  
-@@ -370,6 +362,18 @@
+@@ -412,6 +404,18 @@
          .collect()
  }
  
@@ -2983,10 +2990,10 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/native.rs b/crates/o
  ) -> DocumentResult<ValidatedSyncDocuments> {
      let mut set = desired.documents().clone();
      for doc in &mut set.documents {
-@@ -132,6 +133,9 @@
-             configuration.entry(account).or_insert(Value::String(value));
-         }
+@@ -83,6 +84,9 @@
+         doc.value = canonical;
      }
+     project_native_configuration(&mut set)?;
 +    if device.os == "ios" {
 +        return validate_ios_sync_documents(set, desired.observed_revision());
 +    }
