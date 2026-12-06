@@ -8,9 +8,10 @@ on:
         type: string
         required: true
       android_tag:
-        description: Android release tag (e.g. v0.1.1-android)
+        description: Optional Android release tag (e.g. v0.1.1-android; leave empty for iOS-only update)
         type: string
-        required: true
+        required: false
+        default: ''
       ios_run_id:
         description: Successful iOS workflow run ID containing VocaLoom-full-unsigned and VocaLoom-sidestore-unsigned
         type: string
@@ -64,15 +65,6 @@ jobs:
           set -euo pipefail
           mkdir -p "$STAGE/android" "$STAGE/ios"
 
-          gh release edit "$ANDROID_TAG" --repo "$GITHUB_REPOSITORY" \
-            --draft=false --prerelease=false --latest=false \
-            --title "VocaLoom v${VERSION} (Android)"
-
-          gh release download "$ANDROID_TAG" --repo "$GITHUB_REPOSITORY" \
-            -p "latest-android-*.json" \
-            -p "VocaLoom_${VERSION}_arm64-v8a.apk" \
-            -D "$STAGE/android"
-
           full_src="$(find "${{ runner.temp }}/ios-artifacts" -type f -name '*full*unsigned.ipa' | head -n 1)"
           side_src="$(find "${{ runner.temp }}/ios-artifacts" -type f -name '*sidestore*unsigned.ipa' | head -n 1)"
           test -f "$full_src"
@@ -83,14 +75,31 @@ jobs:
           cp -f "$full_src" "$full_ipa"
           cp -f "$side_src" "$side_ipa"
 
-          gh release upload "$TAURI_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-            "$STAGE/android"/* \
-            "$full_ipa" \
-            "$side_ipa"
+          upload_files=("$full_ipa" "$side_ipa")
 
-          gh release edit "$TAURI_TAG" --repo "$GITHUB_REPOSITORY" \
-            --draft=false --prerelease=false --latest \
-            --title "VocaLoom v${VERSION}"
+          if [ -n "$ANDROID_TAG" ]; then
+            gh release edit "$ANDROID_TAG" --repo "$GITHUB_REPOSITORY" \
+              --draft=false --prerelease=false --latest=false \
+              --title "VocaLoom v${VERSION} (Android)"
+
+            gh release download "$ANDROID_TAG" --repo "$GITHUB_REPOSITORY" \
+              -p "latest-android-*.json" \
+              -p "VocaLoom_${VERSION}_arm64-v8a.apk" \
+              -D "$STAGE/android"
+
+            for f in "$STAGE/android"/*; do
+              upload_files+=("$f")
+            done
+          fi
+
+          gh release upload "$TAURI_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "${upload_files[@]}"
+
+          if [ -n "$ANDROID_TAG" ]; then
+            gh release edit "$TAURI_TAG" --repo "$GITHUB_REPOSITORY" \
+              --draft=false --prerelease=false --latest \
+              --title "VocaLoom v${VERSION}"
+          fi
 
       - name: Generate and verify iOS ESign / SideStore source JSONs
         shell: bash
