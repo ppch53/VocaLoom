@@ -7,7 +7,7 @@ struct SettingsView: View {
   var onOpenStyles: (() -> Void)? = nil
   var onOpenRecording: (() -> Void)? = nil
   private enum ContextPermission: String, Identifiable {
-    case cursor, clipboard, returnEdit
+    case cursor, clipboard, returnEdit, automaticClipboard
     var id: String { rawValue }
   }
   @State private var contextPermission: ContextPermission?
@@ -85,6 +85,27 @@ struct SettingsView: View {
             if enabled { contextPermission = .returnEdit }
             else { controller.preferences.returnEditLearning = false }
           })).accessibilityIdentifier("returnEditLearningToggle")
+        }
+        Section("剪贴板历史") {
+          Picker("文本保留条数", selection: $controller.clipboardHistorySettings.textLimit) {
+            ForEach(ClipboardHistorySettings.textLimits, id: \.self) { count in
+              Text(count.formatted()).tag(count)
+            }
+          }
+          Picker("图片容量上限", selection: $controller.clipboardHistorySettings.photoLimitMB) {
+            ForEach(ClipboardHistorySettings.photoLimitsMB, id: \.self) { size in
+              Text(verbatim: "\(size) MB").tag(size)
+            }
+          }
+          Toggle("打开键盘时收录", isOn: Binding(
+            get: { controller.clipboardHistorySettings.automaticallyCapture },
+            set: { enabled in
+              if enabled { contextPermission = .automaticClipboard }
+              else { controller.clipboardHistorySettings.automaticallyCapture = false }
+            }
+          ))
+          Text("先在系统设置的 VocaLoom 页面将“从其他 App 粘贴”设为“允许”。也可在键盘剪贴板历史中手动点按粘贴。")
+            .font(.caption).foregroundStyle(.secondary)
         }
       }
       if matches("账户 账号 登录 GitHub 同步 account profile") {
@@ -166,16 +187,20 @@ struct SettingsView: View {
         message = "在普通输入框听写时，光标附近的文字与同一输入框近期的听写可能发送给所选模型服务；密码框不读取这些内容。"
       case .clipboard:
         title = "允许剪贴板上下文？"
-        message = "仅在概览点按系统粘贴控件后，符合安全检查的文字才会用于下一次听写并发送给所选模型服务。系统可能询问是否允许粘贴。"
+        message = "你选中的剪贴板文本仅用于下一次听写。发送给所选模型前，验证码、密钥等片段会替换为类型标签。"
       case .returnEdit:
         title = "允许切回学词？"
         message = "所选 Decision 服务将收到对上一段听写的局部修正。候选词须由你确认后才会入库。"
+      case .automaticClipboard:
+        title = "自动收录剪贴板？"
+        message = "确认已在系统设置中允许 VocaLoom 从其他 App 粘贴。开启后，打开键盘会把当前文本或图片保存到本机历史。"
       }
       return Alert(title: Text(title), message: Text(message), primaryButton: .default(Text("允许")) {
         switch permission {
         case .cursor: controller.preferences.cursorContextEnabled = true
         case .clipboard: controller.clipboardContextEnabled = true
         case .returnEdit: controller.preferences.returnEditLearning = true
+        case .automaticClipboard: controller.clipboardHistorySettings.automaticallyCapture = true
         }
       }, secondaryButton: .cancel(Text("取消")))
     }

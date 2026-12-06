@@ -98,6 +98,15 @@ final class KeyboardViewController: UIInputViewController {
   private let directActions = UIStackView()
   private let directAuthorizationButton = UIButton(type: .system)
   private let directCompatibilityButton = UIButton(type: .system)
+  private let clipboardAccessory = UIStackView()
+  private let clipboardButton = UIButton(type: .system)
+  private let clipboardPaste = KeyboardPasteControl(images: false)
+  private let clipboardChip = UIButton(type: .system)
+  private let clipboardPanel = KeyboardClipboardPanel()
+  private var clipboardPreferences = ClipboardHistorySettings()
+  private var attachedClipboard: String?
+  private var compatibilityClipboard: String?
+  private var clipboardChangeCount: Int?
   private let globe = UIButton(type: .system)
   private let voiceReturn = UIButton(type: .system)
   private let voiceDelete = VoiceDeleteButton()
@@ -118,6 +127,7 @@ final class KeyboardViewController: UIInputViewController {
     let configuration: KeyboardDictationConfiguration
     let credentials: KeyboardDictationCredentials
     let cursor: KeyboardCursorContext?
+    let clipboard: String?
     let startedAt: Date
   }
   private let directCapture = KeyboardWebAudioCapture()
@@ -159,6 +169,7 @@ final class KeyboardViewController: UIInputViewController {
     voiceStopFeedback.prepare()
     voiceErrorFeedback.prepare()
     readState()
+    collectClipboardOnAppearance()
     ping()
     startIdleHeartbeat()
     considerAutomaticStart()
@@ -182,6 +193,7 @@ final class KeyboardViewController: UIInputViewController {
 
   override func didReceiveMemoryWarning() {
     super.didReceiveMemoryWarning()
+    closeClipboard()
     if let session = directSession {
       failDirect("键盘内存不足，录音已停止。", intent: session.intent)
     }
@@ -192,13 +204,8 @@ final class KeyboardViewController: UIInputViewController {
     let width = Double(view.safeAreaLayoutGuide.layoutFrame.width)
     globe.isHidden = !needsInputModeSwitchKey
     layoutTools(width: width)
-    let statusHeight = status.isHidden ? 0 : ceil(status.sizeThatFits(CGSize(width: root.bounds.width, height: .greatestFiniteMagnitude)).height) + root.spacing
-    let actionsHeight = directActions.isHidden ? 0 : CGFloat(KeyboardSizing.minimumTarget) + root.spacing
-    let minimum = 8 + 76 + root.spacing + CGFloat(KeyboardSizing.minimumTarget) + statusHeight + actionsHeight
-    let extraRow = secondaryToolbar.isHidden ? 0 : CGFloat(KeyboardSizing.minimumTarget) + root.spacing
-    let capsule = learnedCapsule.isHidden ? 0 : CGFloat(KeyboardSizing.minimumTarget) + root.spacing
-    viewHeight?.constant = max(CGFloat(KeyboardSizing.panelHeight(width: width, scale: preferences.keyboardScale)), minimum)
-      + view.safeAreaInsets.top + view.safeAreaInsets.bottom + extraRow + capsule
+    viewHeight?.constant = CGFloat(KeyboardSizing.panelHeight(width: width, scale: preferences.keyboardScale))
+      + view.safeAreaInsets.top + view.safeAreaInsets.bottom
   }
 
   private func layoutTools(width: Double) {
@@ -212,7 +219,7 @@ final class KeyboardViewController: UIInputViewController {
         else { toolbar.insertArrangedSubview(button, at: index + 2) }
       }
     }
-    secondaryToolbar.isHidden = !secondRow || [styleButton, optionsButton, proposalButton].allSatisfy(\.isHidden)
+    secondaryToolbar.isHidden = !secondRow
     let titles = width >= 440
     if showsToolTitles != titles {
       showsToolTitles = titles
@@ -261,6 +268,8 @@ final class KeyboardViewController: UIInputViewController {
     }
     let newlyAttached = lastDocumentID != documentID
     if newlyAttached {
+      attachedClipboard = nil
+      closeClipboard()
       contextContinuity.reset()
       if lastDocumentID != nil { returnEditTracker.reset() }
       hideLearnedCapsule()
@@ -299,12 +308,12 @@ final class KeyboardViewController: UIInputViewController {
     let safeArea = view.safeAreaLayoutGuide
     let inset = CGFloat(KeyboardSizing.horizontalInset)
     root.axis = .vertical
-    root.spacing = 4
+    root.spacing = CGFloat(KeyboardSizing.rowSpacing)
     root.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(root)
     let width = root.widthAnchor.constraint(equalTo: safeArea.widthAnchor, constant: -2 * inset)
     width.priority = .defaultHigh
-    let height = view.heightAnchor.constraint(equalToConstant: 176)
+    let height = view.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.panelHeight(width: 390, scale: 1)))
     height.priority = .defaultHigh
     viewHeight = height
     NSLayoutConstraint.activate([
@@ -313,9 +322,24 @@ final class KeyboardViewController: UIInputViewController {
       root.widthAnchor.constraint(lessThanOrEqualToConstant: CGFloat(KeyboardSizing.maximumWidth)),
       root.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: inset),
       root.trailingAnchor.constraint(lessThanOrEqualTo: safeArea.trailingAnchor, constant: -inset),
-      root.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: 4),
-      root.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -4)
+      root.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: CGFloat(KeyboardSizing.verticalInset)),
+      root.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -CGFloat(KeyboardSizing.verticalInset))
     ])
+
+    let accessorySlot = UIView()
+    accessorySlot.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.accessoryHeight)).isActive = true
+    root.addArrangedSubview(accessorySlot)
+    status.font = .preferredFont(forTextStyle: .caption1)
+    status.textColor = .secondaryLabel
+    status.textAlignment = .center
+    status.numberOfLines = 2
+    status.adjustsFontSizeToFitWidth = true
+    status.minimumScaleFactor = 0.75
+    status.accessibilityIdentifier = "keyboardVoiceStatus"
+    let statusSlot = UIView()
+    statusSlot.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.statusHeight)).isActive = true
+    root.addArrangedSubview(statusSlot)
+    fill(statusSlot, with: status)
 
     learnedCapsule.axis = .horizontal
     learnedCapsule.alignment = .center
@@ -323,7 +347,7 @@ final class KeyboardViewController: UIInputViewController {
     learnedCapsule.spacing = 4
     learnedCapsule.isHidden = true
     learnedCapsule.accessibilityIdentifier = "returnLearningCapsule"
-    root.addArrangedSubview(learnedCapsule)
+    fill(accessorySlot, with: learnedCapsule)
 
     let recordingArea = UIView()
     root.addArrangedSubview(recordingArea)
@@ -336,7 +360,7 @@ final class KeyboardViewController: UIInputViewController {
       speak.centerXAnchor.constraint(equalTo: recordingArea.centerXAnchor),
       speak.centerYAnchor.constraint(equalTo: recordingArea.centerYAnchor),
       speak.widthAnchor.constraint(equalToConstant: 172),
-      speak.heightAnchor.constraint(equalToConstant: 76)
+      speak.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.recordingHeight))
     ])
     let recordingHeight = recordingArea.heightAnchor.constraint(greaterThanOrEqualTo: speak.heightAnchor)
     recordingHeight.priority = .defaultHigh
@@ -362,13 +386,6 @@ final class KeyboardViewController: UIInputViewController {
       insertPreview.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(KeyboardSizing.minimumTarget))
     ])
 
-    status.font = .preferredFont(forTextStyle: .caption1)
-    status.textColor = .secondaryLabel
-    status.textAlignment = .center
-    status.numberOfLines = 3
-    status.accessibilityIdentifier = "keyboardVoiceStatus"
-    root.addArrangedSubview(status)
-
     directActions.distribution = .fillEqually
     directActions.isHidden = true
     for button in [directAuthorizationButton, directCompatibilityButton] {
@@ -381,7 +398,8 @@ final class KeyboardViewController: UIInputViewController {
     directCompatibilityButton.accessibilityIdentifier = "keyboardDirectCompatibility"
     directAuthorizationButton.addAction(UIAction { [weak self] _ in self?.openDictationSetup() }, for: .touchUpInside)
     directCompatibilityButton.addAction(UIAction { [weak self] _ in self?.useCompatibilityVoice() }, for: .touchUpInside)
-    root.addArrangedSubview(directActions)
+    fill(accessorySlot, with: directActions)
+    setupClipboard(in: accessorySlot)
 
     for row in [secondaryToolbar, toolbar] {
       row.alignment = .fill
@@ -420,6 +438,133 @@ final class KeyboardViewController: UIInputViewController {
     optionsButton.showsMenuAsPrimaryAction = true
     proposalButton.showsMenuAsPrimaryAction = true
     refreshVoice()
+  }
+
+  private func fill(_ container: UIView, with child: UIView) {
+    child.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(child)
+    NSLayoutConstraint.activate([
+      child.topAnchor.constraint(equalTo: container.topAnchor),
+      child.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+      child.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+      child.trailingAnchor.constraint(equalTo: container.trailingAnchor)
+    ])
+  }
+
+  private func setupClipboard(in slot: UIView) {
+    configureTool(clipboardButton, symbol: "list.clipboard", id: "keyboardClipboardHistory")
+    clipboardButton.addAction(UIAction { [weak self] _ in self?.openClipboard() }, for: .touchUpInside)
+    clipboardPaste.onPaste = { [weak self] providers in self?.captureClipboard(providers, asContext: true) }
+    clipboardPaste.accessibilityIdentifier = "keyboardPasteContext"
+    clipboardChip.addAction(UIAction { [weak self] _ in
+      self?.attachedClipboard = nil
+      self?.refreshClipboardAccessory()
+    }, for: .touchUpInside)
+    clipboardChip.accessibilityIdentifier = "keyboardClipboardContext"
+    clipboardChip.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    clipboardAccessory.spacing = 6
+    for view in [clipboardButton, clipboardPaste, clipboardChip, UIView()] {
+      clipboardAccessory.addArrangedSubview(view)
+    }
+    fill(slot, with: clipboardAccessory)
+    clipboardPanel.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(clipboardPanel)
+    NSLayoutConstraint.activate([
+      clipboardPanel.topAnchor.constraint(equalTo: root.topAnchor),
+      clipboardPanel.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      clipboardPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      clipboardPanel.trailingAnchor.constraint(equalTo: root.trailingAnchor)
+    ])
+    clipboardPanel.onClose = { [weak self] in self?.closeClipboard() }
+    clipboardPanel.onImport = { [weak self] providers in self?.captureClipboard(providers, asContext: false) }
+    clipboardPanel.onInsert = { [weak self] entry in self?.insertClipboardEntry(entry) }
+    clipboardPanel.onContext = { [weak self] ids in self?.attachClipboard(ids) }
+    clipboardPanel.onChange = { SharedContainer.post(SharedContainer.clipboardHistoryNotification) }
+    clipboardPanel.isHidden = true
+  }
+
+  private var canUseClipboard: Bool {
+    keyboardIsVisible && hasFullAccess && mailbox != nil && target != nil
+      && textDocumentProxy.isSecureTextEntry == false && !isSensitiveInput
+  }
+
+  private func refreshClipboardAccessory() {
+    clipboardAccessory.isHidden = !canUseClipboard || !directActions.isHidden || !learnedCapsule.isHidden
+    clipboardButton.accessibilityLabel = uiText.text("剪贴板历史")
+    clipboardButton.isEnabled = !localPhase.isBusy
+    clipboardPaste.isHidden = !clipboardPreferences.contextEnabled || localPhase.isBusy
+    clipboardChip.isHidden = attachedClipboard == nil || !clipboardPreferences.contextEnabled
+    clipboardChip.isEnabled = !localPhase.isBusy
+    if let attachedClipboard {
+      var configuration = UIButton.Configuration.tinted()
+      configuration.cornerStyle = .capsule
+      configuration.buttonSize = .small
+      configuration.title = String(attachedClipboard.split(whereSeparator: \.isNewline).first?.prefix(24) ?? "")
+      configuration.image = UIImage(systemName: "xmark")
+      configuration.imagePlacement = .trailing
+      configuration.imagePadding = 4
+      clipboardChip.configuration = configuration
+      clipboardChip.accessibilityLabel = uiText.text("移除剪贴板上下文")
+      clipboardChip.accessibilityValue = configuration.title
+    }
+  }
+
+  private func collectClipboardOnAppearance() {
+    guard canUseClipboard, clipboardPreferences.automaticallyCapture else { return }
+    let pasteboard = UIPasteboard.general
+    guard clipboardChangeCount != pasteboard.changeCount else { return }
+    clipboardChangeCount = pasteboard.changeCount
+    captureClipboard(pasteboard.itemProviders, asContext: false)
+  }
+
+  private func captureClipboard(_ providers: [NSItemProvider], asContext: Bool) {
+    guard canUseClipboard, let mailbox, !asContext || clipboardPreferences.contextEnabled && !localPhase.isBusy else { return }
+    let document = target?.documentID
+    KeyboardPasteControl.read(providers, imageStore: asContext ? nil : mailbox) { [weak self] text, imageSaved in
+      if imageSaved { SharedContainer.post(SharedContainer.clipboardHistoryNotification) }
+      guard let self, self.canUseClipboard, self.target?.documentID == document else { return }
+      if let text, (try? mailbox.recordClipboardText(text)) == true {
+        SharedContainer.post(SharedContainer.clipboardHistoryNotification)
+      }
+      if asContext, let text, self.clipboardPreferences.contextEnabled, !self.localPhase.isBusy {
+        self.attachedClipboard = ClipboardContextFilter.text(from: [text])
+        self.refreshClipboardAccessory()
+      }
+      if !self.clipboardPanel.isHidden { self.clipboardPanel.reload() }
+    }
+  }
+
+  private func openClipboard() {
+    guard canUseClipboard, !localPhase.isBusy, let mailbox else { return }
+    clipboardPanel.open(mailbox, text: uiText, allowsContext: clipboardPreferences.contextEnabled)
+    root.accessibilityElementsHidden = true
+  }
+
+  private func closeClipboard() {
+    clipboardPanel.close()
+    root.accessibilityElementsHidden = false
+  }
+
+  private func insertClipboardEntry(_ entry: ClipboardHistoryEntry) {
+    guard canUseClipboard, let mailbox else { return }
+    closeClipboard()
+    if let type = entry.imageType {
+      guard let data = try? Data(contentsOf: mailbox.clipboardImageURL(id: entry.id), options: .mappedIfSafe) else { return }
+      let pasteboard = UIPasteboard.general
+      pasteboard.setData(data, forPasteboardType: type)
+      clipboardChangeCount = pasteboard.changeCount
+      notice = "已复制，点输入框粘贴"
+      refreshVoice()
+    } else if let text = try? mailbox.clipboardText(id: entry.id) {
+      edit { textDocumentProxy.insertText(text) }
+    }
+  }
+
+  private func attachClipboard(_ ids: [UUID]) {
+    guard canUseClipboard, clipboardPreferences.contextEnabled, let mailbox else { return }
+    attachedClipboard = ClipboardContextFilter.text(from: ids.lazy.compactMap { try? mailbox.clipboardText(id: $0) })
+    closeClipboard()
+    refreshClipboardAccessory()
   }
 
   private func configureTool(_ button: UIButton, symbol: String, id: String) {
@@ -485,6 +630,8 @@ final class KeyboardViewController: UIInputViewController {
 
   private func readInterfacePreferences() {
     interfacePreferences = mailbox?.interfacePreferences(hasFullAccess: hasFullAccess) ?? SharedInterfacePreferences()
+    clipboardPreferences = mailbox?.clipboardHistorySettings() ?? ClipboardHistorySettings()
+    if !clipboardPreferences.contextEnabled { attachedClipboard = nil }
     speak.interfaceLanguage = interfacePreferences.language
     switch interfacePreferences.theme {
     case .system: overrideUserInterfaceStyle = .unspecified
@@ -552,6 +699,7 @@ final class KeyboardViewController: UIInputViewController {
     styleButton.isHidden = busy
     optionsButton.isHidden = busy
     if busy || !keyboardIsVisible { proposalButton.isHidden = true }
+    refreshClipboardAccessory()
     updateReturnKey()
     updateStyleMenu()
     view.setNeedsLayout()
@@ -664,7 +812,8 @@ final class KeyboardViewController: UIInputViewController {
       ? contextContinuity.capture(document: target.documentID, before: textDocumentProxy.documentContextBeforeInput,
         after: textDocumentProxy.documentContextAfterInput, uptime: ProcessInfo.processInfo.systemUptime) : nil
     let session = DirectSession(id: UUID(), target: target, intent: intent, configuration: config,
-      credentials: credentials, cursor: cursor, startedAt: Date())
+      credentials: credentials, cursor: cursor,
+      clipboard: canUseClipboard ? attachedClipboard : nil, startedAt: Date())
     directSession = session
     directFallback = nil
     self.automaticStart = automatic
@@ -710,7 +859,7 @@ final class KeyboardViewController: UIInputViewController {
       do {
         let record = try await KeyboardCloudDictation().process(pcm, configuration: session.configuration,
           credentials: session.credentials, intent: session.intent, cursor: session.cursor,
-          id: session.id, createdAt: session.startedAt)
+          id: session.id, createdAt: session.startedAt, clipboard: session.clipboard.map { [$0] } ?? [])
         try Task.checkCancellation()
         self?.deliverDirect(record, session: session)
       } catch is CancellationError {} catch {
@@ -776,6 +925,7 @@ final class KeyboardViewController: UIInputViewController {
     directCapture.onLimit = nil; directCapture.onFailure = nil
     directTask?.cancel(); directTask = nil
     directSession = nil; directLevel = 0
+    attachedClipboard = nil
     activeClient = nil; activeTarget = nil; activeTranslationTitle = nil
     automaticStart = false
     if let preferences = deferredPreferences {
@@ -985,6 +1135,8 @@ final class KeyboardViewController: UIInputViewController {
     } else {
       returnEditTracker.reset()
     }
+    compatibilityClipboard = canUseClipboard && intent.kind != .helpWrite ? attachedClipboard : nil
+    attachedClipboard = nil
     cursorCapture = nil
     if intent.kind != .helpWrite, preferences.cursorContextEnabled,
       textDocumentProxy.isSecureTextEntry == false, !isSensitiveInput, let requestedTarget {
@@ -1215,10 +1367,11 @@ final class KeyboardViewController: UIInputViewController {
     if kind == .start, let session, let endpoint = snapshot.contextEndpoint, !isSensitiveInput {
       let cursor = preferences.cursorContextEnabled ? cursorCapture : nil
       let edit = preferences.returnEditLearning ? returnedEdit : nil
-      if cursor != nil || edit != nil {
+      if cursor != nil || edit != nil || compatibilityClipboard != nil {
         let token = UUID()
         var packet = VolatileKeyboardContext.Packet(token: token, session: session,
           epoch: snapshot.hostEpoch, target: target, expires: Date().addingTimeInterval(5), cursor: cursor)
+        packet.clipboard = compatibilityClipboard
         if let edit {
           if learningReceiver == nil {
             learningReceiver = VolatileKeyboardContext.Receiver<VolatileKeyboardContext.LearningReply>()
@@ -1562,6 +1715,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     guard !learnedCapsule.arrangedSubviews.isEmpty else { return }
     learnedCapsule.isHidden = false
+    refreshClipboardAccessory()
     view.setNeedsLayout()
     capsuleExpiry = Task { [weak self] in
       do { try await Task.sleep(for: .milliseconds(4_500)) } catch { return }
@@ -1595,6 +1749,7 @@ final class KeyboardViewController: UIInputViewController {
       button.removeFromSuperview()
     }
     learnedCapsule.isHidden = true
+    refreshClipboardAccessory()
     viewIfLoaded?.setNeedsLayout()
   }
 
@@ -1667,6 +1822,9 @@ final class KeyboardViewController: UIInputViewController {
 
   private func stopForDestinationChange() {
     if directSession != nil { resetDirect() }
+    attachedClipboard = nil
+    compatibilityClipboard = nil
+    closeClipboard()
     directFallback = nil
     voiceProgress.reset()
     cursorCapture = nil

@@ -217,7 +217,7 @@ impl Host {
                 let vocabulary = owner.backend.decoder_hint_phrases();
                 let (context, reader, scene) = input_context.prepare(
                     &mut owner.scene_history.lock().unwrap(), &vocabulary, style, translation,
-                    insert && !help_write, !insert && !help_write,
+                    insert && !help_write, !help_write,
                 );
                 *execution.scene.lock().unwrap() = scene;
                 owner.backend.start_dictation_with_ios_context(options, context, reader).await

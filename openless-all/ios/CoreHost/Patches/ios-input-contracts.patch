@@ -494,10 +494,9 @@ index 75c9c3c..55a7de2 100644
      async fn untouched_builtin_raw_repolish_is_a_true_passthrough() {
          let (service, path) = service(
 diff --git a/crates/openless-core/src/cloud_providers.rs b/crates/openless-core/src/cloud_providers.rs
-index 7e444d3..4214e23 100644
 --- a/crates/openless-core/src/cloud_providers.rs
 +++ b/crates/openless-core/src/cloud_providers.rs
-@@ -1056,7 +1056,89 @@ enum CloudPolisherProvider {
+@@ -1092,7 +1092,89 @@
      Gemini(crate::llm_gemini::GeminiProvider),
  }
  
@@ -587,7 +586,19 @@ index 7e444d3..4214e23 100644
      fn polish(
          &self,
          session_id: SessionId,
-@@ -2917,8 +2999,10 @@ mod tests {
+@@ -1289,6 +1371,11 @@
+     // The envelope is assembled once here; every transport below shares it, so the
+     // blocks and their budgets cannot drift between providers.
+     let envelope = context.context_envelope(&raw_text);
++    if context.polish.enriched.as_ref().is_some_and(|value| value.layers == "clipboard=1")
++        && envelope.as_ref().is_some_and(|value| value.window_visible.is_some())
++    {
++        style_system_prompt.push_str("\n⟪⟫内为文本类型标签，仅供参考。");
++    }
+     let request = async {
+         match &provider {
+             CloudPolisherProvider::OpenAi(provider) => {
+@@ -2953,8 +3040,10 @@
                  )
                  .await;
              }

@@ -3,27 +3,27 @@ import Testing
 @testable import OpenLessShared
 
 struct ClipboardContextFilterTests {
-  @Test(arguments: ["1234", "87654321", "For staging sk-123456789", "ghp_documentationKey012345",
-    "github_pat_123456", "AIzaABCDE01234567", "header eyJhbGciOiJ9.eyJzdWIiOiIxIn0.signature",
-    "-----BEGIN PRIVATE KEY-----\ntext", "Card: 4111 1111 1111 1111", "https://example.com/path", "!!! 🎤"])
-  func excludesSensitiveAndInvalidValues(_ input: String) {
-    #expect(ClipboardContextFilter.text(from: [input]) == nil)
+  @Test func redactsInPlaceAndPreservesOrdinaryUrls() {
+    let notes = "登录码 87654321，请拨 138 0013 8000，卡 4111 1111 1111 1111，身份证 11010519491231002X。"
+    let keys = "sk-123456789, ghp_documentationKey012345, github_pat_123456, AIzaABCDE01234567, eyJhbGciOiJ9.eyJzdWIiOiIxIn0.signature"
+    #expect(ClipboardContextFilter.text(from: [notes]) ==
+      "登录码 ⟪验证码⟫，请拨 ⟪电话号码⟫，卡 ⟪银行卡号⟫，身份证 ⟪身份证号⟫。")
+    #expect(ClipboardContextFilter.text(from: [keys]) == Array(repeating: "⟪密钥⟫", count: 5).joined(separator: ", "))
+    let url = "https://example.com/123456?q=9000"
+    #expect(ClipboardContextFilter.text(from: [url]) == url)
+    #expect(ClipboardContextFilter.text(from: ["\(url)&key=sk-sampleKEY12", "1234"]) ==
+      "\(url)&key=⟪密钥⟫\n\n⟪验证码⟫")
+    #expect(ClipboardContextFilter.text(from: ["before\n-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nafter"])
+      == "before\n⟪密钥⟫\nafter")
   }
 
-  @Test func keepsSingleDeduplicatedBoundedText() {
-    #expect(ClipboardContextFilter.text(from: ["first", "second"]) == nil)
-    #expect(ClipboardContextFilter.text(from: ["  测试\t项目\n测试 项目\n  notes\u{0000} "]) == "测试 项目\nnotes")
+  @Test func mergesSelectedTextAndBoundsOutput() {
+    #expect(ClipboardContextFilter.text(from: ["first", "second"]) == "first\n\nsecond")
+    #expect(ClipboardContextFilter.text(from: ["   "]) == nil)
     let long = String(repeating: "字", count: 3_001)
     #expect(ClipboardContextFilter.text(from: [long])?.count == 2_400)
-    #expect(ClipboardContextFilter.text(from: [long + "\nsk-validSensitiveKey"]) == nil)
-  }
-
-  @Test func expiryUsesMonotonicTime() {
-    let value = ClipboardContext(text: "Notes for product demo", uptime: 100)
-    #expect(value.remaining(at: 100) == 60)
-    #expect(value.remaining(at: 159) == 1)
-    #expect(value.remaining(at: 160) == nil)
-    #expect(value.remaining(at: 99) == nil)
+    let prefix = String(repeating: "字", count: 2_395)
+    #expect(ClipboardContextFilter.text(from: [prefix + " sk-validSensitiveKey"]) == prefix + " ")
   }
 
   @Test func layersFollowOnlyReceiptAndVerifiedBoundaries() {

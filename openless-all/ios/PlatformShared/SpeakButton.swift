@@ -22,7 +22,12 @@ final class SpeakButton: UIControl {
   enum Presentation { case standard, video, helpWrite }
   var presentation: Presentation = .standard
   /// The owner supplies page visibility; off-page controls must not keep animating.
-  var presentationIsVisible = true { didSet { updateProcessingAnimation() } }
+  var presentationIsVisible = true {
+    didSet {
+      updateProcessingAnimation()
+      updateWaveAnimation()
+    }
+  }
   private var renderedPresentation: Presentation = .standard
   private let processingFill = CALayer()
   private var processingFillStarted = false
@@ -35,7 +40,6 @@ final class SpeakButton: UIControl {
   private let label = UILabel()
   private let waves = UIStackView()
   private var bars: [UIView] = []
-  private var barHeights: [NSLayoutConstraint] = []
   private var width: NSLayoutConstraint!
   private var height: NSLayoutConstraint!
   private var imageWidth: NSLayoutConstraint!
@@ -47,7 +51,19 @@ final class SpeakButton: UIControl {
   private var gesture = VoiceGesture()
   private var holdTimer: Timer?
   private var animator: UIViewPropertyAnimator?
-  private var levels = [CGFloat](repeating: 0, count: 7)
+  private static let barProfile: [CGFloat] = [0.45, 0.7, 0.9, 1, 0.9, 0.7, 0.45]
+  private var waveSamples = [CGFloat](repeating: 0, count: 7)
+  private var drawnLevels = [CGFloat](repeating: 0, count: 7)
+  private var waveLink: CADisplayLink?
+
+  @MainActor private final class WaveFrameTarget: NSObject {
+    weak var button: SpeakButton?
+
+    @objc func frame(_ link: CADisplayLink) {
+      guard let button else { link.invalidate(); return }
+      button.drawWave(link)
+    }
+  }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -109,11 +125,10 @@ final class SpeakButton: UIControl {
     for _ in 0..<7 {
       let bar = UIView()
       bar.layer.cornerRadius = 2
-      let barHeight = bar.heightAnchor.constraint(equalToConstant: 4)
+      bar.heightAnchor.constraint(equalToConstant: 49).isActive = true
       bar.widthAnchor.constraint(equalToConstant: 5).isActive = true
-      barHeight.isActive = true
+      bar.layer.transform = CATransform3DMakeScale(1, 5.0 / 49, 1)
       bars.append(bar)
-      barHeights.append(barHeight)
       waves.addArrangedSubview(bar)
     }
     imageWidth = image.widthAnchor.constraint(equalToConstant: 20)
@@ -153,7 +168,6 @@ final class SpeakButton: UIControl {
     let presentationChanged = renderedPresentation != presentation
     renderedPresentation = presentation
     let level = level.isFinite ? min(1, max(0, level)) : 0
-    if changed { levels = [CGFloat](repeating: 0, count: 7) }
     let localizer = InterfaceLocalizer(language: interfaceLanguage)
     idleTitle.text = localizer.text(idleLabel)
     idleTitle.isHidden = compact || presentation != .standard
@@ -217,29 +231,55 @@ final class SpeakButton: UIControl {
       }
     }
     if recording { updateRecordingLevel(level) }
-    else { ring.transform = .identity }
+    else if changed {
+      updateWaveAnimation()
+      waveSamples = [CGFloat](repeating: 0, count: bars.count)
+      drawLevels(toward: waveSamples, fraction: 1)
+    }
     updateProcessingAnimation(completed: changed && (previousPhase == .processing || previousPhase == .awaitingInsertion)
       && (phase == .ready || phase == .done))
   }
 
   func updateRecordingLevel(_ level: Float) {
     guard phase == .recording else { return }
-    let amplitude = CGFloat(VoiceWaveform.amplitude(rms: level))
-    let reduceMotion = UIAccessibility.isReduceMotionEnabled
-    let ringScale = reduceMotion ? 1 : 1 + amplitude * 0.12
-    ring.transform = CGAffineTransform(scaleX: ringScale, y: ringScale)
-    levels.removeFirst()
-    levels.append(amplitude)
-    let profile: [CGFloat] = [0.45, 0.7, 0.9, 1, 0.9, 0.7, 0.45]
-    for (index, constraint) in barHeights.enumerated() {
-      constraint.constant = 5 + levels[index] * 44 * profile[index]
+    waveSamples.removeFirst()
+    waveSamples.append(CGFloat(VoiceWaveform.amplitude(rms: level)))
+    updateWaveAnimation()
+  }
+
+  private func updateWaveAnimation() {
+    guard phase == .recording, isAnimationVisible, !UIAccessibility.isReduceMotionEnabled else {
+      waveLink?.invalidate()
+      waveLink = nil
+      if phase == .recording { drawLevels(toward: [CGFloat](repeating: 0, count: bars.count), fraction: 1) }
+      return
     }
-    if reduceMotion { waves.layoutIfNeeded() }
-    else {
-      UIView.animate(withDuration: 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-        self.waves.layoutIfNeeded()
-      }
+    guard waveLink == nil else { return }
+    let target = WaveFrameTarget()
+    target.button = self
+    let link = CADisplayLink(target: target, selector: #selector(WaveFrameTarget.frame(_:)))
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+    link.add(to: .main, forMode: .common)
+    waveLink = link
+  }
+
+  private func drawWave(_ link: CADisplayLink) {
+    guard isAnimationVisible else { updateWaveAnimation(); return }
+    let fraction = CGFloat(VoiceWaveform.damping(frameSeconds: link.targetTimestamp - link.timestamp))
+    drawLevels(toward: waveSamples, fraction: fraction)
+  }
+
+  private func drawLevels(toward samples: [CGFloat], fraction: CGFloat) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for (index, bar) in bars.enumerated() {
+      drawnLevels[index] += (samples[index] - drawnLevels[index]) * fraction
+      let height = 5 + drawnLevels[index] * 44 * Self.barProfile[index]
+      bar.layer.transform = CATransform3DMakeScale(1, height / 49, 1)
     }
+    let ringScale = 1 + (drawnLevels.last ?? 0) * 0.12
+    ring.layer.transform = CATransform3DMakeScale(ringScale, ringScale, 1)
+    CATransaction.commit()
   }
 
   override func layoutSubviews() {
@@ -279,28 +319,37 @@ final class SpeakButton: UIControl {
     }
     resetProcessingFill()
     updateProcessingAnimation()
+    updateWaveAnimation()
   }
   @objc private func windowVisibilityChanged(_ notification: Notification) {
     guard let changed = notification.object as? UIWindow, changed === window else { return }
     updateProcessingAnimation()
+    updateWaveAnimation()
   }
   @objc private func applicationWillResignActive() {
     applicationIsActive = false
     updateProcessingAnimation()
+    updateWaveAnimation()
   }
   @objc private func applicationDidBecomeActive() {
     applicationIsActive = true
     updateProcessingAnimation()
+    updateWaveAnimation()
   }
-  private func updateProcessingAnimation(completed: Bool = false) {
-    var visible = presentationIsVisible && applicationIsActive && window != nil
-      && window?.windowScene?.activationState != .background
+
+  private var isAnimationVisible: Bool {
+    guard presentationIsVisible, applicationIsActive, let window,
+      window.windowScene?.activationState != .background else { return false }
     var ancestor: UIView? = self
     while let current = ancestor {
-      visible = visible && !current.isHidden && current.alpha > 0
+      if current.isHidden || current.alpha <= 0 { return false }
       ancestor = current.superview
     }
-    guard visible, shape.bounds.width > 0 else {
+    return true
+  }
+
+  private func updateProcessingAnimation(completed: Bool = false) {
+    guard isAnimationVisible, shape.bounds.width > 0 else {
       resetProcessingFill()
       return
     }
@@ -361,7 +410,10 @@ final class SpeakButton: UIControl {
     processingFill.isHidden = true
   }
   override var isHidden: Bool {
-    didSet { updateProcessingAnimation() }
+    didSet {
+      updateProcessingAnimation()
+      updateWaveAnimation()
+    }
   }
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
@@ -463,6 +515,7 @@ final class SpeakButton: UIControl {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     updateProcessingAnimation()
+    updateWaveAnimation()
     if window == nil {
       unavailablePress = false
       holdTimer?.invalidate()

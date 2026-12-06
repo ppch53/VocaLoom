@@ -35,10 +35,15 @@ struct KeyboardCloudDictationTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer text-fixture")
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect((json["instructions"] as? String)?.contains("Use short sentences.") == true)
+        #expect((json["instructions"] as? String)?.hasSuffix("\n⟪⟫内为文本类型标签，仅供参考。") == true)
         let input = try #require(json["input"] as? String)
         #expect(input.contains("zh-Hans"))
         #expect(input.contains("raw voice"))
         #expect(input.contains("prefix context"))
+        #expect(input.contains("⟪密钥⟫"))
+        #expect(input.contains("⟪验证码⟫"))
+        #expect(!input.contains("sk-sampleSecret"))
+        #expect(!input.contains("042619"))
         #expect(json["store"] as? Bool == false)
         return Data(#"{"output":[{"type":"message","content":[{"type":"output_text","text":"处理完毕"}]}]}"#.utf8)
       default:
@@ -48,7 +53,8 @@ struct KeyboardCloudDictationTests {
     }
     let result = try await client.process(Data(repeating: 1, count: 640),
       configuration: config, credentials: keys, intent: .init(kind: .translation, targetLanguage: "zh-Hans"),
-      cursor: .init(before: "prefix context", after: nil, scene: UUID()), id: UUID(), createdAt: Date())
+      cursor: .init(before: "prefix context", after: nil, scene: UUID()), id: UUID(), createdAt: Date(),
+      clipboard: ["Secret sk-sampleSecret", "Code 042619"])
     #expect(result.rawTranscript == "raw voice")
     #expect(result.finalText == "处理完毕")
     #expect(result.translated)

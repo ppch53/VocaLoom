@@ -54,6 +54,7 @@ final class AppController: ObservableObject {
   @Published var clipboardContextEnabled = UserDefaults.standard.bool(forKey: "ol.ios.clipboardContextEnabled") {
     didSet {
       UserDefaults.standard.set(clipboardContextEnabled, forKey: "ol.ios.clipboardContextEnabled")
+      clipboardHistorySettings.contextEnabled = clipboardContextEnabled
       if !clipboardContextEnabled {
         clearClipboardContext()
         if active?.hasClipboardContext == true { cancel() }
@@ -61,8 +62,15 @@ final class AppController: ObservableObject {
     }
   }
   @Published private(set) var clipboardContextNotice: String?
-  private var clipboardContext: ClipboardContext?
-  private var clipboardExpiryTask: Task<Void, Never>?
+  @Published var clipboardHistorySettings = ClipboardHistorySettings() {
+    didSet {
+      do {
+        try mailbox?.saveClipboardHistorySettings(clipboardHistorySettings)
+        SharedContainer.post(SharedContainer.stateNotification)
+      } catch { errorMessage = "无法保存剪贴板设置。" }
+    }
+  }
+  private var clipboardContext: String?
   private var contextReceiver: VolatileKeyboardContext.Receiver<VolatileKeyboardContext.Packet>?
   private struct LearningRoute {
     let session: UUID
@@ -194,6 +202,9 @@ final class AppController: ObservableObject {
     }
     do {
       mailbox = try SharedContainer.openMailbox()
+      var storedClipboardSettings = mailbox?.clipboardHistorySettings() ?? ClipboardHistorySettings()
+      storedClipboardSettings.contextEnabled = clipboardContextEnabled
+      clipboardHistorySettings = storedClipboardSettings
       contextReceiver = VolatileKeyboardContext.Receiver<VolatileKeyboardContext.Packet>()
       groupAvailable = true
       if let saved = try mailbox?.value(
@@ -579,22 +590,16 @@ final class AppController: ObservableObject {
     guard clipboardContextEnabled, inForeground, active == nil else { return }
     clearClipboardContext()
     guard let text = ClipboardContextFilter.text(from: items) else {
-      clipboardContextNotice = "已忽略敏感或无效的剪贴板内容。"
+      clipboardContextNotice = "剪贴板里没有可用的文本。"
       return
     }
-    clipboardContext = ClipboardContext(text: text, uptime: ProcessInfo.processInfo.systemUptime)
+    clipboardContext = text
     clipboardContextNotice = "已添加剪贴板上下文，仅用于下一次听写。"
-    clipboardExpiryTask = Task { [weak self] in
-      do { try await Task.sleep(for: .seconds(60)) } catch { return }
-      self?.clearClipboardContext()
-    }
   }
 
   func clearClipboardContext() {
     clipboardContext = nil
     clipboardContextNotice = nil
-    clipboardExpiryTask?.cancel()
-    clipboardExpiryTask = nil
   }
 
   /// Invoked only by the system's user-operated recording control. The intent
@@ -745,6 +750,9 @@ final class AppController: ObservableObject {
       if preferences.cursorContextEnabled, let cursor = packet.cursor {
         context["cursor"] = ["before": cursor.before, "after": cursor.after, "scene": cursor.scene.uuidString]
       }
+      if clipboardContextEnabled, let clipboard = packet.clipboard {
+        context["clipboard"] = ["text": clipboard]
+      }
       if preferences.returnEditLearning, let edit = packet.returnEdit, let endpoint = packet.replyEndpoint,
         let receipt = try? mailbox?.insertion(edit.receipt), receipt.state == .submitted,
         receipt.target.documentID == target.documentID, receipt.text == edit.original,
@@ -755,8 +763,8 @@ final class AppController: ObservableObject {
       }
     }
     if clipboardContextEnabled, inForeground, target == nil, command == nil, activation == nil,
-      let clipboardContext, let remaining = clipboardContext.remaining(at: ProcessInfo.processInfo.systemUptime) {
-      context["clipboard"] = ["text": clipboardContext.text, "validForMs": Int(remaining * 1_000)]
+      let clipboardContext {
+      context["clipboard"] = ["text": clipboardContext]
       clearClipboardContext()
     }
     active = ActiveSession(client: client, target: target, language: language, voiceStart: frozenStart,

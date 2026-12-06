@@ -42,6 +42,7 @@ enum SharedContainer {
   static var commandsNotification: String { identifier + ".commands.v2" }
   static var stateNotification: String { identifier + ".state.v2" }
   static var keyboardHistoryNotification: String { identifier + ".keyboard-history.v1" }
+  static var clipboardHistoryNotification: String { identifier + ".clipboard-history.v1" }
   static func openMailbox() throws -> Mailbox {
     guard let location = location() else {
       logger.error("No authorized shared container for \(Bundle.main.bundleIdentifier ?? "unknown", privacy: .public)")

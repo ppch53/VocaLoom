@@ -1,48 +1,64 @@
 import Foundation
 
-/// The pending paste belongs to one recording and expires based on monotonic time.
-public struct ClipboardContext: Equatable, Sendable {
-  public let text: String
-  public let expiresAt: TimeInterval
-
-  public init(text: String, uptime: TimeInterval) {
-    self.text = text
-    self.expiresAt = uptime + 60
-  }
-
-  public func remaining(at uptime: TimeInterval) -> TimeInterval? {
-    let remaining = expiresAt - uptime
-    return remaining > 0 && remaining <= 60 ? remaining : nil
-  }
-}
-
 public enum ClipboardContextFilter {
   public static let limit = 2_400
+  public static let prompt = "⟪⟫内为文本类型标签，仅供参考。"
 
-  public static func text(from items: [String]) -> String? {
-    guard items.count == 1, let input = items.first, input.utf8.count <= 256 * 1024 else { return nil }
-    var seen = Set<String>()
-    let lines = input.components(separatedBy: .newlines).compactMap { line -> String? in
-      let visible = line.unicodeScalars.filter { $0 == "\t" || !CharacterSet.controlCharacters.contains($0) }
-      let normalized = String(String.UnicodeScalarView(visible)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      return !normalized.isEmpty && seen.insert(normalized).inserted ? normalized : nil
+  private static let keys = expression(
+    #"(?is)-----BEGIN [^\r\n-]*PRIVATE KEY-----.*?(?:-----END [^\r\n-]*PRIVATE KEY-----|\z)|(?<![A-Za-z0-9_])(?:(?:sk-|ghp_|github_pat_|AIza)[A-Za-z0-9_-]{4,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)"#
+  )
+  private static let urls = expression(#"(?i)(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>\p{Han}]+"#)
+  private static let numbers: [(NSRegularExpression, String)] = [
+    (expression(#"(?<![0-9])[1-9][0-9]{5}(?:18|19|20)[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])[0-9]{3}[0-9Xx](?![A-Za-z0-9])"#), "⟪身份证号⟫"),
+    (expression(#"(?<![0-9])(?:(?:\+?86[ -]?)?1[3-9][0-9][ -]?[0-9]{4}[ -]?[0-9]{4}|(?:\(0[1-9][0-9]{1,2}\)[ -]?|0[1-9][0-9]{1,2}-)[1-9][0-9]{6,7}|(?:\+1[ -]?)?(?:\([2-9][0-9]{2}\)[ -]?|[2-9][0-9]{2}[ .-])[0-9]{3}[ .-][0-9]{4}|\+[1-9][0-9]{0,2}(?:[ -][0-9]{2,4}){2,4})(?![0-9])"#), "⟪电话号码⟫"),
+    (expression(#"(?<![A-Za-z0-9])(?:[0-9][ -]?){12,18}[0-9](?![A-Za-z0-9])"#), "⟪银行卡号⟫"),
+    (expression(#"(?<![A-Za-z0-9])[0-9]{4,8}(?![A-Za-z0-9])"#), "⟪验证码⟫")
+  ]
+
+  public static func text(from items: some Sequence<String>) -> String? {
+    var output = ""
+    for item in items where item.utf8.count <= ClipboardHistoryEntry.maximumTextBytes {
+      let input = item.replacingOccurrences(of: "\u{0000}", with: "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !input.isEmpty else { continue }
+      let redacted = redact(input)
+      if !output.isEmpty { output += "\n\n" }
+      output += redacted
+      if output.unicodeScalars.count >= limit { break }
     }
-    let text = lines.joined(separator: "\n")
-    guard !text.isEmpty, text.unicodeScalars.contains(where: CharacterSet.letters.contains),
-      !containsSensitiveText(text) else { return nil }
-    return String(text.unicodeScalars.prefix(limit))
+    var clipped = String(output.unicodeScalars.prefix(limit))
+    if clipped.unicodeScalars.count < output.unicodeScalars.count,
+      let opening = clipped.lastIndex(of: "⟪"), !clipped[opening...].contains("⟫") {
+      clipped.removeSubrange(opening...)
+    }
+    return clipped.isEmpty ? nil : clipped
   }
 
-  private static func containsSensitiveText(_ text: String) -> Bool {
-    let patterns = [
-      #"^\d{4,8}$"#,
-      #"(?i)(?:\bsk-|\bghp_|\bgithub_pat_|\bAIza)[A-Za-z0-9_-]{4,}"#,
-      #"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"#,
-      #"(?i)-----BEGIN"#,
-      #"(?<![0-9])(?:[0-9][ -]?){12,18}[0-9](?![0-9])"#,
-      #"(?i)^(?:[a-z][a-z0-9+.-]*://|www\.)\S+$"#
-    ]
-    return patterns.contains { text.range(of: $0, options: .regularExpression) != nil }
+  private static func redact(_ text: String) -> String {
+    let range = NSRange(text.startIndex..., in: text)
+    var replacements = keys.matches(in: text, range: range).map { ($0.range, "⟪密钥⟫") }
+    var protected = IndexSet()
+    for occupied in replacements.map(\.0) + urls.matches(in: text, range: range).map(\.range) {
+      protected.insert(integersIn: occupied.location..<NSMaxRange(occupied))
+    }
+    for (pattern, label) in numbers {
+      for match in pattern.matches(in: text, range: range) {
+        let indices = match.range.location..<NSMaxRange(match.range)
+        guard !protected.intersects(integersIn: indices) else { continue }
+        protected.insert(integersIn: indices)
+        replacements.append((match.range, label))
+      }
+    }
+    let result = NSMutableString(string: text)
+    for (range, label) in replacements.sorted(by: { $0.0.location > $1.0.location }) {
+      result.replaceCharacters(in: range, with: label)
+    }
+    return result as String
+  }
+
+  private static func expression(_ pattern: String) -> NSRegularExpression {
+    // All expressions are fixed and covered by the filter tests.
+    try! NSRegularExpression(pattern: pattern)
   }
 }
 

@@ -88,6 +88,7 @@
 		B35BEDB7EAC8EF4C3DDF816E /* HistoryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77A3D7AAF163B3077C02C50B /* HistoryModels.swift */; };
 		B4D562A6994C7F41202CCCAF /* NativeTrialEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81BF052A4409B56CE16FA989 /* NativeTrialEditor.swift */; };
 		BBC057DB4F3658B7D8467EC1 /* SpaceVoiceOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0D4FB05EEACAD442691A4F /* SpaceVoiceOverlay.swift */; };
+		BDB5A3FD8837D8BF3EFE1738 /* KeyboardClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1BBF821576460F164542F47 /* KeyboardClipboard.swift */; };
 		BECF5B1EE57940005975FD07 /* AccountSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8E618D45BDFFEF1028BC67E /* AccountSettingsTests.swift */; };
 		C111BA82D10CFD1BBCFA5AF2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 21F1DF67701283C8F859156D /* PrivacyInfo.xcprivacy */; };
 		C207E8919B4442FA7D8E9BD6 /* PiPConstructionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80277E80D25C94EA46FFFD5B /* PiPConstructionTests.swift */; };
@@ -274,6 +275,7 @@
 		EB4916026AAEF4882173D039 /* AppDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDesign.swift; sourceTree = "<group>"; };
 		EC1B03C2F85D1DB1672DFE92 /* SharedContainerResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedContainerResolutionTests.swift; sourceTree = "<group>"; };
 		EC94A641EF0381B0D08952C1 /* BridgingHeader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BridgingHeader.h; sourceTree = "<group>"; };
+		F1BBF821576460F164542F47 /* KeyboardClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardClipboard.swift; sourceTree = "<group>"; };
 		F1ECB1C81E1CE7752D0A9A56 /* ProductDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductDock.swift; sourceTree = "<group>"; };
 		F30598EF32529AA47C1A1FB4 /* NativeSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSearchField.swift; sourceTree = "<group>"; };
 		F30882217EBFD6B6A5F4A478 /* BridgingHeader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BridgingHeader.h; sourceTree = "<group>"; };
@@ -482,6 +484,7 @@
 			isa = PBXGroup;
 			children = (
 				B823D4CCC77AA310DE93846E /* BridgingHeader.h */,
+				F1BBF821576460F164542F47 /* KeyboardClipboard.swift */,
 				66C92225DB913F4D01BC4B7F /* KeyboardHostApplication.h */,
 				0F72F0A97A408641E0975F1D /* KeyboardHostApplication.m */,
 				3F427D939CD71CFF15EC6B01 /* KeyboardOpenURLBridge.swift */,
@@ -806,6 +809,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BDB5A3FD8837D8BF3EFE1738 /* KeyboardClipboard.swift in Sources */,
 				9DA06F3C08BB5C883220A4AA /* KeyboardDictationKeychain.swift in Sources */,
 				D02265090882B1CCA1AB821D /* KeyboardHostApplication.m in Sources */,
 				6C93747A1BA1A840072B3436 /* KeyboardOpenURLBridge.swift in Sources */,
