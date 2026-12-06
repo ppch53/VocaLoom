@@ -13,9 +13,11 @@ final class NoJumpAudioSession {
   private let permission: () -> Bool
   private let unlocked: () -> Bool
   private let foreground: () -> Bool
+  private let now: () -> TimeInterval
   private var observers: [NSObjectProtocol] = []
   private var activationGeneration: UUID?
   private var captureToken: UUID?
+  private var captureAcquiredAt: TimeInterval?
   private var playbackToken: UUID?
   private var releaseTask: Task<Void, Never>?
   private var releaseRevision = UUID()
@@ -48,9 +50,11 @@ final class NoJumpAudioSession {
     permission: @escaping () -> Bool = { MicrophoneAccess.isGranted },
     unlocked: @escaping () -> Bool = { UIApplication.shared.isProtectedDataAvailable },
     foreground: @escaping () -> Bool = { UIApplication.shared.applicationState == .active },
-    observeSystem: Bool = true) {
+    observeSystem: Bool = true,
+    now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
     self.driver = driver; self.permission = permission
     self.unlocked = unlocked; self.foreground = foreground
+    self.now = now
     if observeSystem { observeNotifications() }
   }
 
@@ -134,6 +138,7 @@ final class NoJumpAudioSession {
       ownsAudioSession = true
       preparingPiP = false
       let token = UUID(); captureToken = token
+      captureAcquiredAt = now()
       NSLog("OPENLESS_AUDIO_CAPTURE_ACQUIRE %@", diagnosticReport)
       return token
     } catch {
@@ -146,6 +151,7 @@ final class NoJumpAudioSession {
   func releaseCapture(_ token: UUID) {
     guard captureToken == token else { return }
     captureToken = nil
+    captureAcquiredAt = nil
     preparingPiP = false
     releaseIdleAudio()
     NSLog("OPENLESS_AUDIO_CAPTURE_RELEASE %@", diagnosticReport)
@@ -277,12 +283,13 @@ final class NoJumpAudioSession {
         // fresh, explicit keyboard request after this interruption has ended.
       }
     } else if name == AVAudioSession.routeChangeNotification {
-      let reason = route
-      if [AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
-        AVAudioSession.RouteChangeReason.newDeviceAvailable.rawValue,
-        AVAudioSession.RouteChangeReason.noSuitableRouteForCategory.rawValue].contains(reason ?? 0) {
-        // Idle output selection in another app must never reactivate our audio.
+      switch route.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:)) {
+      case .newDeviceAvailable?, .oldDeviceUnavailable?:
+        // setCategory/setActive can briefly report both sides of a route change.
+        if let captureAcquiredAt, now() - captureAcquiredAt < 2.5 { return }
         interruptCapture()
+      case .noSuitableRouteForCategory?: interruptCapture()
+      default: break
       }
     } else if #available(iOS 27, *), name == AVAudioSession.didBecomeInactiveNotification {
       if appDeactivation { return }

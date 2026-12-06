@@ -78,6 +78,8 @@ pub(crate) enum ControlAction {
         /// Provider-specific account names, restricted to the Core accounts below.
         #[serde(default)]
         credential_fields: HashMap<String, String>,
+        #[serde(default)]
+        activate: bool,
     },
     SetActive {
         kind: ProviderKind,
@@ -209,7 +211,7 @@ impl Host {
             ControlAction::AudioSettings | ControlAction::UpdateAudioSettings { .. } |
             ControlAction::AccountSync { .. } | ControlAction::VocabularyBridge { .. } | ControlAction::Library | ControlAction::SearchHistory { .. } | ControlAction::HistoryDetail { .. }
             | ControlAction::DeleteHistory { .. } | ControlAction::ClearLibraryHistory
-            | ControlAction::AudioAsset { .. } | ControlAction::Vocabulary { .. }
+            | ControlAction::AudioAsset { .. } | ControlAction::RepolishHistory { .. } | ControlAction::Vocabulary { .. }
             | ControlAction::AddVocabulary { .. } | ControlAction::RemoveVocabulary { .. }
             | ControlAction::UpdateVocabulary { .. } | ControlAction::SetVocabularyEnabled { .. }
             | ControlAction::VocabularyMaintenanceStatus | ControlAction::MaintainVocabulary
@@ -426,7 +428,7 @@ impl Host {
             }
             ControlAction::Library => {
                 let mut value = self.library_snapshot()?;
-                value["canPolish"] = json!(self.developer_mode && self.backend.get_credentials_status().await?.llm_configured);
+                value["canPolish"] = json!(self.backend.get_credentials_status().await?.llm_configured);
                 Ok(value)
             }
             ControlAction::SearchHistory { query } => self.search_history(&query),
@@ -542,6 +544,7 @@ impl Host {
                 model,
                 api_key,
                 credential_fields,
+                activate,
             } => {
                 if !supported(kind, &provider_type) {
                     return Err(error(
@@ -596,6 +599,9 @@ impl Host {
                             SecretValue::new(value),
                         )
                         .await?;
+                }
+                if activate {
+                    self.backend.set_active_provider(slot(kind), id.clone()).await?;
                 }
                 Ok(json!({"channelID":id}))
             }

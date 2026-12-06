@@ -28,10 +28,12 @@ import UIKit
   var unlocked = true
   var permission = true
   var pip = false
+  var time: TimeInterval = 0
   lazy var audio = NoJumpAudioSession(driver: driver,
     permission: { [unowned self] in self.permission },
     unlocked: { [unowned self] in self.unlocked },
-    foreground: { [unowned self] in self.foreground }, observeSystem: false)
+    foreground: { [unowned self] in self.foreground }, observeSystem: false,
+    now: { [unowned self] in self.time })
   init() { audio.isBackgroundCaptureAvailable = { [unowned self] in self.pip } }
 }
 
@@ -102,6 +104,37 @@ import UIKit
     }
     #expect(e.audio.isReady)
     #expect(e.driver.calls.isEmpty)
+  }
+
+  @Test func routeStabilizesBeforeDeviceChangesCanStopCapture() throws {
+    let e = AudioEnvironment()
+    let token = try e.audio.acquireCapture(admission: .foreground)
+    var interruptions = 0
+    e.audio.onInterruption = {
+      interruptions += 1
+      e.audio.releaseCapture(token)
+    }
+    e.time = 2.49
+    for reason in [AVAudioSession.RouteChangeReason.newDeviceAvailable, .oldDeviceUnavailable] {
+      e.audio.handle(Notification(name: AVAudioSession.routeChangeNotification,
+        userInfo: [AVAudioSessionRouteChangeReasonKey: reason.rawValue]))
+    }
+    #expect(interruptions == 0)
+    #expect(e.audio.ownsAudioSession)
+    e.time = 2.5
+    e.audio.handle(Notification(name: AVAudioSession.routeChangeNotification,
+      userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue]))
+    #expect(interruptions == 1)
+    #expect(!e.audio.ownsAudioSession)
+  }
+
+  @Test func missingRouteStillStopsNewlyStartedCapture() throws {
+    let e = AudioEnvironment()
+    let token = try e.audio.acquireCapture(admission: .foreground)
+    e.audio.onInterruption = { e.audio.releaseCapture(token) }
+    e.audio.handle(Notification(name: AVAudioSession.routeChangeNotification,
+      userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.noSuitableRouteForCategory.rawValue]))
+    #expect(!e.audio.ownsAudioSession)
   }
 
   @Test func pipStartupReleaseCannotDeactivateAnOngoingCapture() async throws {

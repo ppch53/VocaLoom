@@ -13,6 +13,19 @@ public enum AppGroupResolution {
     }
   }
 
+  public static func provisionedIdentifiers(fromMobileProvisionData data: Data) -> [String] {
+    // A provisioning profile is a CMS envelope around an XML property list.
+    // The list only supplies candidate names. The OS authorizes each container.
+    guard let start = data.range(of: Data("<plist".utf8)),
+      let end = data.range(of: Data("</plist>".utf8), in: start.upperBound..<data.endIndex),
+      let profile = try? PropertyListSerialization.propertyList(
+        from: data.subdata(in: start.lowerBound..<end.upperBound), options: [], format: nil),
+      let dictionary = profile as? [String: Any],
+      let entitlements = dictionary["Entitlements"] as? [String: Any]
+    else { return [] }
+    return entitlements["com.apple.security.application-groups"] as? [String] ?? []
+  }
+
   public static func candidates(configured: String, bundleIdentifier: String?,
     extensionPoint: String?, injected: [String] = []) -> [String] {
     var values = [configured]
@@ -30,7 +43,7 @@ public enum AppGroupResolution {
     }
     var seen = Set<String>()
     return (values + injected).filter { identifier in
-      !identifier.contains("$") && identifier.count > "group.".count
+      !identifier.contains("$") && !identifier.contains("*") && identifier.count > "group.".count
         && identifier.hasPrefix("group.") && seen.insert(identifier).inserted
     }
   }

@@ -24,7 +24,8 @@ final class SpeakButton: UIControl {
   /// The owner supplies page visibility; off-page controls must not keep animating.
   var presentationIsVisible = true { didSet { updateProcessingAnimation() } }
   private var renderedPresentation: Presentation = .standard
-  private let processingSweep = CAGradientLayer()
+  private let processingFill = CALayer()
+  private var processingFillStarted = false
   private var applicationIsActive = true
   private let ring = UIView()
   private let shape = UIView()
@@ -57,10 +58,9 @@ final class SpeakButton: UIControl {
     shape.translatesAutoresizingMaskIntoConstraints = false
     shape.layer.cornerRadius = 30
     shape.clipsToBounds = true
-    processingSweep.startPoint = CGPoint(x: 0, y: 0.5)
-    processingSweep.endPoint = CGPoint(x: 1, y: 0.5)
-    processingSweep.isHidden = true
-    shape.layer.addSublayer(processingSweep)
+    processingFill.anchorPoint = CGPoint(x: 0, y: 0.5)
+    processingFill.isHidden = true
+    shape.layer.insertSublayer(processingFill, at: 0)
     NotificationCenter.default.addObserver(self, selector: #selector(reduceMotionChanged),
       name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     for name in [UIWindow.didBecomeVisibleNotification, UIWindow.didBecomeHiddenNotification] {
@@ -148,7 +148,8 @@ final class SpeakButton: UIControl {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   func configure(phase: VoicePhase, level: Float, available: Bool, idleLabel: String = "开始说话") {
-    let changed = self.phase != phase
+    let previousPhase = self.phase
+    let changed = previousPhase != phase
     let presentationChanged = renderedPresentation != presentation
     renderedPresentation = presentation
     let level = level.isFinite ? min(1, max(0, level)) : 0
@@ -233,17 +234,18 @@ final class SpeakButton: UIControl {
         ) { self.waves.layoutIfNeeded() }
       }
     }
-    updateProcessingAnimation()
+    updateProcessingAnimation(completed: changed && (previousPhase == .processing || previousPhase == .awaitingInsertion)
+      && (phase == .ready || phase == .done))
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    processingSweep.frame = shape.bounds
-    processingSweep.colors = [UIColor.clear.cgColor,
-      UIColor.systemBackground.withAlphaComponent(0.24).resolvedColor(with: traitCollection).cgColor,
-      UIColor.clear.cgColor]
+    processingFill.bounds = shape.bounds
+    processingFill.position = CGPoint(x: shape.bounds.minX, y: shape.bounds.midY)
+    processingFill.backgroundColor = UIColor.systemGray.withAlphaComponent(0.46)
+      .resolvedColor(with: traitCollection).cgColor
     CATransaction.commit()
     if presentation == .helpWrite {
       accessibilityPath = UIBezierPath(ovalIn: UIAccessibility.convertToScreenCoordinates(shape.frame, in: self))
@@ -271,6 +273,7 @@ final class SpeakButton: UIControl {
       animator = nil
       ring.transform = .identity
     }
+    resetProcessingFill()
     updateProcessingAnimation()
   }
   @objc private func windowVisibilityChanged(_ notification: Notification) {
@@ -285,29 +288,73 @@ final class SpeakButton: UIControl {
     applicationIsActive = true
     updateProcessingAnimation()
   }
-  private func updateProcessingAnimation() {
-    // Never animate an idle, hidden, offscreen, detached or reduced-motion view.
+  private func updateProcessingAnimation(completed: Bool = false) {
     var visible = presentationIsVisible && applicationIsActive && window != nil
+      && window?.windowScene?.activationState != .background
     var ancestor: UIView? = self
     while let current = ancestor {
       visible = visible && !current.isHidden && current.alpha > 0
       ancestor = current.superview
     }
-    let animate = visible && presentation != .standard && phase == .processing
-      && !UIAccessibility.isReduceMotionEnabled
-    processingSweep.isHidden = !animate
-    guard animate else {
-      processingSweep.removeAnimation(forKey: "openless.processingSweep")
+    guard visible, shape.bounds.width > 0 else {
+      resetProcessingFill()
       return
     }
-    guard shape.bounds.width > 0,
-      processingSweep.animation(forKey: "openless.processingSweep") == nil else { return }
-    let animation = CABasicAnimation(keyPath: "transform.translation.x")
-    animation.fromValue = -shape.bounds.width
-    animation.toValue = shape.bounds.width
-    animation.duration = 1.35
-    animation.repeatCount = .infinity
-    processingSweep.add(animation, forKey: "openless.processingSweep")
+    let reduceMotion = UIAccessibility.isReduceMotionEnabled
+    if phase == .processing || (phase == .awaitingInsertion && processingFillStarted) {
+      if reduceMotion {
+        processingFill.removeAllAnimations()
+        setProcessingFill(scale: 0.65, opacity: 0.8)
+      } else if !processingFillStarted {
+        let animation = CAKeyframeAnimation(keyPath: "transform.scale.x")
+        animation.values = [0, 0.65, 0.92]
+        animation.keyTimes = [0, 0.125, 1]
+        animation.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .linear)]
+        animation.duration = 12
+        setProcessingFill(scale: 0.92, opacity: 1)
+        processingFill.add(animation, forKey: "progress")
+      }
+      processingFillStarted = true
+    } else if completed && processingFillStarted && !reduceMotion {
+      let visibleScale = processingFill.presentation()?.transform.m11 ?? processingFill.transform.m11
+      processingFill.removeAllAnimations()
+      processingFillStarted = false
+      let fill = CABasicAnimation(keyPath: "transform.scale.x")
+      fill.fromValue = visibleScale
+      fill.toValue = 1
+      fill.duration = 0.15
+      fill.fillMode = .forwards
+      fill.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      let fade = CABasicAnimation(keyPath: "opacity")
+      fade.fromValue = 1
+      fade.toValue = 0
+      fade.beginTime = 0.15
+      fade.duration = 0.20
+      fade.fillMode = .backwards
+      let finish = CAAnimationGroup()
+      finish.animations = [fill, fade]
+      finish.duration = 0.35
+      setProcessingFill(scale: 1, opacity: 0)
+      processingFill.add(finish, forKey: "completion")
+    } else if reduceMotion || (phase != .ready && phase != .done)
+      || processingFill.animation(forKey: "completion") == nil {
+      resetProcessingFill()
+    }
+  }
+
+  private func setProcessingFill(scale: CGFloat, opacity: Float) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    processingFill.isHidden = false
+    processingFill.opacity = opacity
+    processingFill.transform = CATransform3DMakeScale(scale, 1, 1)
+    CATransaction.commit()
+  }
+
+  private func resetProcessingFill() {
+    processingFillStarted = false
+    processingFill.removeAllAnimations()
+    processingFill.isHidden = true
   }
   override var isHidden: Bool {
     didSet { updateProcessingAnimation() }

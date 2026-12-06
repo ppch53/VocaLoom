@@ -23,10 +23,10 @@ import Testing
     let model = AccountSettings(request: { call in
       let request = try #require(call["request"] as? [String: Any])
       #expect(request["command"] as? String == "prepareEnable")
-      #expect(request["confirmedLocalCutover"] as? Bool == true)
+      #expect(request["confirmedLocalCutover"] == nil)
       return Data(#"{"nextStep":"restore_review","status":{"enabled":false,"keyState":"unlocked","syncState":"conflict","remoteRevision":"7","hasCloudSnapshot":true,"serviceOrigin":"https://scoped.example"}}"#.utf8)
     })
-    await model.performSync("prepareEnable", parameters: ["confirmedLocalCutover": true])
+    await model.performSync("prepareEnable")
     #expect(model.syncStep == "restore_review")
     #expect(model.syncStatus?.enabled == false)
     #expect(model.syncStatus?.remoteRevision == "7")

@@ -160,6 +160,20 @@ private struct HistoryDetailView: View {
               .font(.caption).foregroundStyle(.secondary)
             if let duration = entry.durationMs { Text(HistoryFormatting.duration(duration)).font(.caption).foregroundStyle(.secondary) }
           }
+          if let explanation = entry.failureExplanation, let code = entry.errorCode {
+            VStack(alignment: .leading, spacing: 8) {
+              Text("失败详情").font(.subheadline.weight(.semibold))
+              Text(LocalizedStringKey(explanation)).font(.footnote)
+              Text(verbatim: code).font(.caption.monospaced()).foregroundStyle(.secondary)
+              if let asr = providerSummary(entry.asrProvider, model: entry.asrModel) {
+                LabeledContent("语音识别") { Text(verbatim: asr) }
+              }
+              if let llm = providerSummary(entry.llmProvider, model: entry.llmModel) {
+                LabeledContent("文字处理") { Text(verbatim: llm) }
+              }
+            }.frame(maxWidth: .infinity, alignment: .leading).productCard()
+              .accessibilityIdentifier("historyFailureDetails")
+          }
           if !entry.finalText.isEmpty { textCard("处理结果", text: entry.finalText, id: "historyFinalText") }
           if !entry.originalText.isEmpty { textCard("识别原文", text: entry.originalText, id: "historyOriginalText") }
           if entry.finalText.isEmpty && entry.originalText.isEmpty {
@@ -179,7 +193,7 @@ private struct HistoryDetailView: View {
                 }
                   .disabled(locked).accessibilityIdentifier("historyExportAudio")
               }
-              if player.error != nil { Text("录音暂时无法播放。").font(.footnote).foregroundStyle(.secondary) }
+              if let error = player.error { Text(verbatim: error).font(.footnote).foregroundStyle(.secondary) }
             }.frame(maxWidth: .infinity, alignment: .leading).productCard()
           }
           if !entry.rawTranscript.isEmpty {
@@ -201,8 +215,8 @@ private struct HistoryDetailView: View {
           Button("删除记录", role: .destructive) { confirmDelete = true }
             .frame(minHeight: 44).disabled(locked).accessibilityIdentifier("historyDelete")
         } else if failure == nil { ProgressView("正在读取原文…") }
-        if failure != nil {
-          Label("操作未完成，请稍后重试。", systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.secondary)
+        if let failure {
+          Text(verbatim: failure).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
         }
       }.padding(20)
     }.background(AppDesign.canvas).navigationTitle("记录详情").navigationBarTitleDisplayMode(.inline)
@@ -224,6 +238,11 @@ private struct HistoryDetailView: View {
       }
       .onChange(of: controller.snapshot.phase) { phase in if phase.isBusy { player.stop() } }
       .onDisappear { player.stop(); rewriteTask?.cancel() }
+  }
+
+  private func providerSummary(_ provider: String?, model: String?) -> String? {
+    let parts = [provider, model].compactMap { $0 }.filter { !$0.isEmpty }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
   }
   private func textCard(_ title: String, text: String, id: String) -> some View {
     VStack(alignment: .leading, spacing: 14) {

@@ -36,6 +36,19 @@ struct CoreHistoryEntry: Decodable, Identifiable {
     default: "未完成"
     }
   }
+  var failureExplanation: String? {
+    switch errorCode {
+    case nil, "cancelled": nil
+    case "recording": "录音会话结束前未收到完成状态。"
+    case "recordingFailed": "麦克风采集失败。请检查权限和音频设备。"
+    case "interrupted": "录音被音频设备或系统会话中断。"
+    case "transcribeFailed": "语音转写服务未能完成请求。请检查模型协议、接口和网络。"
+    case "emptyTranscript": "转写服务没有返回可用文字。"
+    case "polishFailed": "文字模型未能完成润色。已保留转写原文。"
+    case "insertFailed": "无法将结果交付给原输入框。"
+    default: "处理未完成。下方显示记录中的错误代码。"
+    }
+  }
 }
 struct CoreActivityDay: Decodable, Identifiable {
   let date: String

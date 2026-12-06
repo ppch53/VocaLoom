@@ -8,6 +8,9 @@ struct HomeView: View {
   @State private var copied = false
 
   private var phase: VoicePhase { controller.snapshot.phase }
+  private var canRecord: Bool {
+    controller.coreReady && controller.cloudVoiceConfigured && !controller.restarting
+  }
   private var stateTitle: LocalizedStringKey {
     if controller.preparing { return "正在准备语音" }
     return switch phase {
@@ -16,7 +19,8 @@ struct HomeView: View {
     case .processing: "正在处理…"
     case .awaitingInsertion: "正在输入"
     case .done: "转写完成"
-    default: controller.speechPrepared ? "可以开始了" : "先设置语音"
+    case .error: "录音出错"
+    default: canRecord ? "可以开始了" : "先设置语音"
     }
   }
   private var hint: LocalizedStringKey {
@@ -24,7 +28,8 @@ struct HomeView: View {
     case .starting: "还没开始录音，现在仍可取消。"
     case .recording: "轻点结束；按住说话时，松手结束、移出取消。"
     case .processing, .awaitingInsertion: "麦克风已释放，请稍候。"
-    default: controller.speechPrepared ? "轻点开始，再点结束。也可以按住说话。" : "首次使用？打开设置指南，确认麦克风权限并配置云端模型。"
+    case .error: "请查看下方错误详情。"
+    default: canRecord ? "轻点开始，再点结束。也可以按住说话。" : "请先配置云端语音服务。"
     }
   }
   private var output: String {
@@ -37,7 +42,7 @@ struct HomeView: View {
 
   private var recording: Bool { phase == .recording }
   private var levelScale: CGFloat { reduceMotion || !recording ? 1 : 1 + 0.12 * CGFloat(min(1, max(0, controller.snapshot.level))) }
-  private var statusColor: Color { recording ? AppDesign.danger : controller.speechPrepared ? AppDesign.accent : Color.secondary.opacity(0.45) }
+  private var statusColor: Color { recording || phase == .error ? AppDesign.danger : canRecord ? AppDesign.accent : Color.secondary.opacity(0.45) }
 
   /// Primary action first: state, microphone control, hint and language live in one card.
   private var voiceCard: some View {
@@ -57,9 +62,10 @@ struct HomeView: View {
         }
       }.frame(minHeight: 44)
       ZStack {
-        if controller.speechPrepared {
+        if canRecord || phase.isBusy {
           NativeSpeakControl(
-            phase: phase, level: controller.snapshot.level, enabled: controller.coreReady,
+            phase: phase == .inactive ? .ready : phase, level: controller.snapshot.level,
+            enabled: canRecord && (!controller.preparing || phase == .starting),
             onAction: { action in
               switch action {
               case .start: controller.start()
@@ -68,34 +74,8 @@ struct HomeView: View {
               }
             }
           ).frame(width: 230, height: 132)
-        } else if controller.coreReady && !controller.cloudVoiceConfigured {
-          NavigationLink {
-            DeveloperSettingsView(controller: controller)
-          } label: {
-            Label("云端服务与模型", systemImage: "cloud")
-              .font(.subheadline.weight(.semibold))
-              .padding(.horizontal, 22).padding(.vertical, 17)
-              .foregroundStyle(Color(uiColor: .systemBackground))
-              .background(.primary, in: Capsule())
-          }.buttonStyle(PressFeedbackStyle())
-            .accessibilityIdentifier("configureCloudVoice")
-        } else {
-          Button {
-            Task { await controller.prepareSpeech() }
-          } label: {
-            HStack(spacing: 9) {
-              if controller.preparing { ProgressView().tint(Color(uiColor: .systemBackground)) }
-              else { Image(systemName: "mic.fill").font(.system(size: 21)) }
-              Text(controller.preparing ? "准备中…" : "启用语音").font(.subheadline.weight(.semibold))
-            }.padding(.horizontal, 22).padding(.vertical, 17)
-              .frame(minWidth: 157, minHeight: 60).fixedSize()
-              .foregroundStyle(Color(uiColor: .systemBackground))
-              .background(.primary, in: Capsule())
-          }.buttonStyle(PressFeedbackStyle())
-            .disabled(controller.preparing || !controller.coreReady)
-            .accessibilityIdentifier("prepareSpeech")
-        }
-      }.frame(maxWidth: .infinity, minHeight: controller.speechPrepared ? 132 : 76)
+        } else if !controller.coreReady && controller.errorMessage == nil { ProgressView() }
+      }.frame(maxWidth: .infinity, minHeight: canRecord || phase.isBusy ? 132 : 12)
         .background {
           Circle().fill(AppDesign.accentSoft).frame(width: 164, height: 164)
             .scaleEffect(levelScale).opacity(recording ? 1 : 0)
@@ -105,7 +85,7 @@ struct HomeView: View {
       Text(hint).font(.footnote).foregroundStyle(.secondary)
         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         .contentTransition(.opacity)
-      if controller.speechPrepared && !phase.isBusy {
+      if canRecord && !phase.isBusy {
         Button {
           Task { await controller.toggleKeyboardVoice() }
         } label: {
@@ -145,10 +125,23 @@ struct HomeView: View {
 
         voiceCard
 
-        if !controller.speechPrepared && !phase.isBusy {
-          NavigationLink(value: HomeRoute.installation) {
-            Label("首次使用指南", systemImage: "list.number").frame(minHeight: 44)
-          }
+        if controller.coreReady && !phase.isBusy && (!controller.cloudVoiceConfigured || !controller.groupAvailable) {
+          VStack(alignment: .leading, spacing: 8) {
+            Text("使用前检查").font(.subheadline.weight(.semibold))
+            if !controller.cloudVoiceConfigured {
+              NavigationLink { DeveloperSettingsView(controller: controller) } label: {
+                Label("云端服务与模型", systemImage: "cloud").frame(minHeight: 44)
+              }.accessibilityIdentifier("configureCloudVoice")
+            }
+            if !controller.groupAvailable {
+              Text("请核对重签描述文件的 App Group 权限。").font(.footnote)
+              Text(verbatim: SharedContainer.diagnosticSummary)
+                .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+              NavigationLink(value: HomeRoute.installation) {
+                Label("添加与切换键盘", systemImage: "keyboard").frame(minHeight: 44)
+              }
+            }
+          }.frame(maxWidth: .infinity, alignment: .leading).productCard()
         }
 
         if controller.clipboardContextEnabled {
@@ -167,11 +160,17 @@ struct HomeView: View {
           }.productCard(padding: 12)
         }
 
-        if controller.errorMessage != nil {
+        if let errorText = controller.errorMessage {
           VStack(alignment: .leading, spacing: 12) {
-            Label(controller.speechAuthorizationDenied ? "请允许麦克风访问" : "语音暂时不可用，请重试。", systemImage: "exclamationmark.circle")
-              .font(.footnote).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: errorText)
+              .font(.footnote).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
               .accessibilityIdentifier("speechPreparationError")
+            Button { Self.copyResult(errorText) } label: {
+              Label("复制错误", systemImage: "doc.on.doc")
+            }.font(.footnote.weight(.medium))
+            NavigationLink { DeveloperSettingsView(controller: controller) } label: {
+              Label("检查云端模型", systemImage: "cloud")
+            }.font(.footnote.weight(.medium))
             if controller.speechAuthorizationDenied {
               Button {
                 UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)

@@ -117,7 +117,7 @@ final class AccountSettings: ObservableObject {
     let id = connectionID
     operation = .synchronizing
     error = nil
-    if command == "probeServer" || command == "configureServer" {
+    if ["probeServer", "configureServer", "useDefaultServer"].contains(command) {
       verifiedSyncOrigin = nil
       syncStep = nil
       syncPreview = nil
@@ -143,13 +143,13 @@ final class AccountSettings: ObservableObject {
         syncStatus = try decoder.decode(ScopedSyncStatus.self, from: bytes)
         if command == "applyRestore" { syncPreview = nil }
         syncStep = nil
-        if command == "configureServer" {
+        if command == "configureServer" || command == "useDefaultServer" {
           status = try decodeStatus(await call("status", id: id))
           syncStatus = status?.sync.status
         }
       }
     } catch {
-      failure("无法连接或完成同步操作，请检查服务器、令牌和同步状态。", id: id)
+      failure(error.localizedDescription, id: id)
     }
     await finish(id)
   }
