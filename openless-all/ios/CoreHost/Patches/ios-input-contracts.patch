@@ -853,10 +853,10 @@ index 282df893aed4f2fa49887ea348a6f43288da7d64..6305f2a5b42fa7533159ad770713244b
      activity_record, export_provider_credentials_for_sync, export_snapshot, export_style_packs,
      export_sync_documents, secret_rows, ui_preferences, vocabulary_records,
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
-index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a872327b6 100644
+index ec0167d72a52b827c9c684bc2632c2d7641ea965..609d762f1c565d8fcbc4cb44d35b4e1a4caea14c 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
-@@ -7,14 +7,14 @@ use crate::cloud_sync_e2ee_documents::{
+@@ -7,14 +7,14 @@
      CryptoJournalProtector, DocumentError, DocumentResult, ExportedDocuments, JournalProtector,
      RestoreContext, SecretJson, SyncScope, ValidatedSyncDocuments,
  };
@@ -873,7 +873,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
  
  // Composition boundary: keep the existing injected services explicit rather than
  // adding a second dependency bundle solely for this constructor.
-@@ -26,6 +26,7 @@ pub(crate) fn build(
+@@ -26,22 +26,15 @@
      credentials: Arc<dyn crate::CredentialStore>,
      marketplace: Arc<crate::marketplace::MarketplaceService>,
      github_client_id: String,
@@ -881,7 +881,25 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
      events: crate::events::BackendEventPublisher,
      tasks: Arc<dyn crate::TaskSpawner>,
  ) -> SyncResult<(super::EncryptedSyncService, Arc<CoreSyncStore>)> {
-@@ -69,7 +70,12 @@ pub(crate) fn build(
+-    let origin = url::Url::parse(&config.service_origin)
++    let origin = crate::cloud_sync_e2ee_protocol::transport::canonical_origin(&config.service_origin)
+         .map_err(|_| super::error("unsupported_protocol"))?;
+-    if origin.scheme() != "https"
+-        || !origin.username().is_empty()
+-        || origin.password().is_some()
+-        || origin.path() != "/"
+-        || origin.query().is_some()
+-        || origin.fragment().is_some()
+-        || data_dir.as_os_str().is_empty()
+-    {
++    if data_dir.as_os_str().is_empty() {
+         return Err(super::error("unsupported_protocol"));
+     }
+-    let origin = origin.origin().ascii_serialization();
+     let root = data_dir.join("encrypted-sync");
+     log::debug!(
+         "[e2ee-adapter] build start data_dir={} root={}",
+@@ -69,7 +62,12 @@
      );
      let device = SourceDevice {
          id: device_id.clone(),
@@ -895,7 +913,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
          arch: std::env::consts::ARCH.into(),
          app_version: config.app_version,
      };
-@@ -97,6 +103,11 @@ pub(crate) fn build(
+@@ -97,6 +95,11 @@
          })?,
      );
      log::debug!("[e2ee-adapter] stage=store_ok");
@@ -907,7 +925,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
      let service = super::EncryptedSyncService::new(
          super::SyncServiceConfig {
              origin,
-@@ -104,7 +115,7 @@ pub(crate) fn build(
+@@ -104,7 +107,7 @@
          },
          marketplace,
          local,
@@ -916,7 +934,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
          credential_store_for_service,
          events,
      );
-@@ -391,3 +402,175 @@ impl SyncServiceData for CoreSyncStore {
+@@ -391,3 +394,175 @@
          CoreSyncStore::changes(self)
      }
  }
