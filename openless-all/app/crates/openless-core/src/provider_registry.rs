@@ -759,6 +759,8 @@ mod tests {
                     has_audio_recording: None,
                     asr_call_label: None,
                     llm_call_label: None,
+                    avg_rms_db: None,
+                    peak_rms_db: None,
                 })
             })
         }

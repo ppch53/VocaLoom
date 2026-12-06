@@ -2604,6 +2604,8 @@ pub struct AsrUsage {
     pub last_local: Option<bool>,
 }
 
+type SessionHostContext = (SessionId, Arc<dyn HostContextAdapter>);
+
 pub struct OpenLessBackend {
     config: BackendConfig,
     startup_error: Option<BackendError>,
@@ -2658,7 +2660,8 @@ pub struct OpenLessBackend {
     /// capture can be collected at the stop boundary. Mirrors
     /// `voice_activation_session`: a slot, not a per-session map, because a
     /// second dictation can never overlap the first on one instance.
-    dictation_host_context: Arc<Mutex<Option<(SessionId, Arc<dyn HostContextAdapter>)>>>,
+    dictation_host_context: Arc<Mutex<Option<SessionHostContext>>>,
+    diagnostic_log: Arc<crate::diagnostic_log::DiagnosticLog>,
 }
 
 struct VoiceActivationHandoffGuard {
@@ -2709,6 +2712,8 @@ struct CoreEditObservationSink {
     vocabulary_revision: Arc<AtomicU64>,
     pending_auto_learned: Arc<Mutex<Vec<crate::types::AutoLearnedRecord>>>,
     task_spawner: Arc<dyn TaskSpawner>,
+    diagnostic_log: Arc<crate::diagnostic_log::DiagnosticLog>,
+    platform: String,
 }
 
 const LEARNING_AUDIO_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -2752,6 +2757,90 @@ impl CoreEditObservationSink {
         self.vocabulary_learning_epoch.load(Ordering::Acquire) == self.expected_learning_epoch
     }
 
+    fn diagnostic_base(
+        &self,
+        kind: crate::diagnostic_log::DiagnosticKind,
+    ) -> crate::diagnostic_log::DiagnosticBase {
+        crate::diagnostic_log::DiagnosticBase {
+            kind,
+            id: uuid::Uuid::new_v4().to_string(),
+            timestamp: crate::diagnostic_log::timestamp_now(),
+            platform: self.platform.clone(),
+        }
+    }
+
+    fn log_return_edit(
+        &self,
+        settlement: &crate::host_document::Settlement,
+        edit: Option<&crate::host_document::EditPair>,
+        skipped_reason: Option<&str>,
+    ) {
+        use crate::diagnostic_log as diag;
+        self.diagnostic_log
+            .append(&diag::DiagnosticRecord::ReturnEdit(diag::ReturnEditRecord {
+                base: self.diagnostic_base(diag::DiagnosticKind::ReturnEdit),
+                before: Some(diag::truncate_field(
+                    &settlement.original_full,
+                    diag::MAX_TEXT_CHARS,
+                )),
+                after: Some(diag::truncate_field(
+                    &settlement.edited_full,
+                    diag::MAX_TEXT_CHARS,
+                )),
+                diff_summary: edit.map(|edit| {
+                    diag::truncate_field(
+                        &format!("{} → {}", edit.source, edit.target),
+                        diag::MAX_TEXT_CHARS,
+                    )
+                }),
+                skipped_reason: skipped_reason.map(str::to_string),
+            }));
+    }
+
+    fn log_decision(
+        &self,
+        edit: &crate::host_document::EditPair,
+        candidate: &crate::host_document::LearnedRule,
+        trace: &crate::decision::DecisionTrace,
+        accepted: Option<Vec<String>>,
+        rejected_reason: Option<&str>,
+    ) {
+        use crate::diagnostic_log as diag;
+        let provider = serde_json::to_value(self.decision_settings.protocol)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_string));
+        self.diagnostic_log
+            .append(&diag::DiagnosticRecord::Decision(diag::DecisionRecord {
+                base: self.diagnostic_base(diag::DiagnosticKind::Decision),
+                provider,
+                model: Some(
+                    self.decision_settings
+                        .protocol
+                        .model(&self.decision_settings.model)
+                        .to_string(),
+                ),
+                input_summary: Some(diag::truncate_field(
+                    &format!(
+                        "{} → {} [{} ⇒ {}]",
+                        candidate.pattern, candidate.replacement, edit.source, edit.target
+                    ),
+                    diag::MAX_TEXT_CHARS,
+                )),
+                raw_output: trace
+                    .raw_output
+                    .as_deref()
+                    .map(|raw| diag::truncate_field(raw, diag::MAX_RAW_OUTPUT_CHARS)),
+                accepted_terms: accepted,
+                rejected_reason: rejected_reason.map(str::to_string),
+                latency_ms: Some(trace.latency_ms),
+                error: trace
+                    .route
+                    .as_ref()
+                    .err()
+                    .map(|error| error.to_string()),
+            }));
+    }
+
     async fn decide_terms(
         &self,
         edit: crate::host_document::EditPair,
@@ -2776,7 +2865,7 @@ impl CoreEditObservationSink {
             if !self.learning_is_current() {
                 break;
             }
-            let route = decision::judge(
+            let trace = decision::judge_traced(
                 &self.decision_settings,
                 key.as_ref(),
                 &original,
@@ -2784,12 +2873,15 @@ impl CoreEditObservationSink {
                 &candidate,
                 audio.as_deref(),
             )
-            .await
-            .unwrap_or_else(|error| {
-                let route = self.decision_settings.fallback_route();
-                log::info!("[learn-decision] fallback={route:?} error={error}");
-                route
-            });
+            .await;
+            let (route, rejected_reason) = match trace.route.as_ref() {
+                Ok(route) => (*route, None),
+                Err(error) => {
+                    let route = self.decision_settings.fallback_route();
+                    log::info!("[learn-decision] fallback={route:?} error={error}");
+                    (route, Some("error"))
+                }
+            };
             let _settings = self
                 .settings_write_gate
                 .lock()
@@ -2797,13 +2889,21 @@ impl CoreEditObservationSink {
             if !self.learning_is_current() {
                 break;
             }
+            let mut accepted = None;
+            let mut rejected_reason = rejected_reason;
             match route {
                 LearningRoute::Permanent => {
-                    if let Err(error) = self.add_permanent_word(candidate.replacement) {
-                        log::warn!("[learn-decision] dictionary write failed: {error}");
+                    let replacement = candidate.replacement.clone();
+                    match self.add_permanent_word(replacement.clone()) {
+                        Ok(()) => accepted = Some(vec![replacement]),
+                        Err(error) => {
+                            log::warn!("[learn-decision] dictionary write failed: {error}");
+                            rejected_reason = Some("error");
+                        }
                     }
                 }
                 LearningRoute::Temporary => {
+                    rejected_reason = rejected_reason.or(Some("temporary"));
                     if let Some(window) = self.learning_window_key.as_deref() {
                         let mut vocabulary = self
                             .window_temp_vocab
@@ -2812,14 +2912,19 @@ impl CoreEditObservationSink {
                         if !self.window_closed.load(Ordering::Acquire) {
                             vocabulary.add(
                                 window,
-                                candidate.replacement,
+                                candidate.replacement.clone(),
                                 std::time::Instant::now(),
                             );
                         }
                     }
                 }
-                LearningRoute::Ignore => {}
+                LearningRoute::Ignore => {
+                    rejected_reason = rejected_reason.or_else(|| {
+                        Some(if key.is_none() { "noApiKeyFallback" } else { "ignore" })
+                    });
+                }
             }
+            self.log_decision(&edit, &candidate, &trace, accepted, rejected_reason);
         }
     }
 
@@ -2886,18 +2991,22 @@ impl EditObservationSink for CoreEditObservationSink {
         if self.generation.load(Ordering::Acquire) != self.expected_generation
             || !self.learning_is_current()
         {
+            self.log_return_edit(settlement, None, Some("fieldChanged"));
             return false;
         }
         let Some(edit) =
             crate::host_document::minimal_edit(&settlement.original_full, &settlement.edited_full)
         else {
+            self.log_return_edit(settlement, None, Some("noChange"));
             return false;
         };
         if !self.settings.auto_learn {
+            self.log_return_edit(settlement, Some(&edit), Some("learningDisabled"));
             return self.publish(edit);
         }
         let changed = crate::host_document::analysis_modification(&edit.source, &edit.target, 64);
         if changed.removed > self.typed_text.chars().count() / 2 {
+            self.log_return_edit(settlement, Some(&edit), Some("tooLong"));
             return false;
         }
 
@@ -2921,8 +3030,10 @@ impl EditObservationSink for CoreEditObservationSink {
             }
         }
         if candidates.is_empty() {
+            self.log_return_edit(settlement, Some(&edit), Some("noCandidates"));
             return false;
         }
+        self.log_return_edit(settlement, Some(&edit), None);
         let sink = self.clone();
         self.task_spawner.spawn(Box::pin(async move {
             sink.decide_terms(edit, candidates, audio).await;
@@ -3604,6 +3715,9 @@ impl OpenLessBackend {
                     )
                 })?;
         }
+        let diagnostic_log = Arc::new(crate::diagnostic_log::DiagnosticLog::new(Some(
+            config.data_dir.clone(),
+        )));
         Ok(Self {
             config,
             startup_error: None,
@@ -3663,6 +3777,7 @@ impl OpenLessBackend {
             backend_shutdown_requested: AtomicBool::new(false),
             voice_activation_session: Arc::new(Mutex::new(None)),
             dictation_host_context: Arc::new(Mutex::new(None)),
+            diagnostic_log,
         })
     }
 
@@ -7868,6 +7983,8 @@ impl OpenLessBackend {
             vocabulary_revision: Arc::clone(&self.vocabulary_revision),
             pending_auto_learned: Arc::clone(&self.pending_auto_learned),
             task_spawner: Arc::clone(&self.deps.task_spawner),
+            diagnostic_log: Arc::clone(&self.diagnostic_log),
+            platform: self.config.platform.platform.clone(),
         });
         if let Some(pcm) =
             pcm.filter(|_| settings.auto_learn && sink.decision_settings.supports_audio())
@@ -9438,6 +9555,21 @@ impl OpenLessBackend {
             engine_result.asr_call_label.as_ref(),
             engine_result.llm_call_label.as_ref(),
         );
+        self.append_dictation_record(
+            context,
+            &attribution,
+            Some(result.duration_ms),
+            engine_result.avg_rms_db,
+            engine_result.peak_rms_db,
+            engine_result
+                .asr_transcript
+                .clone()
+                .or_else(|| Some(result.raw_text.clone())),
+            Some(result.polished_text.clone()),
+            engine_result
+                .polish_failed
+                .then(|| "polishFailed".to_string()),
+        );
         let session = DictationSession {
             id: result.session_id.to_string(),
             created_at: self.history_created_at(&result.session_id.to_string()),
@@ -9459,10 +9591,10 @@ impl OpenLessBackend {
             duration_ms: Some(result.duration_ms),
             dictionary_entry_count,
             has_audio_recording: engine_result.has_audio_recording,
-            asr_provider: attribution.asr_provider,
-            asr_model: attribution.asr_model,
-            llm_provider: attribution.llm_provider,
-            llm_model: attribution.llm_model,
+            asr_provider: attribution.asr_provider.clone(),
+            asr_model: attribution.asr_model.clone(),
+            llm_provider: attribution.llm_provider.clone(),
+            llm_model: attribution.llm_model.clone(),
             pipeline_mode: Some(pipeline_mode.to_string()),
             asr_ms: attribution.asr_ms,
             polish_ms: attribution.polish_ms,
@@ -9481,6 +9613,93 @@ impl OpenLessBackend {
         ) {
             log::warn!("failed to persist completed dictation activity: {error}");
         }
+    }
+
+    /// Optimization-phase diagnostic record for one finished dictation. All
+    /// text fields are truncated; the clipboard layer only ever carries the
+    /// host-redacted ⟪...⟫ text.
+    #[allow(clippy::too_many_arguments)]
+    fn append_dictation_record(
+        &self,
+        context: &DictationContext,
+        attribution: &HistoryProviderAttribution,
+        duration_ms: Option<u64>,
+        avg_rms_db: Option<f64>,
+        peak_rms_db: Option<f64>,
+        asr_raw: Option<String>,
+        polished: Option<String>,
+        fallback_or_error: Option<String>,
+    ) {
+        use crate::diagnostic_log as diag;
+        let truncate = |text: Option<String>| {
+            text.map(|text| diag::truncate_field(&text, diag::MAX_TEXT_CHARS))
+                .filter(|text| !text.is_empty())
+        };
+        let enriched = context.polish.enriched.as_ref();
+        let clipboard_layer = enriched.filter(|enriched| enriched.layers == "clipboard=1");
+        let has_cursor = enriched.is_some_and(|enriched| {
+            enriched.cursor_before.is_some() || enriched.cursor_after.is_some()
+        });
+        let cursor_skipped_reason = if has_cursor {
+            None
+        } else if !self.get_preferences().cursor_context_enabled {
+            Some("disabled".to_string())
+        } else {
+            Some("notCaptured".to_string())
+        };
+        let diag_context = diag::DiagnosticContext {
+            cursor_before: truncate(enriched.and_then(|enriched| enriched.cursor_before.clone())),
+            cursor_after: truncate(enriched.and_then(|enriched| enriched.cursor_after.clone())),
+            cursor_skipped_reason,
+            window_raw_chars: match clipboard_layer {
+                Some(_) => None,
+                None => enriched
+                    .and_then(|enriched| enriched.window_visible.as_deref())
+                    .map(|visible| visible.chars().count() as u64),
+            },
+            window_visible: match clipboard_layer {
+                Some(_) => None,
+                None => truncate(
+                    enriched.and_then(|enriched| enriched.window_visible.clone()),
+                ),
+            },
+            clipboard: clipboard_layer
+                .and_then(|enriched| enriched.window_visible.clone())
+                .and_then(|text| truncate(Some(text))),
+            clipboard_item_count: None,
+            dictionary_count: Some(context.polish.hotwords.len() as u64),
+        };
+        let source = context
+            .diagnostic_source
+            .map(str::to_string)
+            .unwrap_or_else(|| match self.config.platform.platform.as_str() {
+                "ios" => "mainApp",
+                "android" => "android",
+                _ => "desktop",
+            }
+            .to_string());
+        self.diagnostic_log
+            .append(&diag::DiagnosticRecord::Dictation(Box::new(diag::DictationRecord {
+                base: diag::DiagnosticBase {
+                    kind: diag::DiagnosticKind::Dictation,
+                    id: uuid::Uuid::new_v4().to_string(),
+                    timestamp: diag::timestamp_now(),
+                    platform: self.config.platform.platform.clone(),
+                },
+                source: Some(source),
+                asr_provider: attribution.asr_provider.clone(),
+                asr_model: attribution.asr_model.clone(),
+                llm_provider: attribution.llm_provider.clone(),
+                llm_model: attribution.llm_model.clone(),
+                style: Some(context.polish.style_pack_id.clone()),
+                duration_ms,
+                avg_rms_db,
+                peak_rms_db,
+                context: Some(diag_context),
+                asr_raw: truncate(asr_raw),
+                polished: truncate(polished),
+                fallback_or_error: truncate(fallback_or_error),
+            })));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -9520,6 +9739,16 @@ impl OpenLessBackend {
             asr_call_label.as_ref(),
             llm_call_label.as_ref(),
         );
+        self.append_dictation_record(
+            context,
+            &attribution,
+            duration_ms,
+            None,
+            None,
+            Some(raw_text.clone()),
+            Some(final_text.clone()),
+            Some(error_code.to_string()),
+        );
         let session = DictationSession {
             id: session_id.to_string(),
             created_at: self.history_created_at(&session_id.to_string()),
@@ -9543,10 +9772,10 @@ impl OpenLessBackend {
             duration_ms,
             dictionary_entry_count: None,
             has_audio_recording,
-            asr_provider: attribution.asr_provider,
-            asr_model: attribution.asr_model,
-            llm_provider: attribution.llm_provider,
-            llm_model: attribution.llm_model,
+            asr_provider: attribution.asr_provider.clone(),
+            asr_model: attribution.asr_model.clone(),
+            llm_provider: attribution.llm_provider.clone(),
+            llm_model: attribution.llm_model.clone(),
             pipeline_mode: Some(pipeline_mode.to_string()),
             asr_ms: attribution.asr_ms,
             polish_ms: attribution.polish_ms,
@@ -9577,6 +9806,32 @@ impl OpenLessBackend {
         self.deps
             .host_actions
             .request(HostAction::HideDictationFeedback)
+    }
+
+    /// Redirect the local diagnostic log. `None` disables logging entirely
+    /// (iOS without a resolvable App Group container).
+    pub fn set_diagnostic_log_dir(&self, dir: Option<std::path::PathBuf>) {
+        self.diagnostic_log.set_dir(dir);
+    }
+
+    pub fn diagnostic_log(&self) -> Arc<crate::diagnostic_log::DiagnosticLog> {
+        Arc::clone(&self.diagnostic_log)
+    }
+
+    pub fn diagnostic_log_entries(&self) -> Vec<serde_json::Value> {
+        self.diagnostic_log.entries()
+    }
+
+    pub fn diagnostic_log_clear(&self) {
+        self.diagnostic_log.clear();
+    }
+
+    pub fn diagnostic_log_set_enabled(&self, enabled: bool) {
+        self.diagnostic_log.set_enabled(enabled);
+    }
+
+    pub fn diagnostic_log_is_enabled(&self) -> bool {
+        self.diagnostic_log.is_enabled()
     }
 
     /// Take the host context reader of `session_id`, leaving the slot empty.
@@ -10551,6 +10806,8 @@ mod tests {
             vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
             pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
             task_spawner: Arc::clone(&backend.deps.task_spawner),
+            diagnostic_log: backend.diagnostic_log(),
+            platform: backend.config.platform.platform.clone(),
         };
         sink.recent_learning_audio
             .lock()
@@ -10746,6 +11003,8 @@ mod tests {
             vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
             pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
             task_spawner: Arc::clone(&backend.deps.task_spawner),
+            diagnostic_log: backend.diagnostic_log(),
+            platform: backend.config.platform.platform.clone(),
         };
         assert_eq!(
             sink.observation_duration(),
@@ -10811,6 +11070,8 @@ mod tests {
             vocabulary_revision: Arc::clone(&backend.vocabulary_revision),
             pending_auto_learned: Arc::clone(&backend.pending_auto_learned),
             task_spawner: Arc::clone(&backend.deps.task_spawner),
+            diagnostic_log: backend.diagnostic_log(),
+            platform: backend.config.platform.platform.clone(),
         };
         assert!(sink.settled(&crate::host_document::Settlement {
             trigger: crate::host_document::Trigger::NextDictation,
@@ -11049,6 +11310,8 @@ mod tests {
                     has_audio_recording: None,
                     asr_call_label: None,
                     llm_call_label: None,
+                    avg_rms_db: None,
+                    peak_rms_db: None,
                 })
             })
         }
@@ -11243,6 +11506,8 @@ mod tests {
                     has_audio_recording: None,
                     asr_call_label: None,
                     llm_call_label: None,
+                    avg_rms_db: None,
+                    peak_rms_db: None,
                 })
             })
         }
@@ -19355,6 +19620,8 @@ mod tests {
                         has_audio_recording: None,
                         asr_call_label: None,
                         llm_call_label: None,
+                        avg_rms_db: None,
+                        peak_rms_db: None,
                     })
                 })
             }
@@ -19531,6 +19798,8 @@ mod tests {
                         has_audio_recording: None,
                         asr_call_label: None,
                         llm_call_label: None,
+                        avg_rms_db: None,
+                        peak_rms_db: None,
                     })
                 })
             }

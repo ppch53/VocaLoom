@@ -38,6 +38,7 @@ final class KeyboardViewController: UIInputViewController {
   }
   private var styleMenuCapabilities: KeyboardVoiceCapabilities?
   private var styleMenuSelection: String?
+  private var styleMenuAppSelection: String?
   private var styleMenuLanguage: InterfaceLanguage?
   private var pendingGeneratedPreview: KeyboardGeneratedPreview?
   private var returnedHostActivation: HostVoiceActivation?
@@ -94,6 +95,18 @@ final class KeyboardViewController: UIInputViewController {
   private var showsToolTitles = false
   private let speak = SpeakButton()
   private let status = UILabel()
+  private let directActions = UIStackView()
+  private let directAuthorizationButton = UIButton(type: .system)
+  private let directCompatibilityButton = UIButton(type: .system)
+  private let clipboardAccessory = UIStackView()
+  private let clipboardButton = UIButton(type: .system)
+  private let clipboardPaste = KeyboardPasteControl(images: false)
+  private let clipboardChip = UIButton(type: .system)
+  private let clipboardPanel = KeyboardClipboardPanel()
+  private var clipboardPreferences = ClipboardHistorySettings()
+  private var attachedClipboard: String?
+  private var compatibilityClipboard: String?
+  private var clipboardChangeCount: Int?
   private let globe = UIButton(type: .system)
   private let voiceReturn = UIButton(type: .system)
   private let voiceDelete = VoiceDeleteButton()
@@ -106,6 +119,26 @@ final class KeyboardViewController: UIInputViewController {
   private let voiceStopFeedback = UIImpactFeedbackGenerator(style: .medium)
   private let voiceErrorFeedback = UINotificationFeedbackGenerator()
   private var uiText: InterfaceLocalizer { InterfaceLocalizer(language: interfacePreferences.language) }
+
+  private struct DirectSession {
+    let id: UUID
+    let target: InputTarget
+    let intent: KeyboardVoiceIntent
+    let configuration: KeyboardDictationConfiguration
+    let credentials: KeyboardDictationCredentials
+    let cursor: KeyboardCursorContext?
+    let cursorSkippedReason: String?
+    let clipboard: String?
+    let startedAt: Date
+  }
+  private let diagnosticLog = DiagnosticLogStore(directory: SharedContainer.directory)
+  private let directCapture = KeyboardWebAudioCapture()
+  private var directConfiguration: KeyboardDictationConfiguration?
+  private var directMicrophoneGranted = false
+  private var directSession: DirectSession?
+  private var directTask: Task<Void, Never>?
+  private var directLevel: Float = 0
+  private var directFallback: KeyboardVoiceIntent?
 
   private var target: InputTarget? {
     guard let documentID = DocumentIdentity.read(from: textDocumentProxy) else { return nil }
@@ -138,6 +171,7 @@ final class KeyboardViewController: UIInputViewController {
     voiceStopFeedback.prepare()
     voiceErrorFeedback.prepare()
     readState()
+    collectClipboardOnAppearance()
     ping()
     startIdleHeartbeat()
     considerAutomaticStart()
@@ -159,17 +193,21 @@ final class KeyboardViewController: UIInputViewController {
     super.viewWillDisappear(animated)
   }
 
+  override func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    closeClipboard()
+    if let session = directSession {
+      failDirect("键盘内存不足，录音已停止。", intent: session.intent)
+    }
+  }
+
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     let width = Double(view.safeAreaLayoutGuide.layoutFrame.width)
     globe.isHidden = !needsInputModeSwitchKey
     layoutTools(width: width)
-    let statusHeight = status.isHidden ? 0 : ceil(status.sizeThatFits(CGSize(width: root.bounds.width, height: .greatestFiniteMagnitude)).height) + root.spacing
-    let minimum = 8 + 76 + root.spacing + CGFloat(KeyboardSizing.minimumTarget) + statusHeight
-    let extraRow = secondaryToolbar.isHidden ? 0 : CGFloat(KeyboardSizing.minimumTarget) + root.spacing
-    let capsule = learnedCapsule.isHidden ? 0 : CGFloat(KeyboardSizing.minimumTarget) + root.spacing
-    viewHeight?.constant = max(CGFloat(KeyboardSizing.panelHeight(width: width, scale: preferences.keyboardScale)), minimum)
-      + view.safeAreaInsets.top + view.safeAreaInsets.bottom + extraRow + capsule
+    viewHeight?.constant = CGFloat(KeyboardSizing.panelHeight(width: width, scale: preferences.keyboardScale))
+      + view.safeAreaInsets.top + view.safeAreaInsets.bottom
   }
 
   private func layoutTools(width: Double) {
@@ -183,7 +221,7 @@ final class KeyboardViewController: UIInputViewController {
         else { toolbar.insertArrangedSubview(button, at: index + 2) }
       }
     }
-    secondaryToolbar.isHidden = !secondRow || [styleButton, optionsButton, proposalButton].allSatisfy(\.isHidden)
+    secondaryToolbar.isHidden = !secondRow
     let titles = width >= 440
     if showsToolTitles != titles {
       showsToolTitles = titles
@@ -232,6 +270,8 @@ final class KeyboardViewController: UIInputViewController {
     }
     let newlyAttached = lastDocumentID != documentID
     if newlyAttached {
+      attachedClipboard = nil
+      closeClipboard()
       contextContinuity.reset()
       if lastDocumentID != nil { returnEditTracker.reset() }
       hideLearnedCapsule()
@@ -251,27 +291,31 @@ final class KeyboardViewController: UIInputViewController {
     guard keyboardIsVisible, view.window != nil, let target,
       automaticStartDocument != target.documentID else { return }
     automaticStartDocument = target.documentID
-    let intent = KeyboardVoiceIntent(kind: .dictation, stylePackID: selectedStyleID)
+    let intent = voiceIntent(.dictation)
     guard activeClient == nil, liveHostActivation == nil, returnedHostActivation == nil,
       KeyboardInputPrivacy.allowsAutomaticStart(enabled: preferences.automaticRecording,
         hasFullAccess: hasFullAccess, hasContainer: mailbox != nil,
-        audioReady: snapshot.isFresh() && snapshot.canStart && snapshot.backgroundReady,
+        audioReady: (directMicrophoneGranted && directConfiguration?.allows(intent) == true)
+          || (snapshot.isFresh() && snapshot.canStart && snapshot.backgroundReady),
         hasFocus: true, secure: textDocumentProxy.isSecureTextEntry,
-        contentType: textDocumentProxy.textContentType?.rawValue),
-      let capabilities, capabilities.allows(intent) else { return }
-    beginVoice(intent: intent, capabilities: capabilities, automatic: true)
+        contentType: textDocumentProxy.textContentType?.rawValue) else { return }
+    if directConfiguration?.allows(intent) == true && directMicrophoneGranted {
+      startVoice(kind: .dictation, automatic: true)
+    } else if let capabilities, capabilities.allows(intent) {
+      beginVoice(intent: intent, capabilities: capabilities, automatic: true)
+    }
   }
 
   private func setupLayout() {
     let safeArea = view.safeAreaLayoutGuide
     let inset = CGFloat(KeyboardSizing.horizontalInset)
     root.axis = .vertical
-    root.spacing = 4
+    root.spacing = CGFloat(KeyboardSizing.rowSpacing)
     root.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(root)
     let width = root.widthAnchor.constraint(equalTo: safeArea.widthAnchor, constant: -2 * inset)
     width.priority = .defaultHigh
-    let height = view.heightAnchor.constraint(equalToConstant: 176)
+    let height = view.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.panelHeight(width: 390, scale: 1)))
     height.priority = .defaultHigh
     viewHeight = height
     NSLayoutConstraint.activate([
@@ -280,9 +324,24 @@ final class KeyboardViewController: UIInputViewController {
       root.widthAnchor.constraint(lessThanOrEqualToConstant: CGFloat(KeyboardSizing.maximumWidth)),
       root.leadingAnchor.constraint(greaterThanOrEqualTo: safeArea.leadingAnchor, constant: inset),
       root.trailingAnchor.constraint(lessThanOrEqualTo: safeArea.trailingAnchor, constant: -inset),
-      root.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: 4),
-      root.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -4)
+      root.topAnchor.constraint(equalTo: safeArea.topAnchor, constant: CGFloat(KeyboardSizing.verticalInset)),
+      root.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -CGFloat(KeyboardSizing.verticalInset))
     ])
+
+    let accessorySlot = UIView()
+    accessorySlot.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.accessoryHeight)).isActive = true
+    root.addArrangedSubview(accessorySlot)
+    status.font = .preferredFont(forTextStyle: .caption1)
+    status.textColor = .secondaryLabel
+    status.textAlignment = .center
+    status.numberOfLines = 2
+    status.adjustsFontSizeToFitWidth = true
+    status.minimumScaleFactor = 0.75
+    status.accessibilityIdentifier = "keyboardVoiceStatus"
+    let statusSlot = UIView()
+    statusSlot.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.statusHeight)).isActive = true
+    root.addArrangedSubview(statusSlot)
+    fill(statusSlot, with: status)
 
     learnedCapsule.axis = .horizontal
     learnedCapsule.alignment = .center
@@ -290,7 +349,7 @@ final class KeyboardViewController: UIInputViewController {
     learnedCapsule.spacing = 4
     learnedCapsule.isHidden = true
     learnedCapsule.accessibilityIdentifier = "returnLearningCapsule"
-    root.addArrangedSubview(learnedCapsule)
+    fill(accessorySlot, with: learnedCapsule)
 
     let recordingArea = UIView()
     root.addArrangedSubview(recordingArea)
@@ -303,7 +362,7 @@ final class KeyboardViewController: UIInputViewController {
       speak.centerXAnchor.constraint(equalTo: recordingArea.centerXAnchor),
       speak.centerYAnchor.constraint(equalTo: recordingArea.centerYAnchor),
       speak.widthAnchor.constraint(equalToConstant: 172),
-      speak.heightAnchor.constraint(equalToConstant: 76)
+      speak.heightAnchor.constraint(equalToConstant: CGFloat(KeyboardSizing.recordingHeight))
     ])
     let recordingHeight = recordingArea.heightAnchor.constraint(greaterThanOrEqualTo: speak.heightAnchor)
     recordingHeight.priority = .defaultHigh
@@ -329,12 +388,20 @@ final class KeyboardViewController: UIInputViewController {
       insertPreview.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(KeyboardSizing.minimumTarget))
     ])
 
-    status.font = .preferredFont(forTextStyle: .caption1)
-    status.textColor = .secondaryLabel
-    status.textAlignment = .center
-    status.numberOfLines = 3
-    status.accessibilityIdentifier = "keyboardVoiceStatus"
-    root.addArrangedSubview(status)
+    directActions.distribution = .fillEqually
+    directActions.isHidden = true
+    for button in [directAuthorizationButton, directCompatibilityButton] {
+      button.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
+      button.titleLabel?.adjustsFontSizeToFitWidth = true
+      button.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(KeyboardSizing.minimumTarget)).isActive = true
+      directActions.addArrangedSubview(button)
+    }
+    directAuthorizationButton.accessibilityIdentifier = "keyboardDirectAuthorize"
+    directCompatibilityButton.accessibilityIdentifier = "keyboardDirectCompatibility"
+    directAuthorizationButton.addAction(UIAction { [weak self] _ in self?.openDictationSetup() }, for: .touchUpInside)
+    directCompatibilityButton.addAction(UIAction { [weak self] _ in self?.useCompatibilityVoice() }, for: .touchUpInside)
+    fill(accessorySlot, with: directActions)
+    setupClipboard(in: accessorySlot)
 
     for row in [secondaryToolbar, toolbar] {
       row.alignment = .fill
@@ -373,6 +440,132 @@ final class KeyboardViewController: UIInputViewController {
     optionsButton.showsMenuAsPrimaryAction = true
     proposalButton.showsMenuAsPrimaryAction = true
     refreshVoice()
+  }
+
+  private func fill(_ container: UIView, with child: UIView) {
+    child.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(child)
+    NSLayoutConstraint.activate([
+      child.topAnchor.constraint(equalTo: container.topAnchor),
+      child.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+      child.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+      child.trailingAnchor.constraint(equalTo: container.trailingAnchor)
+    ])
+  }
+
+  private func setupClipboard(in slot: UIView) {
+    configureTool(clipboardButton, symbol: "list.clipboard", id: "keyboardClipboardHistory")
+    clipboardButton.addAction(UIAction { [weak self] _ in self?.openClipboard() }, for: .touchUpInside)
+    clipboardPaste.onPaste = { [weak self] providers in self?.captureClipboard(providers, asContext: true) }
+    clipboardChip.addAction(UIAction { [weak self] _ in
+      self?.attachedClipboard = nil
+      self?.refreshClipboardAccessory()
+    }, for: .touchUpInside)
+    clipboardChip.accessibilityIdentifier = "keyboardClipboardContext"
+    clipboardChip.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    clipboardAccessory.spacing = 6
+    for view in [clipboardButton, clipboardPaste, clipboardChip, UIView()] {
+      clipboardAccessory.addArrangedSubview(view)
+    }
+    fill(slot, with: clipboardAccessory)
+    clipboardPanel.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(clipboardPanel)
+    NSLayoutConstraint.activate([
+      clipboardPanel.topAnchor.constraint(equalTo: root.topAnchor),
+      clipboardPanel.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+      clipboardPanel.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+      clipboardPanel.trailingAnchor.constraint(equalTo: root.trailingAnchor)
+    ])
+    clipboardPanel.onClose = { [weak self] in self?.closeClipboard() }
+    clipboardPanel.onImport = { [weak self] providers in self?.captureClipboard(providers, asContext: false) }
+    clipboardPanel.onInsert = { [weak self] entry in self?.insertClipboardEntry(entry) }
+    clipboardPanel.onContext = { [weak self] ids in self?.attachClipboard(ids) }
+    clipboardPanel.onChange = { SharedContainer.post(SharedContainer.clipboardHistoryNotification) }
+    clipboardPanel.isHidden = true
+  }
+
+  private var canUseClipboard: Bool {
+    keyboardIsVisible && hasFullAccess && mailbox != nil && target != nil
+      && textDocumentProxy.isSecureTextEntry == false && !isSensitiveInput
+  }
+
+  private func refreshClipboardAccessory() {
+    clipboardAccessory.isHidden = !canUseClipboard || !directActions.isHidden || !learnedCapsule.isHidden
+    clipboardButton.accessibilityLabel = uiText.text("剪贴板历史")
+    clipboardButton.isEnabled = !localPhase.isBusy
+    clipboardPaste.isHidden = !clipboardPreferences.contextEnabled || localPhase.isBusy
+    clipboardChip.isHidden = attachedClipboard == nil || !clipboardPreferences.contextEnabled
+    clipboardChip.isEnabled = !localPhase.isBusy
+    if let attachedClipboard {
+      var configuration = UIButton.Configuration.tinted()
+      configuration.cornerStyle = .capsule
+      configuration.buttonSize = .small
+      configuration.title = String(attachedClipboard.split(whereSeparator: \.isNewline).first?.prefix(24) ?? "")
+      configuration.image = UIImage(systemName: "xmark")
+      configuration.imagePlacement = .trailing
+      configuration.imagePadding = 4
+      clipboardChip.configuration = configuration
+      clipboardChip.accessibilityLabel = uiText.text("移除剪贴板上下文")
+      clipboardChip.accessibilityValue = configuration.title
+    }
+  }
+
+  private func collectClipboardOnAppearance() {
+    guard canUseClipboard, clipboardPreferences.automaticallyCapture else { return }
+    let pasteboard = UIPasteboard.general
+    guard clipboardChangeCount != pasteboard.changeCount else { return }
+    clipboardChangeCount = pasteboard.changeCount
+    captureClipboard(pasteboard.itemProviders, asContext: false)
+  }
+
+  private func captureClipboard(_ providers: [NSItemProvider], asContext: Bool) {
+    guard canUseClipboard, let mailbox, !asContext || clipboardPreferences.contextEnabled && !localPhase.isBusy else { return }
+    let document = target?.documentID
+    KeyboardPasteControl.read(providers, imageStore: asContext ? nil : mailbox) { [weak self] text, imageSaved in
+      if imageSaved { SharedContainer.post(SharedContainer.clipboardHistoryNotification) }
+      guard let self, self.canUseClipboard, self.target?.documentID == document else { return }
+      if let text, (try? mailbox.recordClipboardText(text)) == true {
+        SharedContainer.post(SharedContainer.clipboardHistoryNotification)
+      }
+      if asContext, let text, self.clipboardPreferences.contextEnabled, !self.localPhase.isBusy {
+        self.attachedClipboard = ClipboardContextFilter.text(from: [text])
+        self.refreshClipboardAccessory()
+      }
+      if !self.clipboardPanel.isHidden { self.clipboardPanel.reload() }
+    }
+  }
+
+  private func openClipboard() {
+    guard canUseClipboard, !localPhase.isBusy, let mailbox else { return }
+    clipboardPanel.open(mailbox, text: uiText, allowsContext: clipboardPreferences.contextEnabled)
+    root.accessibilityElementsHidden = true
+  }
+
+  private func closeClipboard() {
+    clipboardPanel.close()
+    root.accessibilityElementsHidden = false
+  }
+
+  private func insertClipboardEntry(_ entry: ClipboardHistoryEntry) {
+    guard canUseClipboard, let mailbox else { return }
+    closeClipboard()
+    if let type = entry.imageType {
+      guard let data = try? Data(contentsOf: mailbox.clipboardImageURL(id: entry.id), options: .mappedIfSafe) else { return }
+      let pasteboard = UIPasteboard.general
+      pasteboard.setData(data, forPasteboardType: type)
+      clipboardChangeCount = pasteboard.changeCount
+      notice = "已复制，点输入框粘贴"
+      refreshVoice()
+    } else if let text = try? mailbox.clipboardText(id: entry.id) {
+      edit { textDocumentProxy.insertText(text) }
+    }
+  }
+
+  private func attachClipboard(_ ids: [UUID]) {
+    guard canUseClipboard, clipboardPreferences.contextEnabled, let mailbox else { return }
+    attachedClipboard = ClipboardContextFilter.text(from: ids.lazy.compactMap { try? mailbox.clipboardText(id: $0) })
+    closeClipboard()
+    refreshClipboardAccessory()
   }
 
   private func configureTool(_ button: UIButton, symbol: String, id: String) {
@@ -438,6 +631,9 @@ final class KeyboardViewController: UIInputViewController {
 
   private func readInterfacePreferences() {
     interfacePreferences = mailbox?.interfacePreferences(hasFullAccess: hasFullAccess) ?? SharedInterfacePreferences()
+    clipboardPreferences = mailbox?.clipboardHistorySettings() ?? ClipboardHistorySettings()
+    if !clipboardPreferences.contextEnabled { attachedClipboard = nil }
+    if !clipboardPanel.isHidden { clipboardPanel.reload() }
     speak.interfaceLanguage = interfacePreferences.language
     switch interfacePreferences.theme {
     case .system: overrideUserInterfaceStyle = .unspecified
@@ -447,13 +643,15 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func refreshVoice() {
+    let directReady = directMicrophoneGranted && directConfiguration?.allows(voiceIntent(.dictation)) == true
+    let hostReady = snapshot.isFresh() && snapshot.canStart && (snapshot.inForeground || snapshot.backgroundReady)
     let canStart = hasFullAccess && mailbox != nil && !isSensitiveInput && target != nil
-      && snapshot.isFresh() && snapshot.canStart && (snapshot.inForeground || snapshot.backgroundReady)
-      && !selectedStyleRequiresSetup
+      && (directReady || hostReady && !selectedStyleRequiresSetup)
     // The capsule needs the real terminal phase to finish only successful work.
     let phase: VoicePhase = localPhase == .inactive || localPhase == .ready
       ? (canStart ? .ready : .inactive) : localPhase
-    let level = snapshot.isFresh() && snapshot.sessionID == activeClient && snapshot.captureReady ? snapshot.level : 0
+    let level = directSession != nil ? directLevel
+      : (snapshot.isFresh() && snapshot.sessionID == activeClient && snapshot.captureReady ? snapshot.level : 0)
     speak.configure(phase: phase, level: level, available: canStart,
       idleLabel: selectedStyleRequiresSetup ? "设置文字模型" : "点击说话")
     speak.isHidden = pendingGeneratedPreview != nil
@@ -483,6 +681,9 @@ final class KeyboardViewController: UIInputViewController {
     } else { message = "" }
     status.text = message
     status.isHidden = message.isEmpty || pendingGeneratedPreview != nil
+    directActions.isHidden = directFallback == nil || !hasFullAccess || isSensitiveInput || localPhase.isBusy
+    directAuthorizationButton.setTitle(uiText.text("前往主 App 授权"), for: .normal)
+    directCompatibilityButton.setTitle(uiText.text(preferences.backgroundKeepAlive ? "使用兼容模式" : "设置兼容模式"), for: .normal)
     let busy = localPhase.isBusy
     if keyboardIsVisible, !busy { showPendingLearnedWords() }
     globe.accessibilityLabel = uiText.text("切换键盘")
@@ -500,6 +701,7 @@ final class KeyboardViewController: UIInputViewController {
     styleButton.isHidden = busy
     optionsButton.isHidden = busy
     if busy || !keyboardIsVisible { proposalButton.isHidden = true }
+    refreshClipboardAccessory()
     updateReturnKey()
     updateStyleMenu()
     view.setNeedsLayout()
@@ -509,8 +711,9 @@ final class KeyboardViewController: UIInputViewController {
     let service = configuredCapabilities
     var actions: [UIMenuElement] = []
     if service?.canTranslate == true, let targets = service?.translationTargets, !targets.isEmpty {
+      let preferredTarget = preferences.translationOutputLanguage ?? directConfiguration?.translationTarget
       let ordered = targets.sorted { left, right in
-        left.id == preferences.translationOutputLanguage && right.id != preferences.translationOutputLanguage
+        left.id == preferredTarget && right.id != preferredTarget
       }
       actions.append(UIMenu(title: uiText.text("翻译"), image: UIImage(systemName: "character.bubble"),
         children: ordered.map { option in
@@ -560,13 +763,36 @@ final class KeyboardViewController: UIInputViewController {
       && !capabilities.styles.contains(where: { $0.id == id })
   }
 
-  private func startVoice(kind: KeyboardVoiceIntent.Kind, targetLanguage: String? = nil) {
-    guard hasFullAccess, mailbox != nil, !localPhase.isBusy, target != nil, !isSensitiveInput else {
+  private func voiceIntent(_ kind: KeyboardVoiceIntent.Kind, targetLanguage: String? = nil) -> KeyboardVoiceIntent {
+    KeyboardVoiceIntent(kind: kind, targetLanguage: targetLanguage,
+      stylePackID: kind == .helpWrite ? nil : selectedStyleID ?? directConfiguration?.activeStyleID)
+  }
+
+  private func startVoice(kind: KeyboardVoiceIntent.Kind, targetLanguage: String? = nil, automatic: Bool = false) {
+    guard hasFullAccess, mailbox != nil, !localPhase.isBusy, let target, !isSensitiveInput,
+      keyboardIsVisible, view.window != nil, liveHostActivation == nil, returnedHostActivation == nil else {
       refreshVoice()
       return
     }
-    let intent = KeyboardVoiceIntent(kind: kind, targetLanguage: targetLanguage,
-      stylePackID: kind == .helpWrite ? nil : selectedStyleID)
+    let intent = voiceIntent(kind, targetLanguage: targetLanguage)
+    if kind != .helpWrite {
+      if let config = directConfiguration, config.allows(intent) {
+        guard directMicrophoneGranted else {
+          if !automatic { failDirect("请先在 VocaLoom 允许麦克风访问。", intent: intent) }
+          return
+        }
+        do {
+          let credentials = try KeyboardDictationKeychain().load(revision: config.revision)
+          beginDirect(intent: intent, target: target, config: config, credentials: credentials, automatic: automatic)
+        } catch {
+          if !automatic { failDirect("键盘无法读取云端凭据，请在 VocaLoom 中刷新配置。", intent: intent) }
+        }
+      } else if !automatic {
+        failDirect(directConfiguration == nil ? "请先在 VocaLoom 中完成设置。"
+          : "当前云端通道无法在键盘内使用，请检查配置或使用兼容模式。", intent: intent)
+      }
+      return
+    }
     guard configuredCapabilities?.allows(intent) == true else {
       voiceFailureFeedback()
       notice = selectedStyleRequiresSetup ? "此风格需要文字模型，请在 VocaLoom 中配置。" : "请先在 VocaLoom 中完成设置。"
@@ -579,6 +805,212 @@ final class KeyboardViewController: UIInputViewController {
       // service first; only an unavailable service needs a foreground handoff.
       beginVoice(intent: intent, capabilities: configuredCapabilities)
     }
+  }
+
+  private func beginDirect(intent: KeyboardVoiceIntent, target: InputTarget,
+    config: KeyboardDictationConfiguration, credentials: KeyboardDictationCredentials, automatic: Bool
+  ) {
+    let cursor = preferences.cursorContextEnabled && textDocumentProxy.isSecureTextEntry == false
+      ? contextContinuity.capture(document: target.documentID, before: textDocumentProxy.documentContextBeforeInput,
+        after: textDocumentProxy.documentContextAfterInput, uptime: ProcessInfo.processInfo.systemUptime) : nil
+    let session = DirectSession(id: UUID(), target: target, intent: intent, configuration: config,
+      credentials: credentials, cursor: cursor,
+      cursorSkippedReason: cursor == nil
+        ? (preferences.cursorContextEnabled ? "secureField" : "disabled") : nil,
+      clipboard: canUseClipboard ? attachedClipboard : nil, startedAt: Date())
+    directSession = session
+    directFallback = nil
+    self.automaticStart = automatic
+    notice = nil
+    activeClient = session.id
+    activeTarget = target
+    activeTranslationTitle = configuredCapabilities?.translationTargets.first { $0.id == intent.targetLanguage }?.title
+    hideLearnedCapsule()
+    localPhase = .starting
+    voiceFeedback(starting: true)
+    directCapture.onStarted = { [weak self] in
+      guard let self, self.directSession?.id == session.id else { return }
+      self.localPhase = .recording
+      self.refreshVoice()
+    }
+    directCapture.onLevel = { [weak self] level in
+      guard let self, self.directSession?.id == session.id, self.localPhase == .recording else { return }
+      self.directLevel = level
+      self.speak.updateRecordingLevel(level)
+    }
+    directCapture.onLimit = { [weak self] in self?.finishDirect() }
+    directCapture.onFailure = { [weak self] failure in
+      guard let self, self.directSession?.id == session.id else { return }
+      let message = failure == .permission ? "系统未允许键盘使用麦克风。" : "键盘无法启动或继续录音。"
+      self.failDirect(message, intent: intent)
+    }
+    directCapture.start(in: view)
+    refreshVoice()
+  }
+
+  private func finishDirect() {
+    guard let session = directSession, directTask == nil else { return }
+    let pcm = directCapture.finish()
+    directLevel = 0
+    if pcm.isEmpty {
+      failDirect("没有收到录音，请重试。", intent: session.intent)
+      return
+    }
+    voiceFeedback(starting: false)
+    localPhase = .processing
+    refreshVoice()
+    let trace = KeyboardCloudDictationTrace()
+    directTask = Task { [weak self] in
+      do {
+        let record = try await KeyboardCloudDictation().process(pcm, configuration: session.configuration,
+          credentials: session.credentials, intent: session.intent, cursor: session.cursor,
+          id: session.id, createdAt: session.startedAt, clipboard: session.clipboard.map { [$0] } ?? [],
+          trace: trace)
+        try Task.checkCancellation()
+        self?.deliverDirect(record, session: session, pcm: pcm, trace: trace)
+      } catch is CancellationError {} catch {
+        guard let self, self.directSession?.id == session.id else { return }
+        self.logDirect(session, pcm: pcm, trace: trace, polished: nil,
+          failure: Self.directFailureReason(error))
+        let message: String
+        switch error as? KeyboardCloudFailure {
+        case .emptyTranscript: message = "未识别到语音，请重试。"
+        case .emptyResult: message = "文字模型返回空结果，请重试。"
+        case .rejected(401), .rejected(403): message = "云端服务拒绝访问，请核对凭据。"
+        default: message = "键盘语音处理失败，请检查网络和云端模型。"
+        }
+        self.failDirect(message, intent: session.intent)
+      }
+    }
+  }
+
+  private static func directFailureReason(_ error: Error) -> String {
+    switch error as? KeyboardCloudFailure {
+    case .configuration: "configuration"
+    case .noAudio: "noAudio"
+    case .emptyTranscript: "emptyTranscript"
+    case .emptyResult: "emptyResult"
+    case .rejected(let code): "rejected\(code)"
+    case .network: "network"
+    case nil: "error"
+    }
+  }
+
+  /// Optimization-phase diagnostic record for a keyboard-direct dictation. The
+  /// clipboard field only carries the redacted ⟪...⟫ text that was sent to the
+  /// LLM (or the already-filtered attachedClipboard); file IO runs on the
+  /// store's utility queue.
+  private func logDirect(_ session: DirectSession, pcm: Data, trace: KeyboardCloudDictationTrace,
+    polished: String?, failure: String?
+  ) {
+    let configuration = session.configuration
+    let style = configuration.style(for: session.intent)
+    let llm = style?.mode != "raw" || session.intent.kind == .translation ? configuration.llm : nil
+    let signal = DiagnosticSignal.measure(pcm: pcm)
+    let clipboard = trace.clipboardContext ?? session.clipboard
+    let record = DiagnosticRecord.Dictation(
+      id: session.id.uuidString, timestamp: DiagnosticLogStore.timestamp(), platform: "ios",
+      source: "keyboardDirect",
+      asrProvider: configuration.asr?.provider, asrModel: configuration.asr?.model,
+      llmProvider: llm?.provider, llmModel: llm?.model,
+      style: style?.id, durationMs: pcm.count / 32,
+      avgRmsDb: signal?.avgRmsDb, peakRmsDb: signal?.peakRmsDb,
+      context: DiagnosticRecord.Context(
+        cursorBefore: session.cursor?.before, cursorAfter: session.cursor?.after,
+        cursorSkippedReason: session.cursorSkippedReason,
+        clipboard: clipboard, clipboardItemCount: clipboard == nil ? nil : 1,
+        dictionaryCount: configuration.dictionary.count),
+      asrRaw: trace.asrRaw, polished: polished, fallbackOrError: failure)
+    diagnosticLog.append(.dictation(record))
+  }
+
+  private func deliverDirect(_ result: KeyboardDictationHistory, session: DirectSession,
+    pcm: Data, trace: KeyboardCloudDictationTrace
+  ) {
+    guard directSession?.id == session.id else { return }
+    guard keyboardIsVisible, view.window != nil, hasFullAccess, target == session.target, !isSensitiveInput,
+      let mailbox else {
+      logDirect(session, pcm: pcm, trace: trace, polished: result.finalText,
+        failure: "fieldDisconnected")
+      failDirect("输入框已断开，请重新选择输入框。", intent: session.intent)
+      return
+    }
+    let replacedSelection = textDocumentProxy.selectedText?.isEmpty == false
+    let before = textDocumentProxy.documentContextBeforeInput
+    let after = textDocumentProxy.documentContextAfterInput
+    resetDirect()
+    var inserted = false
+    edit { textDocumentProxy.insertText(result.finalText); inserted = true }
+    guard inserted else {
+      logDirect(session, pcm: pcm, trace: trace, polished: result.finalText,
+        failure: "fieldDisconnected")
+      failDirect("输入框已断开，请重新选择输入框。", intent: session.intent)
+      return
+    }
+    var history = result
+    if let target {
+      undoRecord = KeyboardUndoRecord(target: target, text: history.finalText,
+        before: textDocumentProxy.documentContextBeforeInput, after: textDocumentProxy.documentContextAfterInput,
+        replacedSelection: replacedSelection)
+      if preferences.returnEditLearning && !replacedSelection && session.intent.kind == .dictation,
+        textDocumentProxy.isSecureTextEntry == false,
+        returnEditTracker.arm(document: target.documentID, receipt: history.id, inserted: history.finalText,
+          beforeInsertion: before, afterInsertion: after, visibleBefore: textDocumentProxy.documentContextBeforeInput,
+          visibleAfter: textDocumentProxy.documentContextAfterInput, uptime: ProcessInfo.processInfo.systemUptime) {
+        history.editAnchorID = history.id
+      }
+      if let cursor = session.cursor, preferences.cursorContextEnabled && !replacedSelection {
+        contextContinuity.acknowledge(document: target.documentID, scene: cursor.scene,
+          before: textDocumentProxy.documentContextBeforeInput, after: textDocumentProxy.documentContextAfterInput,
+          uptime: ProcessInfo.processInfo.systemUptime)
+      } else { contextContinuity.reset() }
+    }
+    localPhase = .done
+    logDirect(session, pcm: pcm, trace: trace, polished: result.finalText, failure: nil)
+    do {
+      try mailbox.enqueueKeyboardHistory(history)
+      SharedContainer.post(SharedContainer.keyboardHistoryNotification)
+    } catch { notice = "文字已输入，键盘听写历史未能保存。" }
+    refreshVoice()
+  }
+
+  private func resetDirect() {
+    directCapture.cancel()
+    directCapture.onStarted = nil; directCapture.onLevel = nil
+    directCapture.onLimit = nil; directCapture.onFailure = nil
+    directTask?.cancel(); directTask = nil
+    directSession = nil; directLevel = 0
+    attachedClipboard = nil
+    activeClient = nil; activeTarget = nil; activeTranslationTitle = nil
+    automaticStart = false
+    if let preferences = deferredPreferences {
+      self.preferences = preferences
+      deferredPreferences = nil
+      updateOptionsMenu()
+    }
+  }
+
+  private func failDirect(_ message: String, intent: KeyboardVoiceIntent) {
+    if directSession != nil { resetDirect() }
+    localPhase = .error
+    directFallback = intent
+    notice = message
+    refreshVoice()
+  }
+
+  private func openDictationSetup() {
+    if let url = URL(string: "vocaloom-ios://keyboard-installation") { openContainingApp(url) }
+  }
+
+  private func useCompatibilityVoice() {
+    guard let intent = directFallback else { return }
+    guard preferences.backgroundKeepAlive, let capabilities = configuredCapabilities, capabilities.allows(intent) else {
+      openDictationSetup()
+      return
+    }
+    directFallback = nil
+    notice = nil
+    beginVoice(intent: intent, capabilities: capabilities)
   }
 
   private func confirmHelpWriteInsertion() {
@@ -662,6 +1094,16 @@ final class KeyboardViewController: UIInputViewController {
     case .start:
       startVoice(kind: .dictation)
     case .stop, .cancel:
+      if directSession != nil {
+        if action == .stop { finishDirect() }
+        else {
+          resetDirect()
+          contextContinuity.reset()
+          localPhase = .cancelled
+          refreshVoice()
+        }
+        return
+      }
       if action == .cancel {
         cursorCapture = nil
         contextContinuity.reset()
@@ -748,6 +1190,8 @@ final class KeyboardViewController: UIInputViewController {
     } else {
       returnEditTracker.reset()
     }
+    compatibilityClipboard = canUseClipboard && intent.kind != .helpWrite ? attachedClipboard : nil
+    attachedClipboard = nil
     cursorCapture = nil
     if intent.kind != .helpWrite, preferences.cursorContextEnabled,
       textDocumentProxy.isSecureTextEntry == false, !isSensitiveInput, let requestedTarget {
@@ -802,6 +1246,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func ping() {
+    guard directSession == nil else { return }
     if pendingStart != nil {
       advancePendingStart()
       return
@@ -977,10 +1422,11 @@ final class KeyboardViewController: UIInputViewController {
     if kind == .start, let session, let endpoint = snapshot.contextEndpoint, !isSensitiveInput {
       let cursor = preferences.cursorContextEnabled ? cursorCapture : nil
       let edit = preferences.returnEditLearning ? returnedEdit : nil
-      if cursor != nil || edit != nil {
+      if cursor != nil || edit != nil || compatibilityClipboard != nil {
         let token = UUID()
         var packet = VolatileKeyboardContext.Packet(token: token, session: session,
           epoch: snapshot.hostEpoch, target: target, expires: Date().addingTimeInterval(5), cursor: cursor)
+        packet.clipboard = compatibilityClipboard
         if let edit {
           if learningReceiver == nil {
             learningReceiver = VolatileKeyboardContext.Receiver<VolatileKeyboardContext.LearningReply>()
@@ -1050,11 +1496,22 @@ final class KeyboardViewController: UIInputViewController {
     readInterfacePreferences()
     refreshVocabularyProposals()
     do {
+      let config = try mailbox?.value(Optional<KeyboardDictationConfiguration>.self,
+        for: KeyboardDictationConfiguration.mailboxKey) ?? nil
+      let granted = try mailbox?.value(Bool.self, for: KeyboardDictationConfiguration.microphonePermissionKey) ?? false
+      if directConfiguration != config {
+        directConfiguration = config
+        updateOptionsMenu()
+      }
+      directMicrophoneGranted = granted
       if let saved = try mailbox?.value(
         KeyboardPreferences.self, for: SharedContract.preferencesKey), saved.version == 1,
         saved != preferences
       {
         if !saved.cursorContextEnabled {
+          if let session = directSession, session.cursor != nil {
+            resetDirect(); localPhase = .cancelled
+          }
           cursorCapture = nil
           contextContinuity.reset()
         }
@@ -1076,7 +1533,12 @@ final class KeyboardViewController: UIInputViewController {
           updateOptionsMenu()
         }
       }
-      guard let next = try mailbox?.value(VoiceSnapshot.self, for: SharedContract.snapshotKey) else { return }
+      if let session = directSession, config?.revision != session.configuration.revision || !granted {
+        failDirect("语音配置已变更，请重新选择。", intent: session.intent)
+      }
+      guard let next = try mailbox?.value(VoiceSnapshot.self, for: SharedContract.snapshotKey) else {
+        refreshVoice(); return
+      }
       // Public configuration can offer a foreground handoff after the host lease
       // expires. Live phase, insertion and canStart remain behind the freshness gate.
       if cachedConfiguredCapabilities != next.configuredVoiceCapabilities {
@@ -1086,6 +1548,7 @@ final class KeyboardViewController: UIInputViewController {
       guard next.isFresh() else { refreshVoice(); return }
       let hostChanged = activeClient != nil && activeHostEpoch != nil && activeHostEpoch != next.hostEpoch
       snapshot = next
+      if directSession != nil || directFallback != nil { refreshVoice(); return }
       if activeClient == nil, let live = liveHostActivation, live.id != ignoredHostActivationID,
         next.sessionID == live.id, next.phase.isBusy, let target {
         activeClient = live.id; activeHostActivationID = live.id
@@ -1307,6 +1770,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     guard !learnedCapsule.arrangedSubviews.isEmpty else { return }
     learnedCapsule.isHidden = false
+    refreshClipboardAccessory()
     view.setNeedsLayout()
     capsuleExpiry = Task { [weak self] in
       do { try await Task.sleep(for: .milliseconds(4_500)) } catch { return }
@@ -1340,32 +1804,39 @@ final class KeyboardViewController: UIInputViewController {
       button.removeFromSuperview()
     }
     learnedCapsule.isHidden = true
+    refreshClipboardAccessory()
     viewIfLoaded?.setNeedsLayout()
   }
 
   private func updateStyleMenu() {
     let capabilities = configuredCapabilities
     guard styleButton.menu == nil || capabilities != styleMenuCapabilities
-      || selectedStyleID != styleMenuSelection || interfacePreferences.language != styleMenuLanguage else { return }
+      || selectedStyleID != styleMenuSelection || directConfiguration?.activeStyleID != styleMenuAppSelection
+      || interfacePreferences.language != styleMenuLanguage else { return }
     styleMenuCapabilities = capabilities
     styleMenuSelection = selectedStyleID
+    styleMenuAppSelection = directConfiguration?.activeStyleID
     styleMenuLanguage = interfacePreferences.language
     let styles = capabilities?.styleCatalog ?? capabilities?.styles ?? []
-    let title = styles.first { $0.id == selectedStyleID }?.title ?? (selectedStyleID == nil ? "原文" : "模式不可用")
+    let effectiveStyle = selectedStyleID ?? directConfiguration?.activeStyleID ?? "builtin.raw"
+    let title = styles.first { $0.id == effectiveStyle }?.title ?? (effectiveStyle == "builtin.raw" ? "原文" : "模式不可用")
     styleButton.configuration?.title = showsToolTitles ? uiText.text(title) : nil
     styleButton.accessibilityLabel = uiText.text("选择风格")
     styleButton.accessibilityValue = uiText.text(title)
     styleButton.titleLabel?.lineBreakMode = .byTruncatingTail
-    var actions = [UIAction(title: uiText.text("原文"), state: selectedStyleID == nil ? .on : .off) { [weak self] _ in
-      self?.selectedStyleID = nil; self?.notice = nil; self?.refreshVoice()
-    }]
+    var actions = [
+      UIAction(title: uiText.text("跟随主 App 风格"), state: selectedStyleID == nil ? .on : .off) { [weak self] _ in
+        self?.applyVoiceStyle(nil)
+      },
+      UIAction(title: uiText.text("原文"), state: selectedStyleID == "builtin.raw" ? .on : .off) { [weak self] _ in
+        self?.applyVoiceStyle("builtin.raw")
+      }
+    ]
     actions += styles.filter { $0.id != "builtin.raw" }.map { style in
       let ready = configuredCapabilities?.styles.contains(where: { $0.id == style.id }) == true
       let action = UIAction(title: style.title, state: style.id == selectedStyleID ? .on : .off) { [weak self] _ in
         guard let self else { return }
-        self.selectedStyleID = style.id
-        self.notice = ready ? nil : "此风格需要文字模型，请在 VocaLoom 中配置。"
-        self.refreshVoice()
+        self.applyVoiceStyle(style.id)
       }
       if !ready { action.subtitle = uiText.text("需设置文字模型") }
       return action
@@ -1379,6 +1850,13 @@ final class KeyboardViewController: UIInputViewController {
       UIMenu(options: .displayInline, children: [manage])])
   }
 
+  private func applyVoiceStyle(_ id: String?) {
+    selectedStyleID = id
+    directFallback = nil
+    notice = selectedStyleRequiresSetup ? "此风格需要文字模型，请在 VocaLoom 中配置。" : nil
+    refreshVoice()
+  }
+
   private func explainVoiceAvailability() {
     refreshConnectionIfNeeded(force: true)
     if !hasFullAccess {
@@ -1390,12 +1868,6 @@ final class KeyboardViewController: UIInputViewController {
       notice = "敏感输入框已停用语音。"
     } else if target == nil {
       notice = "请先选择输入框。"
-    } else if configuredCapabilities == nil {
-      openApp()
-      notice = "请先在 VocaLoom 中完成设置。"
-    } else if selectedStyleRequiresSetup {
-      notice = "此风格需要文字模型，请在 VocaLoom 中配置。"
-      if let url = URL(string: "vocaloom-ios://styles") { openContainingApp(url) }
     } else {
       startVoice(kind: .dictation)
     }
@@ -1404,6 +1876,11 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func stopForDestinationChange() {
+    if directSession != nil { resetDirect() }
+    attachedClipboard = nil
+    compatibilityClipboard = nil
+    closeClipboard()
+    directFallback = nil
     voiceProgress.reset()
     cursorCapture = nil
     returnedEdit = nil
@@ -1504,7 +1981,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func insertReturnedVoiceIntoCurrentInput() {
-    guard keyboardIsVisible, view.window != nil, !deliveringReturnedInsertion,
+    guard keyboardIsVisible, view.window != nil, !deliveringReturnedInsertion, directSession == nil,
       let returned = returnedHostActivation, let mailbox, returned.isValid(), target != nil, !isSensitiveInput else { return }
     deliveringReturnedInsertion = true
     defer { deliveringReturnedInsertion = false }

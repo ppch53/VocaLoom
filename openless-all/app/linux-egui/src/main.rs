@@ -11822,6 +11822,7 @@ Internal flags (set by OpenLess itself, not for regular use):
                 polish_source: None,
                 app_bundle_id: None,
                 app_name: None,
+                window_key: None,
                 insert_status: openless_core::HistoryInsertStatus::Inserted,
                 error_code: None,
                 duration_ms,

@@ -16,6 +16,9 @@ test.beforeEach(async ({ page }) => {
     if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text());
   });
   await page.goto('/');
+  // WebKit reports in-flight lazy module imports as console errors when a test
+  // navigates to a fixture before the startup chunks finish loading.
+  await page.waitForLoadState('networkidle');
 });
 test.afterEach(async ({ page }) => {
   expect(messages.get(page)).toEqual([]);

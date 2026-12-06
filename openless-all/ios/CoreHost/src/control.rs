@@ -24,6 +24,7 @@ pub(crate) enum VocabularySourceFilter {
 )]
 pub(crate) enum ControlAction {
     AccountSync { request: Value },
+    ClipboardSync { entries: Vec<openless_core::cloud_sync_e2ee_documents::ClipboardText> },
     VocabularyBridge { request: Value },
     Snapshot,
     AudioSettings,
@@ -38,6 +39,8 @@ pub(crate) enum ControlAction {
     MarketplaceDetail { id: String },
     MarketplaceInstall { id: String },
     CapabilitySnapshot,
+    KeyboardDictationSnapshot,
+    ArchiveKeyboardHistory { record: keyboard_dictation::KeyboardHistory },
     TranslationConfiguration,
     SetTranslationTarget { target_language: String },
     SetTranslationTargets { targets: Vec<String> },
@@ -209,7 +212,8 @@ impl Host {
         }
         let product_action = matches!(action,
             ControlAction::AudioSettings | ControlAction::UpdateAudioSettings { .. } |
-            ControlAction::AccountSync { .. } | ControlAction::VocabularyBridge { .. } | ControlAction::Library | ControlAction::SearchHistory { .. } | ControlAction::HistoryDetail { .. }
+            ControlAction::AccountSync { .. } | ControlAction::ClipboardSync { .. }
+            | ControlAction::VocabularyBridge { .. } | ControlAction::Library | ControlAction::SearchHistory { .. } | ControlAction::HistoryDetail { .. }
             | ControlAction::DeleteHistory { .. } | ControlAction::ClearLibraryHistory
             | ControlAction::AudioAsset { .. } | ControlAction::RepolishHistory { .. } | ControlAction::Vocabulary { .. }
             | ControlAction::AddVocabulary { .. } | ControlAction::RemoveVocabulary { .. }
@@ -221,6 +225,7 @@ impl Host {
             | ControlAction::RemoveStyle { .. } | ControlAction::ImportStyleArchive { .. }
             | ControlAction::MarketplaceList { .. } | ControlAction::MarketplaceDetail { .. }
             | ControlAction::MarketplaceInstall { .. } | ControlAction::CapabilitySnapshot
+            | ControlAction::KeyboardDictationSnapshot | ControlAction::ArchiveKeyboardHistory { .. }
             | ControlAction::TranslationConfiguration | ControlAction::SetTranslationTarget { .. }
             | ControlAction::SetTranslationTargets { .. } | ControlAction::AddTranslationTarget { .. }
             | ControlAction::DeleteTranslationTarget { .. } | ControlAction::ReorderTranslationTargets { .. }
@@ -284,7 +289,7 @@ impl Host {
             .map(|c| c.provider_type)
             .ok_or_else(|| invalid("unknown or disabled channelID"))
     }
-    async fn read_field(
+    pub(super) async fn read_field(
         &self,
         kind: ProviderKind,
         id: &str,
@@ -388,6 +393,9 @@ impl Host {
                 Ok(json!({"enabled":prefs.audio_enhancement_enabled,"dsp":prefs.audio_dsp}))
             }
             ControlAction::AccountSync { request } => self.account_sync.execute(request).await,
+            ControlAction::ClipboardSync { entries } => serde_json::to_value(
+                self.backend.cloud_sync_e2ee_exchange_clipboard(entries).await?
+            ).map_err(|_| invalid("invalid clipboard history")),
             ControlAction::VocabularyBridge { request } => vocabulary_bridge::execute(&self.backend, self.vocabulary_metadata_directory()?, request),
             ControlAction::Snapshot => self.control_snapshot().await,
             ControlAction::StyleLibrary => self.style_library(),
@@ -407,6 +415,8 @@ impl Host {
             ControlAction::MarketplaceDetail { id } => self.marketplace_detail(id).await,
             ControlAction::MarketplaceInstall { id } => self.marketplace_install(id).await,
             ControlAction::CapabilitySnapshot => self.capability_snapshot().await,
+            ControlAction::KeyboardDictationSnapshot => self.keyboard_dictation_snapshot().await,
+            ControlAction::ArchiveKeyboardHistory { record } => self.archive_keyboard_history(record),
             ControlAction::TranslationConfiguration => self.translation_configuration(),
             ControlAction::SetTranslationTarget { target_language } => {
                 self.update_translation_targets(translation_targets::Change::SetLegacy(target_language))
@@ -755,6 +765,10 @@ pub(crate) fn forward_previews(
                 Err(_) => break,
             };
             if broker.closed.load(Ordering::Acquire) { break; }
+            if matches!(&event.kind, BackendEventKind::CloudSyncRestoreCompleted(_)) {
+                broker.emit(json!({"kind":"cloudSyncRestoreCompleted"}));
+                continue;
+            }
             let Some(session) = event.session_id else { continue; };
             let (stage, delta) = match event.kind {
                 BackendEventKind::TranscriptDelta(delta) => ("asr", delta),

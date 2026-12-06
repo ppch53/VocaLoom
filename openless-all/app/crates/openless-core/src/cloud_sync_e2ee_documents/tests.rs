@@ -157,15 +157,22 @@ fn testing_features_opt_in_is_never_exported_or_accepted_from_another_device() {
 }
 
 #[test]
-fn chat_decision_preferences_stay_local_to_the_device() {
+fn decision_preferences_are_portable_and_keys_live_in_provider_credentials() {
     let mut data = snapshot();
-    data.preferences = SecretJson::new(json!({"decisionSettings": {
+    data.preferences = SecretJson::new(json!({"vocabularyLearningEnabled":true,"vocabularyLearningSettings":{},"decisionSettings": {
         "protocol": "openai_chat", "baseUrl": "https://api.example.test/v3", "model": "chat-model"
     }}));
+    let mut credentials = crate::credentials::SyncCredentials { channels: vec![], credentials: vec![] };
+    credentials.include_decision_key(Some("fixture-decision-key"));
+    data.channels = credentials.channels;
+    data.provider_credentials = credentials.credentials;
     let exported = export_snapshot(data).unwrap();
-    let wire = serde_json::to_string(exported.documents.documents()).unwrap();
-    assert!(!wire.contains("decisionSettings"));
-    assert!(!wire.contains("openai_chat"));
+    let docs = &exported.documents.documents().documents;
+    assert!(docs.iter().any(|doc| doc.id == "decisionSettings" && doc.value["protocol"] == "openai_chat"));
+    assert!(docs.iter().any(|doc| doc.id == "vocabularyLearningSettings"));
+    let secret = docs.iter().find(|doc| doc.value.to_string().contains("fixture-decision-key")).unwrap();
+    assert_eq!(secret.kind, DocumentKind::ProviderCredentials);
+    assert_eq!(secret.value["accounts"]["decision.api_key"], "fixture-decision-key");
 }
 
 #[test]
@@ -183,7 +190,7 @@ fn controlled_export_keeps_real_service_keys_but_excludes_local_secrets_and_gran
     assert!(!raw.contains("fixture-pin-never-export"));
     assert!(!raw.contains("codingAgentEnabled"));
     assert!(raw.contains("cursorContextEnabled"));
-    assert!(!raw.contains("vocabularyLearningEnabled"));
+    assert!(raw.contains("vocabularyLearningEnabled"));
     assert!(!raw.contains("fixture-login"));
     assert!(!raw.contains("activeLlmProvider"));
     assert!(raw.contains("futureAppearance"));

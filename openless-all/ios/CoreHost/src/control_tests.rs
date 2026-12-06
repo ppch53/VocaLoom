@@ -79,6 +79,7 @@ fn open_at_with_fixture_asr(directory: &std::path::Path, developer: bool, storag
     let handle = create_with_store(
         Config {
             data_dir: directory.into(),
+            diagnostic_log_directory: None,
             developer_mode: developer,
             fixture_asr,
         },
@@ -159,6 +160,51 @@ fn normal_mode_saves_cloud_channels_and_decision_without_disclosing_credentials(
     assert_eq!(chat["preferences"]["decisionSettings"]["protocol"], "openai_chat");
     assert_eq!(chat["preferences"]["decisionSettings"]["model"], "chat-fixture");
     assert_eq!(chat["decisionKeyConfigured"], true);
+    ol_ios_destroy(handle);
+}
+
+#[test]
+fn keyboard_snapshot_separates_credentials_and_history_import_survives_host_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Arc::new(MemoryVault::default());
+    let (handle, context) = open_at_with_fixture_asr(directory.path(), false, storage.clone(), false);
+    let asr = result(control(handle, context, json!({
+        "action":"saveChannel", "kind":"asr", "providerType":"openai-compatible", "name":"Keyboard ASR",
+        "endpoint":"https://asr.example/v1?token=asr-query-fixture", "model":"whisper-1", "apiKey":"asr-key-fixture",
+        "activate":true
+    })))["channelID"].clone();
+    assert!(asr.is_string());
+    let llm = save(handle, context, "llm", "custom_responses", "llm-key-fixture");
+    result(control(handle, context, json!({"action":"setActive", "kind":"llm", "channelID":llm})));
+    result(control(handle, context, json!({"action":"addVocabulary", "phrase":"VocaLoomFixture"})));
+    let exported = result(control(handle, context, json!({"action":"keyboardDictationSnapshot"})));
+    let config = &exported["configuration"];
+    let keychain = &exported["credentials"];
+    assert_eq!(config["revision"], keychain["revision"]);
+    assert_eq!(config["asr"]["endpoint"], "https://asr.example/v1");
+    assert_eq!(config["llm"]["format"], "responses");
+    assert_eq!(config["dictionary"], json!(["VocaLoomFixture"]));
+    assert!(!config.to_string().contains("-fixture"));
+    assert_eq!(keychain["asrQuery"], "token=asr-query-fixture");
+    assert_eq!(keychain["asrHeaders"]["Authorization"], "Bearer asr-key-fixture");
+    assert_eq!(keychain["llmHeaders"]["Authorization"], "Bearer llm-key-fixture");
+
+    let id = Uuid::new_v4();
+    let command = json!({"action":"archiveKeyboardHistory", "record": {
+        "id":id, "createdAt":"2099-01-01T00:00:00Z", "rawTranscript":"voice",
+        "finalText":"Voice.", "mode":"light", "stylePackID":"builtin.light", "translated":false,
+        "durationMs":640, "asrProvider":"openai-compatible", "asrModel":"whisper-1",
+        "developerMode":false, "editAnchorID":id
+    }});
+    result(control(handle, context, command.clone()));
+    ol_ios_destroy(handle);
+    let (handle, context) = open_at_with_fixture_asr(directory.path(), false, storage, false);
+    result(control(handle, context, command));
+    let rows = host(handle).unwrap().backend.list_history().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, format!("ios-keyboard:{id}"));
+    assert_eq!(rows[0].window_key, Some(format!("ios-keyboard-anchor:{id}")));
+    assert_eq!(rows[0].final_text, "Voice.");
     ol_ios_destroy(handle);
 }
 
@@ -499,7 +545,7 @@ fn multi_field_save_can_commit_endpoint_before_later_field_failure() {
     let directory = tempfile::tempdir().unwrap();
     let context = 890_123;
     let vault = Arc::new(PartialVault(Mutex::new(None)));
-    let handle = create_with_store(Config { data_dir: directory.path().into(), developer_mode:true, fixture_asr:true },
+    let handle = create_with_store(Config { data_dir: directory.path().into(), diagnostic_log_directory: None, developer_mode:true, fixture_asr:true },
         Callbacks { event, audio, context }, Arc::new(IosCredentialStore::open(vault).unwrap())).unwrap();
     let id = save(handle, context, "llm", "custom", "fixture-key");
     let response = control(handle,context,json!({"action":"saveChannel","kind":"llm","channelID":id,

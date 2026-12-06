@@ -374,6 +374,7 @@ fn validate_document(doc: &LogicalDocument) -> DocumentResult<()> {
             }
         }
         DocumentKind::DeviceProfile => validate_profile(doc)?,
+        DocumentKind::ClipboardHistory => { super::read_clipboard(doc)?; }
     }
     Ok(())
 }
@@ -386,6 +387,11 @@ fn validate_channel(channel: &ChannelRecord) -> DocumentResult<()> {
     }
     if channel.namespace == SyncNamespace::Omni && channel.id != channel.provider_type {
         return Err(DocumentError::InvalidReference);
+    }
+    if channel.namespace == SyncNamespace::Decision
+        && (channel.id != "default" || channel.provider_type != "decision" || channel.active)
+    {
+        return Err(DocumentError::InvalidDocument);
     }
     if channel.configuration.iter().any(|(account, value)| {
         !public_credential_account(channel.namespace, account)
@@ -436,6 +442,9 @@ pub fn validate_credential_set(
 
 fn validate_credentials(credentials: &ProviderCredentialRecord) -> DocumentResult<()> {
     identifier(&credentials.channel_id)?;
+    if credentials.namespace == SyncNamespace::Decision && credentials.channel_id != "default" {
+        return Err(DocumentError::InvalidReference);
+    }
     for (account, value) in &credentials.accounts {
         if !credential_accounts(credentials.namespace).contains(&account.as_str()) {
             return Err(DocumentError::ExcludedField);

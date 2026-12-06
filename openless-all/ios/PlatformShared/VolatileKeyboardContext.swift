@@ -21,6 +21,7 @@ enum VolatileKeyboardContext {
     let target: InputTarget
     let expires: Date
     let cursor: KeyboardCursorContext?
+    var clipboard: String? = nil
     var returnEdit: ReturnEdit? = nil
     var replyEndpoint: VolatileContextEndpoint? = nil
   }

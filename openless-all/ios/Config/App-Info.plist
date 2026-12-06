@@ -37,6 +37,8 @@
 	<true/>
 	<key>OLAppGroupIdentifier</key>
 	<string>$(OL_APP_GROUP)</string>
+	<key>OLKeyboardKeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)$(OL_BUNDLE_ID).dictation</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

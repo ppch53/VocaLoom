@@ -1665,6 +1665,18 @@ impl EncryptedSyncService {
         )
     }
 
+    pub(crate) async fn exchange_clipboard(
+        &self,
+        store: &crate::cloud_sync_e2ee_store::CoreSyncStore,
+        entries: Vec<crate::cloud_sync_e2ee_documents::ClipboardText>,
+    ) -> SyncResult<Vec<crate::cloud_sync_e2ee_documents::ClipboardText>> {
+        let runtime = self.0.runtime.lock().await;
+        self.current_account(&runtime).await?;
+        self.unlocked(&runtime)?;
+        let scope = self.active_scope(&runtime)?;
+        store.add_clipboard_texts(scope, entries).await.map_err(super::document_error)
+    }
+
     fn baseline_documents(&self, runtime: &Runtime) -> SyncResult<Option<ValidatedSyncDocuments>> {
         runtime
             .baseline

@@ -21,6 +21,9 @@ async function settings(page: Page, os: 'mac' | 'win' = 'mac') {
     });
   }, os);
   await page.goto('/');
+  // WebKit reports in-flight lazy module imports as console errors when a test
+  // navigates to a fixture before the startup chunks finish loading.
+  await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: '设置', exact: true }).click();
 }
 const experimentalFixture = 'http://127.0.0.1:5326/e2e/fixtures/refinements.html?experimental-asr';

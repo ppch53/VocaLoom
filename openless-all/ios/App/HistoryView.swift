@@ -33,7 +33,7 @@ struct HistoryView: View {
           ProgressView("正在读取历史…").frame(maxWidth: .infinity).padding(.vertical, 60)
         } else if library.history.isEmpty && library.hasLoaded {
           EmptyState(symbol: "clock.arrow.circlepath", title: "还没有识别记录",
-            message: "主动录音后，文字会保存在这里。\n历史保留在本机，不随词典同步上传。")
+            message: "主动录音后，文字会保存在这里。\n可在账户设置中开启键盘听写历史的加密同步。")
         }
         if library.historySearchError != nil && !query.isEmpty {
           Text("搜索暂时无法完成，请重试。").foregroundStyle(.secondary)

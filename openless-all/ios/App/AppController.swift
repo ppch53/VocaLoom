@@ -54,6 +54,7 @@ final class AppController: ObservableObject {
   @Published var clipboardContextEnabled = UserDefaults.standard.bool(forKey: "ol.ios.clipboardContextEnabled") {
     didSet {
       UserDefaults.standard.set(clipboardContextEnabled, forKey: "ol.ios.clipboardContextEnabled")
+      clipboardHistorySettings.contextEnabled = clipboardContextEnabled
       if !clipboardContextEnabled {
         clearClipboardContext()
         if active?.hasClipboardContext == true { cancel() }
@@ -61,8 +62,24 @@ final class AppController: ObservableObject {
     }
   }
   @Published private(set) var clipboardContextNotice: String?
-  private var clipboardContext: ClipboardContext?
-  private var clipboardExpiryTask: Task<Void, Never>?
+  @Published var clipboardHistorySettings = ClipboardHistorySettings() {
+    didSet {
+      do {
+        try mailbox?.saveClipboardHistorySettings(clipboardHistorySettings)
+        SharedContainer.post(SharedContainer.stateNotification)
+      } catch { errorMessage = "无法保存剪贴板设置。" }
+    }
+  }
+  private var clipboardContext: String?
+  @Published var clipboardSyncEnabled = UserDefaults.standard.bool(forKey: "ol.ios.clipboardSyncEnabled") {
+    didSet {
+      UserDefaults.standard.set(clipboardSyncEnabled, forKey: "ol.ios.clipboardSyncEnabled")
+      if clipboardSyncEnabled { scheduleClipboardSync() }
+    }
+  }
+  private var clipboardHistoryObserver: MailboxObserver?
+  private var clipboardSyncTask: Task<Void, Never>?
+  private var clipboardSyncPending = false
   private var contextReceiver: VolatileKeyboardContext.Receiver<VolatileKeyboardContext.Packet>?
   private struct LearningRoute {
     let session: UUID
@@ -108,6 +125,8 @@ final class AppController: ObservableObject {
   private var mailbox: Mailbox?
   private var observer: MailboxObserver?
   private var settingsObserver: MailboxObserver?
+  private var keyboardHistoryObserver: MailboxObserver?
+  private var keyboardHistoryTask: Task<Void, Never>?
   private let capture = AudioCapture()
   private var inForeground = UIApplication.shared.applicationState == .active
   private var processingBackgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -192,6 +211,9 @@ final class AppController: ObservableObject {
     }
     do {
       mailbox = try SharedContainer.openMailbox()
+      var storedClipboardSettings = mailbox?.clipboardHistorySettings() ?? ClipboardHistorySettings()
+      storedClipboardSettings.contextEnabled = clipboardContextEnabled
+      clipboardHistorySettings = storedClipboardSettings
       contextReceiver = VolatileKeyboardContext.Receiver<VolatileKeyboardContext.Packet>()
       groupAvailable = true
       if let saved = try mailbox?.value(
@@ -218,6 +240,12 @@ final class AppController: ObservableObject {
         saved.version == 1, saved != self.preferences
       else { return }
       self.preferences = saved
+    }
+    keyboardHistoryObserver = MailboxObserver(name: SharedContainer.keyboardHistoryNotification) { [weak self] in
+      self?.scheduleKeyboardHistoryImport()
+    }
+    clipboardHistoryObserver = MailboxObserver(name: SharedContainer.clipboardHistoryNotification) { [weak self] in
+      self?.scheduleClipboardSync()
     }
     keyboardAudio.isBackgroundCaptureAvailable = { [weak self] in
       self?.preferences.backgroundKeepAlive == true && self?.keepAlive.isReady == true
@@ -269,6 +297,7 @@ final class AppController: ObservableObject {
         self?.vocabularyBridge?.clearPublishedState()
         SharedContainer.post(SharedContainer.stateNotification)
         self?.refreshVocabularyBridge()
+        self?.scheduleClipboardSync()
       }
       core?.onTransportFailure = { [weak self] message in
         guard self?.active != nil else { return }
@@ -291,8 +320,12 @@ final class AppController: ObservableObject {
       }
       await developer.refresh()
       coreReady = true
+      if inForeground { core?.command(["operation": "refreshAccountIdentity"]) }
+      refreshKeyboardDictationPermission()
       recoverInterruptedHostActivation()
       await refreshKeyboardCapabilities()
+      scheduleKeyboardHistoryImport()
+      scheduleClipboardSync()
       snapshot.message = cloudVoiceConfigured ? "可以开始了" : "请先配置云端语音服务。"
       refreshHistory()
       drainCommands()
@@ -314,6 +347,7 @@ final class AppController: ObservableObject {
     publish(force: true)
     defer {
       preparing = false
+      refreshKeyboardDictationPermission()
       if revision != speechPreparationRevision { scheduleKeyboardPreparation() }
       scheduleAutomaticHostActivation()
       publish(force: true)
@@ -411,6 +445,8 @@ final class AppController: ObservableObject {
     speechPreparationRevision = UUID(); keyboardPreparationPending = false
     capabilityTask?.cancel(); previewExpiryTask?.cancel()
     capabilityRevision = UUID()
+    invalidateKeyboardDictationConfiguration()
+    keyboardHistoryTask?.cancel(); keyboardHistoryTask = nil
     let pendingNativeTasks = Array(nativeTasks.values)
     for task in pendingNativeTasks { task.cancel() }
     for task in pendingNativeTasks { await task.value }
@@ -441,6 +477,7 @@ final class AppController: ObservableObject {
       foreground, UIApplication.shared.applicationState.rawValue,
       automaticReturnID?.uuidString ?? "nil", keyboardAudio.diagnosticReport)
     inForeground = foreground
+    if foreground { scheduleClipboardSync() }
     if !foreground {
       clearClipboardContext()
       if active?.hasClipboardContext == true { cancel() }
@@ -453,6 +490,9 @@ final class AppController: ObservableObject {
       automaticReturnID = nil; automaticReturnTarget = nil
     }
     if foreground {
+      core?.command(["operation": "refreshAccountIdentity"])
+      refreshKeyboardDictationPermission()
+      scheduleKeyboardHistoryImport()
       presentPendingHostActivation()
       scheduleAutomaticHostActivation()
       // The first PCM callback can arrive during scene activation. Recheck on
@@ -565,22 +605,16 @@ final class AppController: ObservableObject {
     guard clipboardContextEnabled, inForeground, active == nil else { return }
     clearClipboardContext()
     guard let text = ClipboardContextFilter.text(from: items) else {
-      clipboardContextNotice = "已忽略敏感或无效的剪贴板内容。"
+      clipboardContextNotice = "剪贴板里没有可用的文本。"
       return
     }
-    clipboardContext = ClipboardContext(text: text, uptime: ProcessInfo.processInfo.systemUptime)
+    clipboardContext = text
     clipboardContextNotice = "已添加剪贴板上下文，仅用于下一次听写。"
-    clipboardExpiryTask = Task { [weak self] in
-      do { try await Task.sleep(for: .seconds(60)) } catch { return }
-      self?.clearClipboardContext()
-    }
   }
 
   func clearClipboardContext() {
     clipboardContext = nil
     clipboardContextNotice = nil
-    clipboardExpiryTask?.cancel()
-    clipboardExpiryTask = nil
   }
 
   /// Invoked only by the system's user-operated recording control. The intent
@@ -731,6 +765,9 @@ final class AppController: ObservableObject {
       if preferences.cursorContextEnabled, let cursor = packet.cursor {
         context["cursor"] = ["before": cursor.before, "after": cursor.after, "scene": cursor.scene.uuidString]
       }
+      if clipboardContextEnabled, let clipboard = packet.clipboard {
+        context["clipboard"] = ["text": clipboard]
+      }
       if preferences.returnEditLearning, let edit = packet.returnEdit, let endpoint = packet.replyEndpoint,
         let receipt = try? mailbox?.insertion(edit.receipt), receipt.state == .submitted,
         receipt.target.documentID == target.documentID, receipt.text == edit.original,
@@ -741,8 +778,8 @@ final class AppController: ObservableObject {
       }
     }
     if clipboardContextEnabled, inForeground, target == nil, command == nil, activation == nil,
-      let clipboardContext, let remaining = clipboardContext.remaining(at: ProcessInfo.processInfo.systemUptime) {
-      context["clipboard"] = ["text": clipboardContext.text, "validForMs": Int(remaining * 1_000)]
+      let clipboardContext {
+      context["clipboard"] = ["text": clipboardContext]
       clearClipboardContext()
     }
     active = ActiveSession(client: client, target: target, language: language, voiceStart: frozenStart,
@@ -788,7 +825,8 @@ final class AppController: ObservableObject {
     lastPreview = ""
     errorMessage = nil
     publish(force: true)
-    var request: [String: Any] = ["operation": "start", "clientSessionID": client.uuidString, "insert": target != nil && !deferredSpace]
+    var request: [String: Any] = ["operation": "start", "clientSessionID": client.uuidString, "insert": target != nil && !deferredSpace,
+      "source": target != nil ? "compatibility" : "mainApp"]
     if let intent = frozenStart?.intent,
       let data = try? JSONEncoder().encode(intent),
       let value = try? JSONSerialization.jsonObject(with: data) { request["intent"] = value }
@@ -943,6 +981,7 @@ final class AppController: ObservableObject {
 
   func refreshHistory() {
     scheduleKeyboardPreparation()
+    scheduleKeyboardHistoryImport()
     refreshVocabularyBridge()
     Task {
       await library.refresh()
@@ -1113,6 +1152,15 @@ final class AppController: ObservableObject {
 
   private func handle(_ event: CoreEvent) {
     switch event.kind {
+    case "accountIdentityChanged":
+      NotificationCenter.default.post(name: .coreAccountIdentityChanged, object: core)
+      scheduleClipboardSync()
+    case "cloudSyncRestoreCompleted":
+      invalidateKeyboardCapabilities()
+      vocabularyBridge?.clearPublishedState()
+      refreshVocabularyBridge()
+      SharedContainer.post(SharedContainer.stateNotification)
+      scheduleClipboardSync()
     case "returnLearning":
       if let session = event.clientSessionID.flatMap(UUID.init(uuidString:)), let words = event.learnedWords {
         publishLearnedWords(words, for: session)
@@ -1539,6 +1587,7 @@ final class AppController: ObservableObject {
   private func invalidateKeyboardCapabilities() {
     capabilityRevision = UUID()
     snapshot.capabilities = nil
+    invalidateKeyboardDictationConfiguration()
     capabilityTask?.cancel()
     if active == nil {
       capabilityTask = Task { [weak self] in await self?.refreshKeyboardCapabilities() }
@@ -1557,8 +1606,95 @@ final class AppController: ObservableObject {
       let library = try JSONDecoder().decode(KeyboardCapabilityProjection.Library.self, from: styles)
       snapshot.capabilities = value.project(styles: library, revision: revision)
       publish(force: true)
+      await publishKeyboardDictationConfiguration(core: core, revision: revision)
     } catch is CancellationError {} catch {
       if self.core === core, revision == capabilityRevision { snapshot.capabilities = nil }
+    }
+  }
+
+  func refreshKeyboardDictationPermission() {
+    let granted = MicrophoneAccess.isGranted
+    guard let mailbox,
+      (try? mailbox.value(Bool.self, for: KeyboardDictationConfiguration.microphonePermissionKey)) != granted else { return }
+    try? mailbox.set(granted, for: KeyboardDictationConfiguration.microphonePermissionKey)
+    SharedContainer.post(SharedContainer.stateNotification)
+  }
+
+  private func invalidateKeyboardDictationConfiguration() {
+    try? mailbox?.set(Optional<KeyboardDictationConfiguration>.none, for: KeyboardDictationConfiguration.mailboxKey)
+    try? KeyboardDictationKeychain().clear()
+    SharedContainer.post(SharedContainer.stateNotification)
+  }
+
+  private func publishKeyboardDictationConfiguration(core: CoreBridge, revision: UUID) async {
+    guard let mailbox else { return }
+    do {
+      let data = try await core.control(["action": "keyboardDictationSnapshot"])
+      try Task.checkCancellation()
+      guard self.core === core, capabilityRevision == revision else { return }
+      let exported = try JSONDecoder().decode(KeyboardDictationExport.self, from: data)
+      guard exported.configuration.revision == exported.credentials.revision else { throw ContractError.invalidTransition }
+      try KeyboardDictationKeychain().save(exported.credentials)
+      try mailbox.set(exported.configuration, for: KeyboardDictationConfiguration.mailboxKey)
+      SharedContainer.post(SharedContainer.stateNotification)
+    } catch is CancellationError {} catch {
+      guard self.core === core, capabilityRevision == revision else { return }
+      invalidateKeyboardDictationConfiguration()
+    }
+  }
+
+  private func scheduleClipboardSync() {
+    guard clipboardSyncEnabled, inForeground, !developerMode, coreReady, let core, let mailbox else { return }
+    if clipboardSyncTask != nil { clipboardSyncPending = true; return }
+    clipboardSyncTask = Task { [weak self] in
+      guard let self else { return }
+      defer {
+        self.clipboardSyncTask = nil
+        if self.clipboardSyncPending {
+          self.clipboardSyncPending = false
+          self.scheduleClipboardSync()
+        }
+      }
+      do {
+        let entries = try mailbox.localClipboardTextsForSync()
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entries))
+        let data = try await core.control(["action": "clipboardSync", "entries": payload])
+        guard self.core === core, self.clipboardSyncEnabled, self.inForeground else { return }
+        try mailbox.mergeClipboardTexts(JSONDecoder().decode([ClipboardHistoryText].self, from: data))
+        SharedContainer.post(SharedContainer.stateNotification)
+      } catch {
+        // A locked or disconnected vault leaves local history ready for the next exchange.
+      }
+    }
+  }
+
+  private func scheduleKeyboardHistoryImport() {
+    guard keyboardHistoryTask == nil, inForeground, active == nil, let core, coreReady, let mailbox else { return }
+    let mode = developerMode
+    keyboardHistoryTask = Task { [weak self] in
+      guard let self else { return }
+      defer { if self.core === core { self.keyboardHistoryTask = nil } }
+      let encoder = JSONEncoder()
+      encoder.dateEncodingStrategy = .iso8601
+      var archived = false
+      do {
+        while !Task.isCancelled, self.core === core, self.inForeground, self.active == nil {
+          let batch = try mailbox.pendingKeyboardHistory(developerMode: mode)
+          if batch.isEmpty { break }
+          for record in batch {
+            try Task.checkCancellation()
+            guard self.core === core, self.inForeground, self.active == nil else { break }
+            let body = try JSONSerialization.jsonObject(with: encoder.encode(record))
+            _ = try await core.control(["action": "archiveKeyboardHistory", "record": body])
+            guard self.core === core else { return }
+            try mailbox.acknowledgeKeyboardHistory(record.id)
+            archived = true
+          }
+        }
+      } catch is CancellationError {} catch {
+        self.errorMessage = "键盘听写历史暂未归档，请回到 VocaLoom 后重试。"
+      }
+      if archived { await self.library.refresh() }
     }
   }
 

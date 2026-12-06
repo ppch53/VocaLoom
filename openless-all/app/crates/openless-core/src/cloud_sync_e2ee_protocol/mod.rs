@@ -3,6 +3,7 @@
 //! the caller; this module never retries a write or applies a downloaded document.
 
 pub(crate) mod crypto;
+mod portable;
 pub(crate) mod transport;
 pub mod types;
 

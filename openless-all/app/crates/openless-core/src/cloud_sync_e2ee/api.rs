@@ -295,6 +295,20 @@ impl OpenLessBackend {
         self.encrypted_sync_service()?.ui_preferences().await
     }
 
+    /// Called only by native clipboard surfaces after the user's opt-in.
+    pub async fn cloud_sync_e2ee_exchange_clipboard(
+        &self,
+        entries: Vec<crate::cloud_sync_e2ee_documents::ClipboardText>,
+    ) -> Result<Vec<crate::cloud_sync_e2ee_documents::ClipboardText>, BackendError> {
+        let store = self.encrypted_sync_store.as_ref().ok_or_else(|| error("service_unavailable"))?;
+        self.encrypted_sync_service()?.exchange_clipboard(store, entries).await
+    }
+
+    pub fn cloud_sync_e2ee_clipboard_device(&self) -> Result<String, BackendError> {
+        self.encrypted_sync_store.as_ref().map(|store| store.device().id.clone())
+            .ok_or_else(|| error("service_unavailable"))
+    }
+
     pub async fn cloud_sync_e2ee_get_ui_preferences_snapshot(
         &self,
     ) -> Result<EncryptedUiPreferencesSnapshot, BackendError> {

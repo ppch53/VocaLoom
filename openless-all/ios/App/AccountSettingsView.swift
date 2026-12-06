@@ -64,7 +64,7 @@ struct AccountSettingsView: View {
           }
           Button("取消登录", role: .cancel) { Task { await account.cancelSignIn() } }
             .disabled(!account.canCancel).accessibilityIdentifier("accountCancelSignIn")
-        } else if account.status?.profileLogin == nil {
+        } else if account.status?.authentication == .signedOut {
           Button("登录 GitHub") { Task { await account.beginSignIn() } }
             .disabled(account.blocked).accessibilityIdentifier("accountBeginSignIn")
         }
@@ -109,7 +109,10 @@ struct AccountSettingsView: View {
     .task(id: core.map(ObjectIdentifier.init)) {
       account.connect(core); account.setActivityBusy(isBusy)
       account.setLifecycle(visible: visible, foreground: scenePhase == .active)
-      await account.load() // Local status only: never automatic token verification.
+      await account.load()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .coreAccountIdentityChanged)) { _ in
+      Task { await account.load() }
     }
     .onAppear { visible = true; account.setLifecycle(visible: true, foreground: scenePhase == .active) }
     .onDisappear {
@@ -130,12 +133,16 @@ struct AccountSettingsView: View {
         Form {
           Section("恢复范围") {
             LabeledContent("已确认词条", value: String(preview.counts["dictionary"] ?? 0))
+            if let count = preview.counts["history"], count > 0 {
+              LabeledContent("键盘听写历史", value: String(count))
+            }
             LabeledContent("模式与风格引用", value: String(preview.counts["preferences"] ?? 0))
           }
           if !preview.conflicts.isEmpty {
             Section("冲突") {
               ForEach(preview.conflicts) { conflict in
-                Picker(conflict.kind == "dictionary" ? "词条选择" : "风格引用选择",
+                Picker(conflict.kind == "dictionary" ? "词条选择"
+                  : conflict.kind == "history" ? "听写历史选择" : "风格引用选择",
                   selection: Binding(get: { restoreChoices[conflict.id] ?? "" }, set: { restoreChoices[conflict.id] = $0 })) {
                   Text("请选择").tag("")
                   Text("保留本地").tag("local")
@@ -164,7 +171,7 @@ struct AccountSettingsView: View {
   }
   private var scopedSyncSection: some View {
     Section {
-      Text("同步范围仅包括已确认词条与模式、风格引用。")
+      Text("加密同步包含已确认词条与模式、风格引用。")
         .font(.footnote).foregroundStyle(.secondary)
       if account.status?.sync.origin == nil {
         Text("默认服务器使用 GitHub 登录。").font(.footnote).foregroundStyle(.secondary)
@@ -197,6 +204,12 @@ struct AccountSettingsView: View {
       }
       if let status = account.syncStatus, account.status?.sync.available == true {
         syncControls(status)
+        Toggle("同步键盘内听写历史", isOn: Binding(
+          get: { account.status?.sync.allowedDocuments.contains("keyboardHistory") == true },
+          set: { enabled in Task { await account.performSync("setKeyboardHistorySync", parameters: ["enabled": enabled]) } }
+        )).disabled(account.blocked || status.hasCloudSnapshot != true)
+        Text("开启后，加密同步会包含键盘内听写的文字。")
+          .font(.footnote).foregroundStyle(.secondary)
       }
     } header: {
       Text("加密同步")
@@ -247,7 +260,7 @@ struct AccountSettingsView: View {
       switch status.authentication {
       case .signedOut: Label("未登录", systemImage: "person.crop.circle").accessibilityIdentifier("accountSignedOut")
       case .unverified:
-        Label("点击登录以继续", systemImage: "person.crop.circle.badge.questionmark")
+        Label("等待核验 GitHub 登录", systemImage: "person.crop.circle.badge.questionmark")
           .accessibilityIdentifier("accountUnverified")
       case .verifiedLogin(let login):
         Label { Text("已登录 · \(login)") } icon: { Image(systemName: "person.crop.circle.badge.checkmark") }

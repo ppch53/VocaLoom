@@ -39,8 +39,6 @@ final class ExperimentalPiPKeepAlive: NSObject {
   private var audioPrepared = false
   private var inForeground = UIApplication.shared.applicationState == .active
   private var foregroundStopRecoveryUsed = false
-  private var contentTimer: Timer?
-  private var contentPhase = false
   private var generation = UUID()
   var onChange: (() -> Void)?
   /// The audio owner may prepare a short playback session; PiP never sets category/routes.
@@ -194,14 +192,12 @@ final class ExperimentalPiPKeepAlive: NSObject {
       Task { @MainActor [weak self] in
         guard let self, let candidate = self.controller, ObjectIdentifier(candidate) == identity else { return }
         if !candidate.isPictureInPictureSuspended { self.scheduleCoexistenceTransition() }
-        self.updateContentRefresh()
         self.onChange?()
       }
     }, candidate.observe(\.isPictureInPictureActive, options: [.new]) { [weak self] candidate, _ in
       let identity = ObjectIdentifier(candidate)
       Task { @MainActor [weak self] in
         guard let self, let candidate = self.controller, ObjectIdentifier(candidate) == identity else { return }
-        self.updateContentRefresh()
         self.onChange?()
       }
     }]
@@ -252,7 +248,6 @@ final class ExperimentalPiPKeepAlive: NSObject {
 
   private func protectedDataChanged(locked: Bool) {
     protectedDataUnavailable = locked
-    updateContentRefresh()
     if locked {
       lockRecovery.didLock(generation: generation, active: isActive, recovering: isRecovering)
       retryTask?.cancel(); retryTask = nil
@@ -273,26 +268,6 @@ final class ExperimentalPiPKeepAlive: NSObject {
     onChange?()
   }
 
-  /// Refresh content once per second while PiP is active and unsuspended.
-  private func updateContentRefresh() {
-    let eligible = enabled && isActive && controller?.isPictureInPictureSuspended == false
-      && !protectedDataUnavailable
-    guard eligible else { contentTimer?.invalidate(); contentTimer = nil; return }
-    guard contentTimer == nil else { return }
-    let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-      Task { @MainActor [weak self] in
-        guard let self, self.isReady else { return }
-        self.contentPhase.toggle()
-        // A transparent layer update avoids starting an audio or video engine.
-        self.contentController?.view.layer.backgroundColor = UIColor(white: 0,
-          alpha: self.contentPhase ? 0.001 : 0).cgColor
-        self.contentController?.view.setNeedsDisplay()
-      }
-    }
-    contentTimer = timer
-    RunLoop.main.add(timer, forMode: .common)
-  }
-
   private func settleAudio() {
     guard audioPrepared else { return }
     audioPrepared = false
@@ -304,7 +279,6 @@ final class ExperimentalPiPKeepAlive: NSObject {
     retryTask?.cancel(); retryTask = nil
     startTimeout?.cancel(); startTimeout = nil
     starting = false
-    contentTimer?.invalidate(); contentTimer = nil
     observations.removeAll()
     let old = controller
     controller = nil
@@ -323,7 +297,6 @@ final class ExperimentalPiPKeepAlive: NSObject {
     startTimeout?.cancel(); startTimeout = nil
     lastError = nil
     scheduleCoexistenceTransition()
-    updateContentRefresh()
     settleAudio()
     NSLog("OPENLESS_PIP_STARTED %@", diagnosticReport)
     onChange?()
@@ -346,7 +319,6 @@ final class ExperimentalPiPKeepAlive: NSObject {
   }
 
   isolated deinit {
-    contentTimer?.invalidate()
     notifications.forEach(NotificationCenter.default.removeObserver)
   }
 }

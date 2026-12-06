@@ -54,6 +54,12 @@ export const ko: typeof zhCN = {
     },
   },
   cloudSyncE2ee: {
+    clipboardTitle: '클립보드 기록',
+    clipboardDetail: '클립보드 텍스트에는 키나 인증 코드 같은 민감한 정보가 포함될 수 있습니다. VocaLoom은 동기화 비밀번호로 텍스트를 암호화합니다.',
+    clipboardExchange: '클립보드 기록 동기화',
+    clipboardAdd: '현재 클립보드 텍스트 추가',
+    clipboardEmpty: '동기화된 클립보드 텍스트 없음',
+    clipboardError: '클립보드 기록을 업데이트하지 못했습니다.',
     customServerTitle: '자체 동기화 서버 (고급)',
     customServerOrigin: '서버 주소 (https://...)',
     customServerToken: '로그인 Token',
@@ -202,6 +208,7 @@ export const ko: typeof zhCN = {
       history: '텍스트 기록',
       activity: '활동 통계',
       device_profile: '기기 설정 프로필',
+      clipboard_history: '클립보드 기록',
       other: '기타 동기화 데이터',
     },
     conflictReasons: {

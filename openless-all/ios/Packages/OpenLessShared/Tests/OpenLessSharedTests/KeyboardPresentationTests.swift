@@ -57,13 +57,14 @@ struct KeyboardPresentationTests {
   @Test func oldPreferencesUseReferenceSizeAndScaleRoundTrips() throws {
     let old = try JSONDecoder().decode(KeyboardPreferences.self, from: Data("{\"version\":1}".utf8))
     #expect(old.keyboardScale == 1)
-    #expect(KeyboardSizing.panelHeight(width: 320, scale: old.keyboardScale) == 184)
+    #expect(KeyboardSizing.panelHeight(width: 390, scale: old.keyboardScale) == 258)
     var saved = old
     saved.keyboardScale = 1.15
     let reopened = try JSONDecoder().decode(KeyboardPreferences.self, from: JSONEncoder().encode(saved))
     #expect(reopened.keyboardScale == saved.keyboardScale)
-    #expect(KeyboardSizing.panelHeight(width: 430, scale: reopened.keyboardScale) > 184)
-    #expect(KeyboardSizing.panelHeight(width: 800, scale: 1) == 160)
+    #expect(KeyboardSizing.panelHeight(width: 430, scale: reopened.keyboardScale) > 258)
+    #expect((255...290).contains(KeyboardSizing.panelHeight(width: 390, scale: 1.3)))
+    #expect(KeyboardSizing.panelHeight(width: 800, scale: 1) < 258)
     #expect(KeyboardSizing.maximumWidth == 520)
   }
   @Test func toolbarWrapsBeforeSevenTargetsAndMarginsStopFitting() {
@@ -78,10 +79,10 @@ struct KeyboardPresentationTests {
     #expect(KeyboardSizing.validScale(.nan) == 1)
     #expect(KeyboardSizing.validScale(.infinity) == 1)
     #expect(KeyboardSizing.validScale(-4) == 0.9)
-    #expect(KeyboardSizing.validScale(999) == 1.2)
+    #expect(KeyboardSizing.validScale(999) == 1.3)
     let tooLarge = try JSONDecoder().decode(KeyboardPreferences.self,
       from: Data("{\"keyboardScale\":999}".utf8))
-    #expect(tooLarge.keyboardScale == 1.2)
+    #expect(tooLarge.keyboardScale == 1.3)
   }
   @Test func styleSurvivesNewDefaultsReaderAndExplicitRawSelection() throws {
     let suite = "OpenLess-style-test-" + UUID().uuidString
@@ -96,7 +97,7 @@ struct KeyboardPresentationTests {
     KeyboardStyleSelection.save(nil, to: reopened)
     #expect(KeyboardStyleSelection.load(from: first) == nil)
     KeyboardStyleSelection.save("builtin.raw", to: reopened)
-    #expect(KeyboardStyleSelection.load(from: first) == nil)
+    #expect(KeyboardStyleSelection.load(from: first) == "builtin.raw")
   }
   @Test func speechLevelIsVisibleWithoutInventingAudioAtSilence() {
     #expect(VoiceWaveform.amplitude(rms: 0) == 0)
@@ -105,5 +106,9 @@ struct KeyboardPresentationTests {
     #expect(VoiceWaveform.amplitude(rms: 0.01) > 0.4)
     #expect(VoiceWaveform.amplitude(rms: 0.1) > VoiceWaveform.amplitude(rms: 0.01))
     #expect(VoiceWaveform.amplitude(rms: 10) == 1)
+    let frame = VoiceWaveform.damping(frameSeconds: 1.0 / 60)
+    let halfFrame = VoiceWaveform.damping(frameSeconds: 1.0 / 120)
+    #expect(frame > 0 && frame < 1)
+    #expect(abs(frame - (1 - pow(1 - halfFrame, 2))) < 0.000_001)
   }
 }

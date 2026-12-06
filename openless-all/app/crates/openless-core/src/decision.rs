@@ -37,7 +37,7 @@ impl DecisionProtocol {
         }
     }
 
-    fn model(self, model: &str) -> &str {
+    pub(crate) fn model(self, model: &str) -> &str {
         let model = model.trim();
         if !model.is_empty() {
             return model;
@@ -252,7 +252,7 @@ pub fn preview_decision_endpoint(
     }
 }
 
-#[derive(Debug, Deserialize, Eq, PartialEq)]
+#[derive(Debug, Clone, Copy, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum LearningRoute {
     Permanent,
@@ -390,7 +390,17 @@ fn request_body(protocol: DecisionProtocol, model: &str, text: &str, audio: Opti
     json!({ "model": model, "state": state, "questions": questions })
 }
 
+/// Decision outcome plus diagnostics: the raw provider body (truncated at the
+/// call site) and wall-clock latency of the classification request.
+pub(crate) struct DecisionTrace {
+    pub route: Result<LearningRoute, BackendError>,
+    pub raw_output: Option<String>,
+    pub latency_ms: u64,
+}
+
 /// Classify the edit with its local sentence context, adding a pronunciation check when the model can use the clip.
+// Kept for the iOS CoreHost patch, which calls this entry point directly.
+#[allow(dead_code)]
 pub(crate) async fn judge(
     settings: &DecisionSettings,
     key: Option<&SecretValue>,
@@ -399,27 +409,64 @@ pub(crate) async fn judge(
     rule: &LearnedRule,
     pcm: Option<&[u8]>,
 ) -> Result<LearningRoute, BackendError> {
+    judge_traced(settings, key, before, after, rule, pcm)
+        .await
+        .route
+}
+
+/// Same classification as [`judge`], additionally returning the provider's raw
+/// response body and request latency for the optimization-phase diagnostic log.
+pub(crate) async fn judge_traced(
+    settings: &DecisionSettings,
+    key: Option<&SecretValue>,
+    before: &str,
+    after: &str,
+    rule: &LearnedRule,
+    pcm: Option<&[u8]>,
+) -> DecisionTrace {
+    let started = std::time::Instant::now();
+    let latency = || started.elapsed().as_millis() as u64;
     if api_key(key).is_none() {
-        return Ok(settings.fallback_route());
+        return DecisionTrace {
+            route: Ok(settings.fallback_route()),
+            raw_output: None,
+            latency_ms: latency(),
+        };
     }
-    let audio = pcm
+    let audio = match pcm
         .filter(|pcm| settings.supports_audio() && !pcm.is_empty())
         .map(crate::audio::encode_dictation_wav)
-        .transpose()?
-        .map(|wav| base64::engine::general_purpose::STANDARD.encode(wav));
+        .transpose()
+    {
+        Ok(audio) => audio.map(|wav| base64::engine::general_purpose::STANDARD.encode(wav)),
+        Err(error) => {
+            return DecisionTrace {
+                route: Err(error),
+                raw_output: None,
+                latency_ms: latency(),
+            }
+        }
+    };
     let text = format!(
         "[听写落地原文]\n{before}\n\n[用户手改后最终文本]\n{after}\n\n[本地词级改动]\n{:?} → {:?}\n候选词：{:?}",
         rule.pattern, rule.replacement, rule.replacement
     );
-    request_decision(
+    let mut raw_output = None;
+    let route = request_decision(
         settings.protocol,
         &settings.base_url,
         &settings.model,
         key,
         &text,
         audio.as_deref(),
+        &mut raw_output,
     )
-    .await
+    .await;
+    DecisionTrace {
+        route,
+        raw_output,
+        latency_ms: latency(),
+    }
 }
 
 async fn request_decision(
@@ -429,12 +476,13 @@ async fn request_decision(
     key: Option<&SecretValue>,
     text: &str,
     audio: Option<&str>,
+    raw: &mut Option<String>,
 ) -> Result<LearningRoute, BackendError> {
     let endpoint = resolve_endpoints(protocol, base_url)?.decision_url;
     if protocol == DecisionProtocol::OpenaiChat {
         return tokio::time::timeout(
             TIMEOUT,
-            request_chat_decision(endpoint, model.trim(), key, text),
+            request_chat_decision(endpoint, model.trim(), key, text, raw),
         )
         .await
         .map_err(|_| decision_timeout())?;
@@ -445,12 +493,12 @@ async fn request_decision(
         .await
         .map_err(request_error)?;
     let response = successful_response(response)?;
+    let body = response.bytes().await.map_err(request_error)?;
+    *raw = Some(String::from_utf8_lossy(&body).into_owned());
     let invalid_answers = || provider_error("Decision provider returned invalid answers");
     let (learn_action, matches_audio) = if protocol == DecisionProtocol::Openai {
-        let answers = response
-            .json::<DecisionResponse<Vec<Value>>>()
-            .await
-            .map_err(request_error)?
+        let answers = serde_json::from_slice::<DecisionResponse<Vec<Value>>>(&body)
+            .map_err(|_| invalid_answers())?
             .answers;
         let action = answers
             .into_iter()
@@ -460,10 +508,8 @@ async fn request_decision(
             .map_err(|_| invalid_answers())?;
         (action, None)
     } else {
-        let answers = response
-            .json::<DecisionResponse<KeyedAnswers>>()
-            .await
-            .map_err(request_error)?
+        let answers = serde_json::from_slice::<DecisionResponse<KeyedAnswers>>(&body)
+            .map_err(|_| invalid_answers())?
             .answers;
         (Some(answers.learn_action), answers.matches_audio)
     };
@@ -557,6 +603,7 @@ async fn request_chat_decision(
     model: &str,
     key: Option<&SecretValue>,
     text: &str,
+    raw: &mut Option<String>,
 ) -> Result<LearningRoute, BackendError> {
     if model.is_empty() {
         return Err(BackendError::new(
@@ -602,6 +649,7 @@ async fn request_chat_decision(
     let invalid =
         || provider_error("Decision provider returned an invalid Chat Completions answer");
     let bytes = read_chat_body(successful_response(response)?).await?;
+    *raw = Some(String::from_utf8_lossy(&bytes).into_owned());
     let completion: ChatCompletion = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     let content = completion
         .choices
@@ -841,6 +889,7 @@ pub(crate) async fn test_connection(
                 key.as_ref(),
                 "候选词：Codex",
                 None,
+                &mut None,
             )
             .await
         }

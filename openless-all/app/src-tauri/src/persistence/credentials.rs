@@ -3165,6 +3165,7 @@ fn export_sync_credentials_root(
         channels: Vec::new(),
         credentials: Vec::new(),
     };
+    snapshot.include_decision_key(root.decision_api_key.as_ref().map(|key| key.0.as_str()));
     macro_rules! accounts {
         ($entry:expr, $( $name:literal => $field:ident ),+ $(,)?) => {{
             let mut values = BTreeMap::new();
@@ -3432,6 +3433,10 @@ fn apply_sync_credentials_root(
         let value = |name: &str| values.get(name).cloned();
         let name = (!channel.name.is_empty()).then(|| channel.name.clone());
         match channel.namespace {
+            SyncNamespace::Decision => {
+                next.decision_api_key = value(openless_core::credentials::DECISION_API_KEY_ACCOUNT)
+                    .filter(|key| !key.is_empty()).map(DecisionApiKey);
+            }
             SyncNamespace::Asr => {
                 next.providers.asr.insert(
                     channel.id.clone(),
@@ -6604,7 +6609,36 @@ mod sync_capture_diagnostic_tests {
             let mut restored = apply_sync_credentials_root(&root, &snapshot).unwrap();
             assert!(restored.omni.active.is_empty());
             assert!(!migrate_channels(&mut restored));
-            assert_eq!(export_sync_credentials_root(&restored).unwrap(), snapshot);
+            let mut expected = openless_core::credentials::SyncCredentials {
+                channels: vec![],
+                credentials: vec![],
+            };
+            expected.include_decision_key(None);
+            expected.channels.extend(
+                snapshot
+                    .channels
+                    .iter()
+                    .filter(|c| {
+                        c.namespace != openless_core::credentials::SyncNamespace::Decision
+                    })
+                    .cloned(),
+            );
+            expected.credentials.extend(
+                snapshot
+                    .credentials
+                    .iter()
+                    .filter(|c| {
+                        c.namespace != openless_core::credentials::SyncNamespace::Decision
+                    })
+                    .cloned(),
+            );
+            expected
+                .channels
+                .sort_by(|a, b| (a.namespace, a.order, &a.id).cmp(&(b.namespace, b.order, &b.id)));
+            expected
+                .credentials
+                .sort_by(|a, b| (a.namespace, &a.channel_id).cmp(&(b.namespace, &b.channel_id)));
+            assert_eq!(export_sync_credentials_root(&restored).unwrap(), expected);
         }
     }
 }

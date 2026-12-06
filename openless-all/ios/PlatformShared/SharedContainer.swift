@@ -33,6 +33,9 @@ enum SharedContainer {
   }
 
   static var identifier: String { location()?.identifier ?? configuredIdentifier }
+  /// App Group shared container root; `nil` when the group is not authorized
+  /// (the diagnostic log and shared stores are then disabled).
+  static var directory: URL? { location()?.directory }
   static var diagnosticSummary: String {
     let bundle = Bundle.main.bundleIdentifier ?? "—"
     let group = location()?.identifier
@@ -41,6 +44,8 @@ enum SharedContainer {
   }
   static var commandsNotification: String { identifier + ".commands.v2" }
   static var stateNotification: String { identifier + ".state.v2" }
+  static var keyboardHistoryNotification: String { identifier + ".keyboard-history.v1" }
+  static var clipboardHistoryNotification: String { identifier + ".clipboard-history.v1" }
   static func openMailbox() throws -> Mailbox {
     guard let location = location() else {
       logger.error("No authorized shared container for \(Bundle.main.bundleIdentifier ?? "unknown", privacy: .public)")

@@ -2,6 +2,16 @@ import { invokeOrMock, isTauriNow } from './shared';
 
 export const CLOUD_SYNC_E2EE_CONSENT_VERSION = 'encrypted-full-snapshot-v1';
 
+export interface SyncedClipboardText {
+  id: string;
+  text: string;
+  copiedAtMs: number;
+  sourceDevice: string;
+}
+
+export const cloudSyncE2eeClipboard = (captureCurrent: boolean): Promise<SyncedClipboardText[]> =>
+  invokeOrMock('cloud_sync_e2ee_clipboard', { captureCurrent }, () => []);
+
 export type EncryptedSyncState =
   | 'disabled'
   | 'sign_in_required'

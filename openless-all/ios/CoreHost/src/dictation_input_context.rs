@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const SCENE_TTL: Duration = Duration::from_secs(120);
-const CLIPBOARD_TTL_MS: u64 = 60_000;
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -36,7 +35,6 @@ struct Cursor {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Clipboard {
     text: String,
-    valid_for_ms: u64,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -130,7 +128,7 @@ impl SceneHistory {
 
 #[derive(Default)]
 pub(super) struct ClipboardReader {
-    clipboard: Arc<Mutex<Option<(Instant, String)>>>,
+    clipboard: Mutex<Option<String>>,
 }
 impl ClipboardReader {
     fn attach(clipboard: Option<Clipboard>) -> Self {
@@ -138,25 +136,11 @@ impl ClipboardReader {
         let Some(clipboard) = clipboard else {
             return reader;
         };
-        if clipboard.text.trim().is_empty()
-            || clipboard.text.len() > 9_600
-            || clipboard.text.chars().count() > 2_400
-            || !(1..=CLIPBOARD_TTL_MS).contains(&clipboard.valid_for_ms)
-        {
+        if clipboard.text.trim().is_empty() || clipboard.text.len() > 9_600
+            || clipboard.text.chars().count() > 2_400 {
             return reader;
         }
-        let deadline = Instant::now() + Duration::from_millis(clipboard.valid_for_ms);
-        *reader.clipboard.lock().unwrap() = Some((deadline, clipboard.text));
-        let slot = Arc::downgrade(&reader.clipboard);
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                tokio::time::sleep_until(deadline.into()).await;
-                if let Some(slot) = slot.upgrade() {
-                    slot.lock().unwrap().take();
-                }
-            });
-        }
-        reader
+        Self { clipboard: Mutex::new(Some(clipboard.text)) }
     }
 }
 impl HostContextAdapter for ClipboardReader {
@@ -171,10 +155,9 @@ impl HostContextAdapter for ClipboardReader {
     fn take_enriched(&self, _: Duration) -> BoxFuture<'static, Option<EnrichedContext>> {
         let clipboard = self.clipboard.lock().unwrap().take();
         Box::pin(async move {
-            let (deadline, text) = clipboard?;
-            (Instant::now() < deadline).then_some(EnrichedContext {
+            Some(EnrichedContext {
                 scope: CaptureScope::Full,
-                window_visible: Some(text),
+                window_visible: Some(clipboard?),
                 layers: "clipboard=1".into(),
                 ..Default::default()
             })
@@ -216,6 +199,7 @@ impl InputContext {
                 cursor_context,
                 prior_turns,
                 recent_session_terms,
+                diagnostic_source: None,
             },
             Arc::new(clipboard),
             scene,
@@ -241,7 +225,6 @@ mod tests {
             }),
             clipboard: Some(Clipboard {
                 text: "VocaLoom Project: Clipboard-only evidence".into(),
-                valid_for_ms: 10_000,
             }),
         }
         .prepare(&mut history, &[], "builtin.polish".into(), None, true, true);

@@ -70,14 +70,15 @@ impl ReturnLearning {
     }
 }
 
-fn settle(edit: ReturnedEdit) -> Option<EditPair> {
-    if edit.receipt.is_nil()
-        || edit.original.chars().count() > 500
-        || edit.edited.chars().count() > 500
-        || edit.original.trim().is_empty()
-        || edit.edited.trim().is_empty()
-    {
-        return None;
+fn settle(edit: ReturnedEdit) -> Result<EditPair, &'static str> {
+    if edit.receipt.is_nil() {
+        return Err("fieldChanged");
+    }
+    if edit.original.chars().count() > 500 || edit.edited.chars().count() > 500 {
+        return Err("tooLong");
+    }
+    if edit.original.trim().is_empty() || edit.edited.trim().is_empty() {
+        return Err("empty");
     }
     let now = Instant::now();
     let mut tracker = EditTracker::new(
@@ -96,26 +97,61 @@ fn settle(edit: ReturnedEdit) -> Option<EditPair> {
     });
     let Outcome::Settled(settlement) = tracker.on_event(TrackerEvent::NextDictation { at: now })
     else {
-        return None;
+        return Err("noChange");
     };
-    let pair = minimal_edit(&settlement.original_full, &settlement.edited_full)?;
+    let pair = minimal_edit(&settlement.original_full, &settlement.edited_full)
+        .ok_or("noChange")?;
     if pair.source.is_empty()
         || pair.target.is_empty()
         || (pair.before.is_empty() && pair.after.is_empty())
     {
-        return None;
+        return Err("noChange");
     }
-    Some(pair)
+    Ok(pair)
 }
 
 impl Host {
+    fn log_return_edit(
+        &self,
+        before: &str,
+        after: &str,
+        edit: Option<&EditPair>,
+        skipped_reason: Option<&str>,
+    ) {
+        use openless_core::diagnostic_log as diag;
+        self.backend
+            .diagnostic_log()
+            .append(&diag::DiagnosticRecord::ReturnEdit(diag::ReturnEditRecord {
+                base: diag::DiagnosticBase {
+                    kind: diag::DiagnosticKind::ReturnEdit,
+                    id: Uuid::new_v4().to_string(),
+                    timestamp: diag::timestamp_now(),
+                    platform: "ios".into(),
+                },
+                before: Some(diag::truncate_field(before, diag::MAX_TEXT_CHARS)),
+                after: Some(diag::truncate_field(after, diag::MAX_TEXT_CHARS)),
+                diff_summary: edit.map(|edit| {
+                    diag::truncate_field(
+                        &format!("{} → {}", edit.source, edit.target),
+                        diag::MAX_TEXT_CHARS,
+                    )
+                }),
+                skipped_reason: skipped_reason.map(str::to_string),
+            }));
+    }
+
     pub(super) fn review_return_edit(
         self: &std::sync::Arc<Self>,
         client: Uuid,
         edit: ReturnedEdit,
     ) {
-        let Some(edit) = settle(edit) else {
-            return;
+        let (original, edited) = (edit.original.clone(), edit.edited.clone());
+        let edit = match settle(edit) {
+            Ok(edit) => edit,
+            Err(reason) => {
+                self.log_return_edit(&original, &edited, None, Some(reason));
+                return;
+            }
         };
         let preferences = self.backend.get_preferences();
         let rules = learned_rules_with_max_chars(
@@ -126,8 +162,10 @@ impl Host {
                 .max_phrase_chars as usize,
         );
         if rules.is_empty() {
+            self.log_return_edit(&original, &edited, Some(&edit), Some("noCandidates"));
             return;
         }
+        self.log_return_edit(&original, &edited, Some(&edit), None);
         let owner = self.clone();
         self.executor.spawn(async move {
             let words = owner.backend.ios_preview_learning(&edit, rules).await;
@@ -195,12 +233,14 @@ mod tests {
         assert!(pair.source.len() < 20);
         assert!(pair.target.len() < 20);
         assert!(pair.before.contains("Discuss"));
-        assert!(settle(ReturnedEdit {
-            receipt: Uuid::new_v4(),
-            original: "long original field".into(),
-            edited: "other".into(),
-        })
-        .is_none());
+        assert_eq!(
+            settle(ReturnedEdit {
+                receipt: Uuid::new_v4(),
+                original: "long original field".into(),
+                edited: "other".into(),
+            }),
+            Err("noChange")
+        );
     }
 
     #[test]

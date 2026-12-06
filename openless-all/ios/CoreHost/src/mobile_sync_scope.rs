@@ -31,7 +31,11 @@ pub(super) struct ScopedEdits {
 
 pub(super) fn in_scope(kind: DocumentKind, id: &str) -> bool {
     kind == DocumentKind::Dictionary
-        || (kind == DocumentKind::Preferences && MODE_STYLE_REFERENCES.contains(&id))
+        || kind == DocumentKind::ClipboardHistory
+        || (matches!(kind, DocumentKind::Channels | DocumentKind::ProviderCredentials)
+            && id.split_once(':').is_some_and(|(namespace, _)| matches!(namespace, "asr" | "llm" | "decision")))
+        || (kind == DocumentKind::Preferences && (MODE_STYLE_REFERENCES.contains(&id)
+            || matches!(id, "decisionSettings" | "vocabularyLearningEnabled" | "vocabularyLearningSettings")))
 }
 
 impl ScopedEdits {
@@ -303,7 +307,7 @@ mod tests {
         assert_eq!(
             edits.delete(
                 DocumentKind::ProviderCredentials,
-                "llm:desktop-channel".into()
+                "omni:desktop-channel".into()
             ),
             Err(ScopeError::OutsideScope)
         );

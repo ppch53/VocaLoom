@@ -227,7 +227,7 @@ fn assemble_bundle(
     let mut credential_documents = Vec::new();
     source_documents.retain(|document| {
         let kind = document.get("kind").and_then(Value::as_str);
-        if matches!(kind, Some("device_profile" | "history" | "activity")) {
+        if matches!(kind, Some("device_profile" | "history" | "activity" | "clipboard_history")) {
             return false;
         }
         if kind == Some("provider_credentials") {
@@ -288,7 +288,7 @@ fn assemble_bundle(
             ) && !(matches!(options.mode, BundleMode::ShareRedacted)
                 && matches!(
                     tombstone.get("kind").and_then(Value::as_str),
-                    Some("provider_credentials" | "device_profile")
+                    Some("provider_credentials" | "device_profile" | "clipboard_history")
                 ))
         });
         for tombstone in tombstones {

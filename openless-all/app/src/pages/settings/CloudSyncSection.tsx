@@ -8,10 +8,14 @@ import { Btn, Card } from '../_atoms';
 import { Toggle } from './shared';
 import { useHotkeySettings } from '../../state/HotkeySettingsContext';
 import { marketplaceAuthStatus, readCredential } from '../../lib/ipc';
+import { copyTextToClipboard } from '../../lib/ipc/vocab';
 import { isTauriNow } from '../../lib/ipc/shared';
+import { detectOS } from '../../components/WindowChrome';
+import { isAndroid } from '../../lib/platform';
 import {
   CLOUD_SYNC_E2EE_CONSENT_VERSION as CONSENT_VERSION,
   cloudSyncE2eeStatus,
+  cloudSyncE2eeClipboard,
   cloudSyncE2eePrepareEnable,
   cloudSyncE2eeCreate,
   cloudSyncE2eeUnlock,
@@ -39,6 +43,7 @@ import {
   type EncryptedSyncConflictEvent,
   type EncryptedSyncRestoreEvent,
   type SyncConflictChoice,
+  type SyncedClipboardText,
 } from '../../lib/ipc/cloud-sync-e2ee';
 
 // Must match CLOUD_SYNC_CUSTOM_TOKEN_ACCOUNT in src-tauri/src/commands/credentials.rs.
@@ -73,6 +78,7 @@ const categoryKeys = [
   'history',
   'activity',
   'device_profile',
+  'clipboard_history',
 ] as const;
 function categoryKey(kind: string): string {
   return categoryKeys.some((key) => key === kind) ? kind : 'other';
@@ -124,6 +130,43 @@ function setupFocus(
 }
 function localError(reason: string): unknown {
   return { details: { reason } };
+}
+
+function EncryptedClipboardHistory() {
+  const { t } = useTranslation();
+  const [entries, setEntries] = useState<SyncedClipboardText[] | null>(null);
+  const [working, setWorking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function exchange(captureCurrent: boolean) {
+    setWorking(true);
+    setFailed(false);
+    try { setEntries(await cloudSyncE2eeClipboard(captureCurrent)); }
+    catch { setFailed(true); }
+    finally { setWorking(false); }
+  }
+  return (
+    <details className="ol-cloud-sync-scope">
+      <summary>{t('cloudSyncE2ee.clipboardTitle')}</summary>
+      <p>{t('cloudSyncE2ee.clipboardDetail')}</p>
+      <div className="ol-cloud-sync-actions">
+        <Btn disabled={working} onClick={() => void exchange(false)}>{t('cloudSyncE2ee.clipboardExchange')}</Btn>
+        <Btn disabled={working} onClick={() => void exchange(true)}>{t('cloudSyncE2ee.clipboardAdd')}</Btn>
+      </div>
+      {failed && <p role="alert">{t('cloudSyncE2ee.clipboardError')}</p>}
+      {entries?.length === 0 && <p>{t('cloudSyncE2ee.clipboardEmpty')}</p>}
+      {Boolean(entries?.length) && (
+        <ul>
+          {entries?.slice(0, 100).map((entry) => (
+            <li key={entry.id}>
+              <button type="button" onClick={() => {
+                void copyTextToClipboard(entry.text).catch(() => setFailed(true));
+              }}>{entry.text.slice(0, 120)}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
 }
 function normalizeCustomServerOrigin(value: string): string | null | undefined {
   const trimmed = value.trim();
@@ -868,6 +911,10 @@ export function CloudSyncSection() {
               {t('cloudSyncE2ee.delete')}
             </button>
           </div>
+        )}
+        {status?.enabled && unlocked && syncSignedIn && isTauriNow()
+          && (detectOS() === 'mac' || isAndroid()) && (
+          <EncryptedClipboardHistory key={status.vaultId ?? status.serviceOrigin} />
         )}
         <Collapse open={working}>
           <div className="ol-cloud-sync-actions">

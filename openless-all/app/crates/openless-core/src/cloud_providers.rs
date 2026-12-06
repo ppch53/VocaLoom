@@ -2674,6 +2674,8 @@ impl DictationEngine for SharedOmniDictationEngine {
                 polish_source: None,
                 asr_call_label: None,
                 llm_call_label: None,
+                avg_rms_db: None,
+                peak_rms_db: None,
                 duration_ms,
                 polish_failed: false,
                 asr_ms: None,
@@ -2953,8 +2955,10 @@ mod tests {
                 )
                 .await;
             }
-            let mut context = DictationContext::default();
-            context.llm = ProviderInvocation::new("guard", "custom_responses");
+            let mut context = DictationContext {
+                llm: ProviderInvocation::new("guard", "custom_responses"),
+                ..Default::default()
+            };
             context.llm.model = Some("fixture-model".into());
             context.polish.prior_turns = vec![
                 crate::dictation_context::PolishHistoryTurn {

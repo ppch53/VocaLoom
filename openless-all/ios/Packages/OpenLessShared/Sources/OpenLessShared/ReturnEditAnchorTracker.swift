@@ -28,8 +28,9 @@ public struct ReturnEditAnchorTracker: Sendable {
   public init() {}
   public mutating func reset() { anchor = nil }
 
+  @discardableResult
   public mutating func arm(document: UUID, receipt: UUID, inserted: String, beforeInsertion: String?,
-    afterInsertion: String?, visibleBefore: String?, visibleAfter: String?, uptime: TimeInterval) {
+    afterInsertion: String?, visibleBefore: String?, visibleAfter: String?, uptime: TimeInterval) -> Bool {
     reset()
     guard let left = beforeInsertion, let right = afterInsertion, left.count >= 2, right.count >= 2,
       let visibleBefore, visibleBefore == left + inserted, visibleAfter == right,
@@ -37,8 +38,9 @@ public struct ReturnEditAnchorTracker: Sendable {
       inserted.count >= 4, inserted.unicodeScalars.count <= 500,
       Self.occursOnce(inserted, in: visibleBefore + right),
       Self.occursOnce(left, in: visibleBefore + right), Self.occursOnce(right, in: visibleBefore + right)
-    else { return }
+    else { return false }
     anchor = Anchor(document: document, receipt: receipt, left: left, right: right, text: inserted, expires: uptime + 300)
+    return true
   }
 
   public mutating func settle(document: UUID, before: String?, after: String?, sensitive: Bool,

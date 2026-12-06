@@ -1,8 +1,8 @@
 {
   "scope": "Static shared IPC command coverage; excludes event subscriptions, dynamic commands and desktop-only calls outside src/lib/ipc.",
-  "total": 199,
+  "total": 208,
   "wired": 103,
-  "missing": 96,
+  "missing": 105,
   "commands": [
     {
       "name": "accept_pending_correction",
@@ -110,6 +110,13 @@
       "implementation": "arkts"
     },
     {
+      "name": "clean_up_vocab",
+      "calledFrom": [
+        "src/lib/ipc/vocab.ts"
+      ],
+      "implementation": "unimplemented"
+    },
+    {
       "name": "clear_history",
       "calledFrom": [
         "src/lib/ipc/history.ts"
@@ -146,6 +153,13 @@
     },
     {
       "name": "cloud_sync_e2ee_claim_setup_prompt",
+      "calledFrom": [
+        "src/lib/ipc/cloud-sync-e2ee.ts"
+      ],
+      "implementation": "unimplemented"
+    },
+    {
+      "name": "cloud_sync_e2ee_clipboard",
       "calledFrom": [
         "src/lib/ipc/cloud-sync-e2ee.ts"
       ],
@@ -432,13 +446,6 @@
       "implementation": "arkts"
     },
     {
-      "name": "fetch_latest_beta_release",
-      "calledFrom": [
-        "src/lib/ipc/updater.ts"
-      ],
-      "implementation": "unimplemented"
-    },
-    {
       "name": "finalize_voice_edit_dictation",
       "calledFrom": [
         "src/lib/ipc/voice-edit-session.ts"
@@ -607,6 +614,13 @@
       "implementation": "unimplemented"
     },
     {
+      "name": "has_vocab_cleanup_snapshot",
+      "calledFrom": [
+        "src/lib/ipc/vocab.ts"
+      ],
+      "implementation": "unimplemented"
+    },
+    {
       "name": "import_style_pack_from_zip",
       "calledFrom": [
         "src/lib/ipc/style-packs.ts"
@@ -684,6 +698,13 @@
       "implementation": "unimplemented"
     },
     {
+      "name": "list_auto_learned",
+      "calledFrom": [
+        "src/lib/ipc/vocab.ts"
+      ],
+      "implementation": "unimplemented"
+    },
+    {
       "name": "list_channels",
       "calledFrom": [
         "src/lib/ipc/channels.ts"
@@ -696,6 +717,13 @@
         "src/lib/ipc/vocab.ts"
       ],
       "implementation": "rust"
+    },
+    {
+      "name": "list_decision_models",
+      "calledFrom": [
+        "src/lib/ipc/decision.ts"
+      ],
+      "implementation": "unimplemented"
     },
     {
       "name": "list_history",
@@ -859,6 +887,13 @@
       "implementation": "arkts"
     },
     {
+      "name": "preview_decision_endpoint",
+      "calledFrom": [
+        "src/lib/ipc/decision.ts"
+      ],
+      "implementation": "unimplemented"
+    },
+    {
       "name": "preview_style_pack_runtime",
       "calledFrom": [
         "src/lib/ipc/style-packs.ts"
@@ -985,6 +1020,13 @@
       "implementation": "rust"
     },
     {
+      "name": "report_auto_learned_notice_rendered",
+      "calledFrom": [
+        "src/lib/ipc/vocab.ts"
+      ],
+      "implementation": "unimplemented"
+    },
+    {
       "name": "report_insert_fallback_card_height",
       "calledFrom": [
         "src/lib/ipc/vocab.ts"
@@ -1023,6 +1065,13 @@
       "name": "restart_app",
       "calledFrom": [
         "src/lib/ipc/permissions.ts"
+      ],
+      "implementation": "unimplemented"
+    },
+    {
+      "name": "restore_vocab_cleanup",
+      "calledFrom": [
+        "src/lib/ipc/vocab.ts"
       ],
       "implementation": "unimplemented"
     },
@@ -1342,11 +1391,25 @@
       "implementation": "rust"
     },
     {
+      "name": "test_decision_connection",
+      "calledFrom": [
+        "src/lib/ipc/decision.ts"
+      ],
+      "implementation": "unimplemented"
+    },
+    {
       "name": "trigger_microphone_prompt",
       "calledFrom": [
         "src/lib/ipc/permissions.ts"
       ],
       "implementation": "arkts"
+    },
+    {
+      "name": "undo_auto_learned",
+      "calledFrom": [
+        "src/lib/ipc/vocab.ts"
+      ],
+      "implementation": "unimplemented"
     },
     {
       "name": "update_setting_fields",

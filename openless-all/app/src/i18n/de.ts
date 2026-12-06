@@ -51,6 +51,12 @@ export const de: typeof zhCN = {
     },
   },
   cloudSyncE2ee: {
+    clipboardTitle: 'Zwischenablageverlauf',
+    clipboardDetail: 'Die Zwischenablage kann vertrauliche Daten wie Schlüssel oder Bestätigungscodes enthalten. VocaLoom verschlüsselt den Text mit deinem Synchronisierungspasswort.',
+    clipboardExchange: 'Zwischenablageverlauf synchronisieren',
+    clipboardAdd: 'Aktuellen Text hinzufügen',
+    clipboardEmpty: 'Kein synchronisierter Zwischenablagetext',
+    clipboardError: 'Der Zwischenablageverlauf konnte nicht aktualisiert werden.',
     customServerTitle: 'Selbst gehosteter Sync-Server (erweitert)',
     customServerOrigin: 'Server-Adresse (https://...)',
     customServerToken: 'Anmelde-Token',
@@ -202,6 +208,7 @@ export const de: typeof zhCN = {
       history: 'Textverlauf',
       activity: 'Aktivitätsstatistiken',
       device_profile: 'Geräteprofile',
+      clipboard_history: 'Zwischenablageverlauf',
       other: 'Weitere Sync-Daten',
     },
     conflictReasons: {

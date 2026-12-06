@@ -93,6 +93,10 @@ def app_groups(bundle, metadata):
         isinstance(group, str) and group.startswith("group.") and group in candidates for group in groups
     ):
         parser.error(f"Product has no matching declared or re-signed App Group entitlement: {bundle}")
+    keychain_group = metadata.get("OLKeyboardKeychainAccessGroup")
+    if keychain_group and not keychain_group.startswith("group."):
+        if keychain_group not in entitlements.get("keychain-access-groups", []):
+            parser.error(f"Product is missing its keyboard Keychain entitlement: {bundle}")
     return groups
 
 
@@ -135,27 +139,32 @@ for extension in extensions:
     if metadata.get("CFBundleIdentifier") != info["CFBundleIdentifier"] + expected_extensions[point]:
         parser.error(f"Unexpected extension bundle identifier: {extension}")
     identified[point] = (extension, metadata)
-keyboard, _ = identified["com.apple.keyboard-service"]
+keyboard, keyboard_info = identified["com.apple.keyboard-service"]
 require_file(keyboard / "Assets.car")
+keychain_group = info.get("OLKeyboardKeychainAccessGroup")
+if not keychain_group or "$" in keychain_group or keychain_group != keyboard_info.get("OLKeyboardKeychainAccessGroup"):
+    parser.error("App and keyboard have no matching keyboard Keychain declaration")
+if not keyboard_info.get("NSMicrophoneUsageDescription"):
+    parser.error("Keyboard dictation requires a microphone usage description")
 groups = set(app_groups(app, info))
 for extension, metadata in identified.values():
     groups.intersection_update(app_groups(extension, metadata))
-    if "NSMicrophoneUsageDescription" in metadata or "NSSpeechRecognitionUsageDescription" in metadata:
-        parser.error(f"An extension declared microphone or speech permissions: {extension}")
+    if "NSSpeechRecognitionUsageDescription" in metadata or (
+        extension != keyboard and "NSMicrophoneUsageDescription" in metadata
+    ):
+        parser.error(f"Unexpected microphone or speech declaration: {extension}")
 if not groups:
     parser.error("App and embedded extensions have no common App Group")
-widget_data = identified.get("com.apple.widgetkit-extension")
-if widget_data:
-    widget, widget_info = widget_data
-    widget_natives = [widget / widget_info["CFBundleExecutable"], *widget.rglob("*.dylib")]
-    for framework in widget.rglob("*.framework"):
+for extension, metadata in identified.values():
+    extension_natives = [extension / metadata["CFBundleExecutable"], *extension.rglob("*.dylib")]
+    for framework in extension.rglob("*.framework"):
         metadata = bundle_info(framework, assets=False)
-        widget_natives.append(framework / metadata["CFBundleExecutable"])
-    for native in widget_natives:
+        extension_natives.append(framework / metadata["CFBundleExecutable"])
+    for native in extension_natives:
         symbols = subprocess.check_output(["xcrun", "nm", "-g", str(native)], text=True)
         links = subprocess.check_output(["xcrun", "otool", "-L", str(native)], text=True)
         if re.search(r"\b_?ol_ios_|openless_core|OpenLessCore", symbols + links):
-            parser.error(f"The recording widget must not link the native speech Core: {native}")
+            parser.error(f"An extension linked the native speech Core: {native}")
 if "NSSpeechRecognitionUsageDescription" in info:
     parser.error("The cloud-only app must not request access to Apple Speech")
 retired_names = {"rime", "prediction"}

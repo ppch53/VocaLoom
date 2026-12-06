@@ -24,6 +24,26 @@ pub struct SyncCredentials {
 }
 
 impl SyncCredentials {
+    pub fn include_decision_key(&mut self, value: Option<&str>) {
+        self.channels.push(SyncChannel {
+            id: "default".into(),
+            namespace: SyncNamespace::Decision,
+            provider_type: "decision".into(),
+            name: "Decision".into(),
+            enabled: true,
+            order: 0,
+            active: false,
+            configuration: Default::default(),
+        });
+        self.credentials.push(SyncCredentialRecord {
+            channel_id: "default".into(),
+            namespace: SyncNamespace::Decision,
+            accounts: value.filter(|key| !key.is_empty()).map(|key| {
+                (DECISION_API_KEY_ACCOUNT.to_owned(), key.to_owned())
+            }).into_iter().collect(),
+        });
+    }
+
     pub fn validate(&self) -> Result<(), BackendError> {
         crate::cloud_sync_e2ee_documents::validate_credential_set(&self.channels, &self.credentials)
             .map_err(|_| {

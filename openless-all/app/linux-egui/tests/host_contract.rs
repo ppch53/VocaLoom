@@ -29,6 +29,7 @@ fn history_session(id: &str) -> DictationSession {
         polish_source: None,
         app_bundle_id: None,
         app_name: None,
+        window_key: None,
         insert_status: HistoryInsertStatus::Inserted,
         error_code: None,
         duration_ms: Some(1000),

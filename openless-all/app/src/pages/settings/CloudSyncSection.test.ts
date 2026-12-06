@@ -182,6 +182,9 @@ const dependencies: Record<string, any> = {
   Card: 'card',
   Toggle: 'toggle',
   isTauriNow: () => true,
+  detectOS: () => 'mac',
+  isAndroid: () => false,
+  copyTextToClipboard: async () => {},
   marketplaceAuthStatus: async () => ({ signedIn: mockMarketplaceSignedIn }),
   cloudSyncE2eeStatus: async () => deferredStatus ?? { ...server },
   mirrorEncryptedSyncUiPreferences: async () => {

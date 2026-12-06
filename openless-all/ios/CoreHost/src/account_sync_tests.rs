@@ -209,7 +209,8 @@ fn account_sync_real_core_device_flow_keychain_adapter_reopen_and_signout_preser
         assert!(reopened.read(token_key()).await.unwrap().is_some());
         let new_bridge = AccountSync::new(backend.services().marketplace.clone(),reopened);
         let state = new_bridge.execute(json!({"command":"status"})).await.unwrap();
-        assert_eq!(state["authState"],"unverified"); assert!(state["account"].is_null());
+        assert_eq!(state["authState"],"signed_in");
+        assert_eq!(state["account"]["login"],"FixtureUser");
         // A replaced token must never inherit the previous login label.
         credentials.write(token_key(),SecretValue::new("other-account-token")).await.unwrap();
         assert_eq!(bridge.execute(json!({"command":"status"})).await.unwrap()["authState"],"unverified");
@@ -223,6 +224,33 @@ fn account_sync_real_core_device_flow_keychain_adapter_reopen_and_signout_preser
         assert!(!dir.path().join("encrypted-sync/protected").exists());
         assert!(backend.cloud_sync_e2ee_status().is_err());
         assert_eq!(server.count.load(Ordering::Acquire),3); server.assert_complete();
+    });
+}
+
+#[test]
+fn account_identity_survives_an_unavailable_check_and_is_removed_on_401() {
+    runtime().block_on(async {
+        let mut replies = authorized();
+        for status in ["503 Service Unavailable", "401 Unauthorized"] {
+            replies.push(ReplyFixture { status, ..response("/user", json!({})) });
+        }
+        let server = Server::new(replies);
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Arc::new(MemoryVault::default());
+        let (first_backend, credentials) = backend(dir.path(), &server, storage.clone());
+        let bridge = AccountSync::new(first_backend.services().marketplace.clone(), credentials);
+        let flow = bridge.execute(json!({"command":"beginSignIn"})).await.unwrap();
+        bridge.execute(poll(&flow["authorizationSessionID"])).await.unwrap();
+
+        let (reopened_backend, reopened) = backend(dir.path(), &server, storage);
+        let bridge = AccountSync::new(reopened_backend.services().marketplace.clone(), reopened.clone());
+        let endpoint = format!("{}/user", server.origin);
+        assert!(!bridge.revalidate_at(&endpoint).await.unwrap());
+        assert_eq!(bridge.execute(json!({"command":"status"})).await.unwrap()["authState"], "signed_in");
+        assert!(bridge.revalidate_at(&endpoint).await.unwrap());
+        assert_eq!(bridge.execute(json!({"command":"status"})).await.unwrap()["authState"], "signed_out");
+        assert!(reopened.read(token_key()).await.unwrap().is_none());
+        server.assert_complete();
     });
 }
 

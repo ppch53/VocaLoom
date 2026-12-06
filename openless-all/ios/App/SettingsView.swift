@@ -7,7 +7,7 @@ struct SettingsView: View {
   var onOpenStyles: (() -> Void)? = nil
   var onOpenRecording: (() -> Void)? = nil
   private enum ContextPermission: String, Identifiable {
-    case cursor, clipboard, returnEdit
+    case cursor, clipboard, returnEdit, automaticClipboard, syncClipboard
     var id: String { rawValue }
   }
   @State private var contextPermission: ContextPermission?
@@ -46,14 +46,18 @@ struct SettingsView: View {
         Toggle(isOn: $controller.preferences.automaticRecording) {
           SettingsLabel("切到语音键盘时自动开录", symbol: "mic.badge.plus")
         }.accessibilityIdentifier("automaticRecordingToggle")
-        Text("需开启完全访问及后台保活，并在普通输入框中切到 VocaLoom。")
+        Text("需开启完全访问，并在普通输入框中切到 VocaLoom。")
           .font(.caption).foregroundStyle(.secondary)
         Toggle(isOn: $controller.preferences.backgroundKeepAlive) {
-          SettingsLabel("免跳转后台保活", symbol: "pip")
+          SettingsLabel("画中画兼容模式", symbol: "pip")
         }.accessibilityIdentifier("backgroundKeepAliveToggle")
-        Text(LocalizedStringKey(controller.keepAlive.explanation(preferenceEnabled: controller.preferences.backgroundKeepAlive)))
+        Text("键盘无法直接录音时，可手动开启画中画兼容模式。")
           .font(.caption).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
+        if controller.preferences.backgroundKeepAlive {
+          Text(LocalizedStringKey(controller.keepAlive.explanation(preferenceEnabled: true)))
+            .font(.caption).foregroundStyle(.secondary)
+        }
       }
       }
       if matches("风格 翻译 界面语言 外观 主题 深色 style translation appearance language") {
@@ -81,6 +85,34 @@ struct SettingsView: View {
             if enabled { contextPermission = .returnEdit }
             else { controller.preferences.returnEditLearning = false }
           })).accessibilityIdentifier("returnEditLearningToggle")
+        }
+        Section("剪贴板历史") {
+          Picker("文本保留条数", selection: $controller.clipboardHistorySettings.textLimit) {
+            ForEach(ClipboardHistorySettings.textLimits, id: \.self) { count in
+              Text(count.formatted()).tag(count)
+            }
+          }
+          Picker("图片容量上限", selection: $controller.clipboardHistorySettings.photoLimitMB) {
+            ForEach(ClipboardHistorySettings.photoLimitsMB, id: \.self) { size in
+              Text(verbatim: "\(size) MB").tag(size)
+            }
+          }
+          Toggle("打开键盘时收录", isOn: Binding(
+            get: { controller.clipboardHistorySettings.automaticallyCapture },
+            set: { enabled in
+              if enabled { contextPermission = .automaticClipboard }
+              else { controller.clipboardHistorySettings.automaticallyCapture = false }
+            }
+          ))
+          Text("先在系统设置的 VocaLoom 页面将“从其他 App 粘贴”设为“允许”。也可在键盘剪贴板历史中手动点按粘贴。")
+            .font(.caption).foregroundStyle(.secondary)
+          Toggle("端到端加密同步文本", isOn: Binding(
+            get: { controller.clipboardSyncEnabled },
+            set: { enabled in
+              if enabled { contextPermission = .syncClipboard }
+              else { controller.clipboardSyncEnabled = false }
+            }
+          ))
         }
       }
       if matches("账户 账号 登录 GitHub 同步 account profile") {
@@ -112,7 +144,7 @@ struct SettingsView: View {
         } label: { SettingsLabel("识别方式", symbol: "cpu") }
       }
       }
-      if matches("帮助 关于 版本说明 隐私 数据 开源许可 开发者模式 help privacy license developer") {
+      if matches("帮助 关于 版本说明 隐私 数据 开源许可 开发者模式 诊断日志 help privacy license developer diagnostic log") {
       Section("帮助与关于") {
         NavigationLink { HelpView() } label: {
           SettingsLabel("帮助中心", symbol: "questionmark.circle")
@@ -123,6 +155,9 @@ struct SettingsView: View {
         NavigationLink { PrivacyView() } label: {
           SettingsLabel("隐私与数据", symbol: "lock.shield")
         }.accessibilityIdentifier("openPrivacy")
+        NavigationLink { DiagnosticLogView() } label: {
+          SettingsLabel("诊断日志（优化期）", symbol: "stethoscope")
+        }.accessibilityIdentifier("openDiagnosticLog")
         NavigationLink { LicenseView() } label: {
           SettingsLabel("开源许可", symbol: "doc.text")
         }.accessibilityIdentifier("openLicenses")
@@ -150,6 +185,9 @@ struct SettingsView: View {
       profile.connect(controller.styleLibraryCore)
       await profile.load()
     }
+    .onReceive(NotificationCenter.default.publisher(for: .coreAccountIdentityChanged)) { _ in
+      Task { await profile.load() }
+    }
     .alert(item: $contextPermission) { permission in
       let title: LocalizedStringKey
       let message: LocalizedStringKey
@@ -159,16 +197,24 @@ struct SettingsView: View {
         message = "在普通输入框听写时，光标附近的文字与同一输入框近期的听写可能发送给所选模型服务；密码框不读取这些内容。"
       case .clipboard:
         title = "允许剪贴板上下文？"
-        message = "仅在概览点按系统粘贴控件后，符合安全检查的文字才会用于下一次听写并发送给所选模型服务。系统可能询问是否允许粘贴。"
+        message = "你选中的剪贴板文本仅用于下一次听写。发送给所选模型前，验证码、密钥等片段会替换为类型标签。"
       case .returnEdit:
         title = "允许切回学词？"
         message = "所选 Decision 服务将收到对上一段听写的局部修正。候选词须由你确认后才会入库。"
+      case .automaticClipboard:
+        title = "自动收录剪贴板？"
+        message = "确认已在系统设置中允许 VocaLoom 从其他 App 粘贴。开启后，打开键盘会把当前文本或图片保存到本机历史。"
+      case .syncClipboard:
+        title = "同步剪贴板历史？"
+        message = "剪贴板原文可能包含密钥和验证码。开启后，会使用同步口令加密文本并同步至已连接的设备。"
       }
       return Alert(title: Text(title), message: Text(message), primaryButton: .default(Text("允许")) {
         switch permission {
         case .cursor: controller.preferences.cursorContextEnabled = true
         case .clipboard: controller.clipboardContextEnabled = true
         case .returnEdit: controller.preferences.returnEditLearning = true
+        case .automaticClipboard: controller.clipboardHistorySettings.automaticallyCapture = true
+        case .syncClipboard: controller.clipboardSyncEnabled = true
         }
       }, secondaryButton: .cancel(Text("取消")))
     }
@@ -426,6 +472,7 @@ struct KeyboardInstallationView: View {
               requestingMicrophone = true
               Task {
                 microphoneGranted = await MicrophoneAccess.request()
+                controller.refreshKeyboardDictationPermission()
                 requestingMicrophone = false
               }
             }
@@ -452,12 +499,17 @@ struct KeyboardInstallationView: View {
           }.accessibilityIdentifier("setupAppRecording")
         }
       }
-      Section("3 · 可选：免跳转与自动开录") {
-        Toggle("免跳转后台保活", isOn: $controller.preferences.backgroundKeepAlive)
-        Text("画中画（PiP）可帮助键盘直接录音。若系统结束保活，请返回 VocaLoom 录音或重新启用键盘语音。")
+      Section("3 · 可选：兼容模式与自动开录") {
+        Toggle("画中画兼容模式", isOn: $controller.preferences.backgroundKeepAlive)
+        Text("键盘无法直接录音时，可手动开启画中画兼容模式。")
           .foregroundStyle(.secondary)
+        if controller.preferences.backgroundKeepAlive {
+          Button(controller.keyboardVoiceEnabled ? "停用兼容录音" : "启动兼容录音") {
+            Task { await controller.toggleKeyboardVoice() }
+          }
+        }
         Toggle("切到语音键盘时自动开录", isOn: $controller.preferences.automaticRecording)
-        Text("自动开录默认关闭。开启后仍需要完全访问、保活就绪和普通输入框。")
+        Text("自动开录默认关闭。开启后需要完全访问、麦克风权限和普通输入框。")
           .foregroundStyle(.secondary)
       }
       Section("4 · 配置云端模型") {
@@ -541,7 +593,7 @@ private struct PrivacyView: View {
           .font(.footnote).foregroundStyle(.secondary)
       }
       Section("输入与文字") {
-        Label("不自动读写剪贴板", systemImage: "doc.on.clipboard")
+        Label("默认不自动读取剪贴板，可在设置中按需开启", systemImage: "doc.on.clipboard")
         Label("键盘不联网，不上传输入内容", systemImage: "keyboard")
         Text("录音与请求处理的文字会发送给你在云端服务与模型中选择的提供商。历史保存在本机；点击“复制”才写入剪贴板。")
           .font(.footnote).foregroundStyle(.secondary)

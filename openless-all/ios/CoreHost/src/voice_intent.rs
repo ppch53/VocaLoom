@@ -179,6 +179,7 @@ impl Host {
         self: &Arc<Self>,
         client: Uuid,
         insert: bool,
+        source: Option<String>,
         intent: Option<VoiceIntent>,
         mut input_context: dictation_input_context::InputContext,
     ) -> Result<(), BackendError> {
@@ -215,10 +216,16 @@ impl Host {
                     .unwrap_or_else(|| owner.backend.get_preferences().active_style_pack_id);
                 let translation = options.translation_target_language.clone();
                 let vocabulary = owner.backend.decoder_hint_phrases();
-                let (context, reader, scene) = input_context.prepare(
+                let diagnostic_source = match source.as_deref() {
+                    Some("compatibility") => Some("compatibility"),
+                    Some("mainApp") => Some("mainApp"),
+                    _ => None,
+                };
+                let (mut context, reader, scene) = input_context.prepare(
                     &mut owner.scene_history.lock().unwrap(), &vocabulary, style, translation,
-                    insert && !help_write, !insert && !help_write,
+                    insert && !help_write, !help_write,
                 );
+                context.diagnostic_source = diagnostic_source;
                 *execution.scene.lock().unwrap() = scene;
                 owner.backend.start_dictation_with_ios_context(options, context, reader).await
             }.await;

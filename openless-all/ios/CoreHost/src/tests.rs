@@ -57,6 +57,7 @@ fn opened() -> (u64, u64, tempfile::TempDir) {
     let handle = create_with_store(
         Config {
             data_dir: directory.path().to_path_buf(),
+            diagnostic_log_directory: None,
             developer_mode: false,
             fixture_asr: true,
         },
@@ -131,6 +132,80 @@ fn native_adapters_run_the_real_core_pipeline_and_history() {
     assert_eq!(std::fs::read_dir(directory.path().join("recordings")).unwrap().count(), 0);
     ol_ios_destroy(handle);
     assert_eq!(send(handle, json!({"operation":"history"})), -1);
+    ol_ios_destroy(handle);
+}
+#[test]
+fn keyboard_command_dictation_logs_compatibility_source() {
+    static CONTEXT: AtomicU64 = AtomicU64::new(10_000);
+    let context = CONTEXT.fetch_add(1, Ordering::Relaxed);
+    let directory = tempfile::tempdir().unwrap();
+    let log_dir = tempfile::tempdir().unwrap();
+    let handle = create_with_store(
+        Config {
+            data_dir: directory.path().to_path_buf(),
+            diagnostic_log_directory: Some(log_dir.path().to_path_buf()),
+            developer_mode: false,
+            fixture_asr: true,
+        },
+        Callbacks { event, audio, context },
+        Arc::new(
+            credentials::IosCredentialStore::open(Arc::new(credentials::MemoryVault::default()))
+                .unwrap(),
+        ),
+    )
+    .unwrap();
+    let client = Uuid::new_v4();
+    assert_eq!(
+        send(
+            handle,
+            json!({"operation":"start","clientSessionID":client,"insert":true,"source":"compatibility"})
+        ),
+        0
+    );
+    let core_session = loop {
+        let value = next(context);
+        match value["kind"].as_str() {
+            Some("nativeRequest") => reply(handle, &value, Value::Null),
+            Some("started") => break value["sessionID"].as_str().unwrap().to_string(),
+            Some("failed") | Some("commandError") => panic!("{value}"),
+            _ => {}
+        }
+    };
+    let session = CString::new(core_session).unwrap();
+    let pcm = vec![16u8; 32_000];
+    assert_eq!(
+        unsafe { ol_ios_feed_pcm(handle, session.as_ptr(), pcm.as_ptr(), pcm.len()) },
+        0
+    );
+    assert_eq!(
+        send(handle, json!({"operation":"stop","clientSessionID":client})),
+        0
+    );
+    loop {
+        let value = next(context);
+        match value["kind"].as_str() {
+            Some("nativeRequest") => {
+                let result = match value["operation"].as_str() {
+                    Some("speechFinish") => json!({"text":"你好 OpenLess","durationMs":1000}),
+                    Some("insert") => json!({"status":"submitted"}),
+                    _ => Value::Null,
+                };
+                reply(handle, &value, result);
+            }
+            Some("completed") => break,
+            Some("failed") | Some("commandError") => panic!("{value}"),
+            _ => {}
+        }
+    }
+    let body = std::fs::read_to_string(log_dir.path().join("diagnostic-logs.jsonl")).unwrap();
+    let dictation: Vec<Value> = body
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .filter(|line: &Value| line["kind"] == "dictation")
+        .collect();
+    assert_eq!(dictation.len(), 1);
+    assert_eq!(dictation[0]["source"], "compatibility");
+    assert_eq!(dictation[0]["platform"], "ios");
     ol_ios_destroy(handle);
 }
 #[test]

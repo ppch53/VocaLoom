@@ -50,6 +50,12 @@ export const es: typeof zhCN = {
     },
   },
   cloudSyncE2ee: {
+    clipboardTitle: 'Historial del portapapeles',
+    clipboardDetail: 'El portapapeles puede contener datos privados, como claves y códigos de verificación. VocaLoom cifra el texto con tu contraseña de sincronización.',
+    clipboardExchange: 'Sincronizar historial',
+    clipboardAdd: 'Añadir el texto actual del portapapeles',
+    clipboardEmpty: 'No hay texto sincronizado',
+    clipboardError: 'No se pudo actualizar el historial del portapapeles.',
     customServerTitle: 'Servidor de sincronización propio (avanzado)',
     customServerOrigin: 'Dirección del servidor (https://...)',
     customServerToken: 'Token de acceso',
@@ -201,6 +207,7 @@ export const es: typeof zhCN = {
       history: 'Historial de textos',
       activity: 'Estadísticas de actividad',
       device_profile: 'Perfiles de dispositivos',
+      clipboard_history: 'Historial del portapapeles',
       other: 'Otros datos sincronizados',
     },
     conflictReasons: {

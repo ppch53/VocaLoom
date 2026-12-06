@@ -160,12 +160,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "不自动读写剪贴板": {
-      "callsites": [
-        "App/SettingsView.swift:484"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "中文语音输入": {
       "callsites": [
         "Keyboard/KeyboardViewController.swift:907"
@@ -646,7 +640,8 @@
         "App/VocabularyView.swift:54",
         "App/VocabularyView.swift:59",
         "App/VocabularyView.swift:342",
-        "PlatformShared/SpaceVoiceOverlay.swift:149"
+        "PlatformShared/SpaceVoiceOverlay.swift:149",
+        "App/DiagnosticLogView.swift:105"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:common.cancel"
     },
@@ -1352,7 +1347,8 @@
     },
     "提供商": {
       "callsites": [
-        "App/DeveloperSettingsView.swift:114"
+        "App/DeveloperSettingsView.swift:114",
+        "App/DiagnosticLogView.swift:202"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1515,7 +1511,8 @@
     },
     "时长": {
       "callsites": [
-        "App/OverviewMetricsView.swift:10"
+        "App/OverviewMetricsView.swift:10",
+        "App/DiagnosticLogView.swift:200"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:overview.metricName.duration"
     },
@@ -1681,7 +1678,8 @@
     },
     "模型": {
       "callsites": [
-        "App/StyleLibraryView.swift:29"
+        "App/StyleLibraryView.swift:29",
+        "App/DiagnosticLogView.swift:203"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:settings.codingAgent.model"
     },
@@ -2323,7 +2321,8 @@
     },
     "记录详情": {
       "callsites": [
-        "App/HistoryView.swift:205"
+        "App/HistoryView.swift:205",
+        "App/DiagnosticLogView.swift:248"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -3613,10 +3612,11 @@
     "风格": {
       "callsites": [
         "App/OpenLessApp.swift:55",
-        "App/ProductDock.swift:23"
+        "App/ProductDock.swift:23",
+        "App/DiagnosticLogView.swift:199"
       ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Codex independent Style tab UI patch"
+      "sourceSnapshot": "Codex independent Style tab UI patch",
+      "translationSource": "Native iOS translation"
     },
     "我的风格": {
       "callsites": [
@@ -7186,6 +7186,582 @@
     "语音识别 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models ASR LLM Omni Decision openai_chat": {
       "callsites": [
         "App/SettingsView.swift:100"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "3 · 可选：兼容模式与自动开录": {
+      "callsites": [
+        "App/SettingsView.swift:463"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "主动录音后，文字会保存在这里。\n可在账户设置中开启键盘听写历史的加密同步。": {
+      "callsites": [
+        "App/HistoryView.swift:36"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "云端服务拒绝访问，请核对凭据。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:722"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "使用兼容模式": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:537"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "停用兼容录音": {
+      "callsites": [
+        "App/SettingsView.swift:468"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "前往主 App 授权": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:536"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "加密同步包含已确认词条与模式、风格引用。": {
+      "callsites": [
+        "App/AccountSettingsView.swift:174"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "同步键盘内听写历史": {
+      "callsites": [
+        "App/AccountSettingsView.swift:207"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "听写历史选择": {
+      "callsites": [
+        "App/AccountSettingsView.swift:145"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "启动兼容录音": {
+      "callsites": [
+        "App/SettingsView.swift:468"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "开启后，加密同步会包含键盘内听写的文字。": {
+      "callsites": [
+        "App/AccountSettingsView.swift:211"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "当前云端通道无法在键盘内使用，请检查配置或使用兼容模式。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:642"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "文字已输入，键盘听写历史未能保存。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:769"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "文字模型返回空结果，请重试。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:721"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "未识别到语音，请重试。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:720"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "没有收到录音，请重试。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:703"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "画中画兼容模式": {
+      "callsites": [
+        "App/SettingsView.swift:464",
+        "App/SettingsView.swift:52"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "等待核验 GitHub 登录": {
+      "callsites": [
+        "App/AccountSettingsView.swift:263"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "系统未允许键盘使用麦克风。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:691"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "自动开录默认关闭。开启后需要完全访问、麦克风权限和普通输入框。": {
+      "callsites": [
+        "App/SettingsView.swift:473"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "设置兼容模式": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:537"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请先在 VocaLoom 允许麦克风访问。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:631"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "跟随主 App 风格": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:1618"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘内存不足，录音已停止。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:186"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘听写历史": {
+      "callsites": [
+        "App/AccountSettingsView.swift:137"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘听写历史暂未归档，请回到 VocaLoom 后重试。": {
+      "callsites": [
+        "App/AppController.swift:1639"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘无法启动或继续录音。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:691"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘无法直接录音时，可手动开启画中画兼容模式。": {
+      "callsites": [
+        "App/SettingsView.swift:465",
+        "App/SettingsView.swift:54"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘无法读取云端凭据，请在 VocaLoom 中刷新配置。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:638"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘语音处理失败，请检查网络和云端模型。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:723"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "需开启完全访问，并在普通输入框中切到 VocaLoom。": {
+      "callsites": [
+        "App/SettingsView.swift:49"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "清空剪贴板历史": {
+      "callsites": [
+        "Keyboard/KeyboardClipboard.swift:136",
+        "Keyboard/KeyboardClipboard.swift:138"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "选择上下文": {
+      "callsites": [
+        "Keyboard/KeyboardClipboard.swift:184"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "使用所选文本": {
+      "callsites": [
+        "Keyboard/KeyboardClipboard.swift:184"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "取消选择": {
+      "callsites": [
+        "Keyboard/KeyboardClipboard.swift:184"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "剪贴板历史": {
+      "callsites": [
+        "App/SettingsView.swift:89",
+        "Keyboard/KeyboardViewController.swift:493"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "移除剪贴板上下文": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:507"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "已复制，点输入框粘贴": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:556"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "图片": {
+      "callsites": [
+        "Keyboard/KeyboardClipboard.swift:196"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "无法保存剪贴板设置。": {
+      "callsites": [
+        "App/AppController.swift:70"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "剪贴板里没有可用的文本。": {
+      "callsites": [
+        "App/AppController.swift:593"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "文本保留条数": {
+      "callsites": [
+        "App/SettingsView.swift:90"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "图片容量上限": {
+      "callsites": [
+        "App/SettingsView.swift:95"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "打开键盘时收录": {
+      "callsites": [
+        "App/SettingsView.swift:100"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "先在系统设置的 VocaLoom 页面将“从其他 App 粘贴”设为“允许”。也可在键盘剪贴板历史中手动点按粘贴。": {
+      "callsites": [
+        "App/SettingsView.swift:107"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "你选中的剪贴板文本仅用于下一次听写。发送给所选模型前，验证码、密钥等片段会替换为类型标签。": {
+      "callsites": [
+        "App/SettingsView.swift:190"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "自动收录剪贴板？": {
+      "callsites": [
+        "App/SettingsView.swift:195"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "确认已在系统设置中允许 VocaLoom 从其他 App 粘贴。开启后，打开键盘会把当前文本或图片保存到本机历史。": {
+      "callsites": [
+        "App/SettingsView.swift:196"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "端到端加密同步文本": {
+      "callsites": [
+        "App/SettingsView.swift:109"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "同步剪贴板历史？": {
+      "callsites": [
+        "App/SettingsView.swift:205"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "剪贴板原文可能包含密钥和验证码。开启后，会使用同步口令加密文本并同步至已连接的设备。": {
+      "callsites": [
+        "App/SettingsView.swift:206"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "默认不自动读取剪贴板，可在设置中按需开启": {
+      "callsites": [
+        "App/SettingsView.swift:593"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "ASR 原文": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:228"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "上下文": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:211"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "仅保存在本机，不参与云同步；最多保留最近 200 条（≤ 2 MB）。剪贴板仅记录脱敏后的文本。": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:95"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "光标前": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:212"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "光标后": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:213"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "光标跳过": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:214"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "决策": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:140"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "决策输出": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:239"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "剪贴板": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:217"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "剪贴板条数": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:218"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "听写": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:138"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "基本信息": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:191"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "导出分享（.jsonl）": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:88"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "峰值": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:225"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "差异": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:235"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "帮助 关于 版本说明 隐私 数据 开源许可 开发者模式 诊断日志 help privacy license developer diagnostic log": {
+      "callsites": [
+        "App/SettingsView.swift:147"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "平台": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:193"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "平均": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:224"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "延迟": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:204"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "手改": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:139"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "手改对比": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:232"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "拒绝原因": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:242"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "改前": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:233"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "改后": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:234"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "时间": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:192"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "暂无记录": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:83"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "来源": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:196"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "润色结果": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:229"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "清空": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:104"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "清空全部诊断日志？": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:103"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "清空日志": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:92"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "窗口字符": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:215"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "窗口文本": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:216"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "记录诊断日志": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:73"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "诊断日志不可用": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:67"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "诊断日志（优化期）": {
+      "callsites": [
+        "App/SettingsView.swift:159",
+        "App/DiagnosticLogView.swift:101"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "词典条数": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:219"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "跳过原因": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:236"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "输入摘要": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:240"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "采纳": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:241"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "错误": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:230",
+        "App/DiagnosticLogView.swift:243"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "需要 App Group 共享容器；当前构建未授权该容器。": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:69"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "音量": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:223"
       ],
       "translationSource": "Native iOS translation"
     }
