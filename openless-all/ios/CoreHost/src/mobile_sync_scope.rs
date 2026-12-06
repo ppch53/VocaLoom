@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(
             edits.delete(
                 DocumentKind::ProviderCredentials,
-                "llm:desktop-channel".into()
+                "omni:desktop-channel".into()
             ),
             Err(ScopeError::OutsideScope)
         );
