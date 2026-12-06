@@ -208,6 +208,7 @@ export const de: typeof zhCN = {
       history: 'Textverlauf',
       activity: 'Aktivitätsstatistiken',
       device_profile: 'Geräteprofile',
+      clipboard_history: 'Zwischenablageverlauf',
       other: 'Weitere Sync-Daten',
     },
     conflictReasons: {

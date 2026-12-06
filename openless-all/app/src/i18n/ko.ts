@@ -208,6 +208,7 @@ export const ko: typeof zhCN = {
       history: '텍스트 기록',
       activity: '활동 통계',
       device_profile: '기기 설정 프로필',
+      clipboard_history: '클립보드 기록',
       other: '기타 동기화 데이터',
     },
     conflictReasons: {

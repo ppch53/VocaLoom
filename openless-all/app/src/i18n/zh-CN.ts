@@ -195,6 +195,7 @@ export const zhCN = {
       history: '文本历史',
       activity: '活动统计',
       device_profile: '设备配置档案',
+      clipboard_history: '剪贴板历史',
       other: '其他同步资料',
     },
     conflictReasons: {

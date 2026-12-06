@@ -211,6 +211,7 @@ export const fr: typeof zhCN = {
       history: 'Historique textuel',
       activity: 'Statistiques d’activité',
       device_profile: 'Profils des appareils',
+      clipboard_history: 'Historique du presse-papiers',
       other: 'Autres données synchronisées',
     },
     conflictReasons: {

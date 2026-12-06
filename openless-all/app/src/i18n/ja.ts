@@ -212,6 +212,7 @@ export const ja: typeof zhCN = {
       history: 'テキスト履歴',
       activity: '利用統計',
       device_profile: '端末設定プロファイル',
+      clipboard_history: 'クリップボード履歴',
       other: 'その他の同期データ',
     },
     conflictReasons: {

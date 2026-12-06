@@ -207,6 +207,7 @@ export const es: typeof zhCN = {
       history: 'Historial de textos',
       activity: 'Estadísticas de actividad',
       device_profile: 'Perfiles de dispositivos',
+      clipboard_history: 'Historial del portapapeles',
       other: 'Otros datos sincronizados',
     },
     conflictReasons: {

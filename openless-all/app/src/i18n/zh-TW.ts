@@ -195,6 +195,7 @@ export const zhTW: typeof zhCN = {
       history: '文字歷史',
       activity: '活動統計',
       device_profile: '裝置設定檔',
+      clipboard_history: '剪貼簿歷史',
       other: '其他同步資料',
     },
     conflictReasons: {
