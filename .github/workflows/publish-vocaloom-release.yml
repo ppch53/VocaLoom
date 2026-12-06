@@ -1,0 +1,145 @@
+name: Publish unified VocaLoom release and iOS source
+
+on:
+  workflow_dispatch:
+    inputs:
+      tauri_tag:
+        description: Tauri release tag (e.g. v0.1.1-tauri)
+        type: string
+        required: true
+      android_tag:
+        description: Android release tag (e.g. v0.1.1-android)
+        type: string
+        required: true
+      ios_run_id:
+        description: Successful iOS workflow run ID containing VocaLoom-full-unsigned and VocaLoom-sidestore-unsigned
+        type: string
+        required: true
+      version:
+        description: Semantic version (e.g. 0.1.1)
+        type: string
+        required: true
+      ios_build:
+        description: iOS CFBundleVersion build number (e.g. 19)
+        type: string
+        required: true
+      notes:
+        description: Short Chinese/English release notes for iOS source feed
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download iOS IPA artifacts
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.ios_run_id }}
+          pattern: VocaLoom-*-unsigned
+          path: ${{ runner.temp }}/ios-artifacts
+          merge-multiple: true
+
+      - name: Stage assets, upload to unified release, and publish Latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAURI_TAG: ${{ inputs.tauri_tag }}
+          ANDROID_TAG: ${{ inputs.android_tag }}
+          VERSION: ${{ inputs.version }}
+          IOS_BUILD: ${{ inputs.ios_build }}
+          STAGE: ${{ runner.temp }}/release-stage
+        run: |
+          set -euo pipefail
+          mkdir -p "$STAGE/android" "$STAGE/ios"
+
+          gh release edit "$ANDROID_TAG" --repo "$GITHUB_REPOSITORY" \
+            --draft=false --prerelease=false --latest=false \
+            --title "VocaLoom v${VERSION} (Android)"
+
+          gh release download "$ANDROID_TAG" --repo "$GITHUB_REPOSITORY" \
+            -p "latest-android-*.json" \
+            -p "VocaLoom_${VERSION}_arm64-v8a.apk" \
+            -D "$STAGE/android"
+
+          full_src="$(find "${{ runner.temp }}/ios-artifacts" -type f -name '*full*unsigned.ipa' | head -n 1)"
+          side_src="$(find "${{ runner.temp }}/ios-artifacts" -type f -name '*sidestore*unsigned.ipa' | head -n 1)"
+          test -f "$full_src"
+          test -f "$side_src"
+
+          full_ipa="$STAGE/ios/VocaLoom_${VERSION}_build${IOS_BUILD}_ios-full-unsigned.ipa"
+          side_ipa="$STAGE/ios/VocaLoom_${VERSION}_build${IOS_BUILD}_ios-sidestore-unsigned.ipa"
+          cp -f "$full_src" "$full_ipa"
+          cp -f "$side_src" "$side_ipa"
+
+          gh release upload "$TAURI_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "$STAGE/android"/* \
+            "$full_ipa" \
+            "$side_ipa"
+
+          gh release edit "$TAURI_TAG" --repo "$GITHUB_REPOSITORY" \
+            --draft=false --prerelease=false --latest \
+            --title "VocaLoom v${VERSION}"
+
+      - name: Generate and verify iOS ESign / SideStore source JSONs
+        shell: bash
+        env:
+          TAURI_TAG: ${{ inputs.tauri_tag }}
+          VERSION: ${{ inputs.version }}
+          IOS_BUILD: ${{ inputs.ios_build }}
+          NOTES: ${{ inputs.notes }}
+          STAGE: ${{ runner.temp }}/release-stage
+        run: |
+          set -euo pipefail
+          icon_url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/openless-all/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          base_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAURI_TAG}"
+
+          python3 openless-all/ios/scripts/generate-feather-source.py \
+            --ipa "$STAGE/ios/VocaLoom_${VERSION}_build${IOS_BUILD}_ios-full-unsigned.ipa" \
+            --variant full \
+            --download-url "${base_url}/VocaLoom_${VERSION}_build${IOS_BUILD}_ios-full-unsigned.ipa" \
+            --icon-url "$icon_url" \
+            --version "$VERSION" \
+            --build "$IOS_BUILD" \
+            --notes "$NOTES" \
+            --verify-download \
+            --output docs/ios-source.json
+
+          python3 openless-all/ios/scripts/generate-feather-source.py \
+            --ipa "$STAGE/ios/VocaLoom_${VERSION}_build${IOS_BUILD}_ios-sidestore-unsigned.ipa" \
+            --variant sidestore \
+            --download-url "${base_url}/VocaLoom_${VERSION}_build${IOS_BUILD}_ios-sidestore-unsigned.ipa" \
+            --icon-url "$icon_url" \
+            --version "$VERSION" \
+            --build "$IOS_BUILD" \
+            --notes "$NOTES" \
+            --verify-download \
+            --output docs/ios-sidestore-source.json
+
+      - name: Commit and push updated iOS source feeds
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          IOS_BUILD: ${{ inputs.ios_build }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/ios-source.json docs/ios-sidestore-source.json
+          if git diff --cached --quiet; then
+            echo "No changes to iOS source feeds."
+            exit 0
+          fi
+          git commit -m "chore(ios): update ESign/SideStore source feeds for v${VERSION} build ${IOS_BUILD} [skip ci]"
+          git push origin HEAD:main
