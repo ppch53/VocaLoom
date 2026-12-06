@@ -83,4 +83,35 @@ struct AppGroupResolutionTests {
     #expect(AppGroupResolution.resolve(configured: "group.com.vocaloom.ios", bundleIdentifier: nil,
       extensionPoint: nil, injected: injected, containerURL: { _ in nil }) == nil)
   }
+
+  @Test func resolvesKeychainCandidatesForUnsignedResignedAndSignedBuilds() throws {
+    let plist = try PropertyListSerialization.data(fromPropertyList: [
+      "ApplicationIdentifierPrefix": ["ABCDE12345"],
+      "Entitlements": ["application-identifier": "ABCDE12345.com.resigned.app"],
+    ], format: .xml, options: 0)
+    let profile = Data([0x30, 0x82]) + plist + Data([0x00])
+    let prefix = AppGroupResolution.provisionedTeamPrefix(fromMobileProvisionData: profile)
+    #expect(prefix == "ABCDE12345")
+
+    // Unsigned Full IPA re-signed via ESign/P12: prepends live Team ID and falls back to App Group.
+    #expect(AppGroupResolution.keychainAccessGroupCandidates(
+      configured: "com.vocaloom.ios.dictation",
+      appGroup: "group.com.resigned.app",
+      teamPrefix: prefix
+    ) == ["ABCDE12345.com.vocaloom.ios.dictation", "com.vocaloom.ios.dictation", "group.com.resigned.app"])
+
+    // Xcode / App Store signed Full IPA already carries its Team ID: never double-prefixes.
+    #expect(AppGroupResolution.keychainAccessGroupCandidates(
+      configured: "ABCDE12345.com.vocaloom.ios.dictation",
+      appGroup: "group.com.vocaloom.ios",
+      teamPrefix: prefix
+    ) == ["ABCDE12345.com.vocaloom.ios.dictation", "group.com.vocaloom.ios"])
+
+    // SideStore IPA uses the live resolved App Group directly.
+    #expect(AppGroupResolution.keychainAccessGroupCandidates(
+      configured: "group.com.vocaloom.ios",
+      appGroup: "group.com.sidestore.app",
+      teamPrefix: prefix
+    ) == ["group.com.sidestore.app"])
+  }
 }

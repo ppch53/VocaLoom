@@ -1638,6 +1638,8 @@ final class AppController: ObservableObject {
       try mailbox.set(exported.configuration, for: KeyboardDictationConfiguration.mailboxKey)
       SharedContainer.post(SharedContainer.stateNotification)
     } catch is CancellationError {} catch {
+      NSLog("OPENLESS_KEYBOARD_DICTATION_PUBLISH_ERROR error=%@ groups=%@",
+        String(describing: error), KeyboardDictationKeychain.accessGroups.joined(separator: ","))
       guard self.core === core, capabilityRevision == revision else { return }
       invalidateKeyboardDictationConfiguration()
     }

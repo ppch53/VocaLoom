@@ -10,12 +10,16 @@ enum SharedContainer {
   }
   private static let locationCache = SharedContainerLocationCache()
   private static let logger = Logger(subsystem: "com.vocaloom.ios", category: "shared-container")
-  private static let provisionedIdentifiers: [String] = {
-    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-      let data = try? Data(contentsOf: url, options: .mappedIfSafe)
-    else { return [] }
-    return AppGroupResolution.provisionedIdentifiers(fromMobileProvisionData: data)
+  private static let mobileProvisionData: Data? = {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") else { return nil }
+    return try? Data(contentsOf: url, options: .mappedIfSafe)
   }()
+  private static let provisionedIdentifiers: [String] = mobileProvisionData.map {
+    AppGroupResolution.provisionedIdentifiers(fromMobileProvisionData: $0)
+  } ?? []
+  static let provisionedTeamPrefix: String? = mobileProvisionData.flatMap {
+    AppGroupResolution.provisionedTeamPrefix(fromMobileProvisionData: $0)
+  }
 
   private static func location() -> AppGroupResolution.Location? {
     locationCache.resolve {
