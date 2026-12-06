@@ -45,8 +45,8 @@ struct DeveloperSettingsView: View {
         ProgressView("读取提供商配置…")
         Button("重试") { Task { await settings.refresh() } }
       }
-      if settings.error != nil {
-        Section { Text("暂时未能完成，请检查设置后重试。").foregroundStyle(.secondary).font(.footnote).accessibilityIdentifier("developerError") }
+      if let error = settings.error {
+        Section { Text(verbatim: error).foregroundStyle(.red).font(.footnote).textSelection(.enabled).accessibilityIdentifier("developerError") }
       }
       if controller.developerMode {
         Section {
@@ -104,30 +104,44 @@ private struct ProviderEditor: View {
   @State private var apiKey = ""
   @State private var extra: [String: String] = [:]
   @State private var modelOptions: [String] = []
-  @State private var connectionResult: String?
+  @State private var savedChannelID: String?
+  @State private var hasStoredKey = false
+  @State private var activateOnSave = true
+  @State private var initialized = false
+  @State private var isSaving = false
+  @State private var isListingModels = false
+  @State private var isTestingConnection = false
+  @State private var modelListResult: Result<Int, DeveloperError>?
+  @State private var connectionResult: Result<Void, DeveloperError>?
+  @State private var saveError: DeveloperError?
   private var providers: [DeveloperProvider] {
     settings.configuration?.providerDescriptors.filter { $0.kind == kind && $0.supported } ?? []
   }
   private var selected: DeveloperProvider? { providers.first { $0.providerType == providerType } }
+  private var canSave: Bool {
+    selected != nil && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+  private var networkBusy: Bool { isSaving || isListingModels || isTestingConnection || settings.busy }
   var body: some View {
     Form {
       Section("提供商") {
         Picker("协议", selection: $providerType) {
           ForEach(providers) { Text($0.title).tag($0.providerType) }
-        }.disabled(channel != nil).accessibilityIdentifier("providerType")
+        }.disabled(savedChannelID != nil).accessibilityIdentifier("providerType")
         TextField("名称", text: $name).accessibilityIdentifier("providerName")
       }
       Section("连接配置") {
         TextField("API 地址", text: $endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
           .accessibilityIdentifier("providerEndpoint")
+        endpointHelp
         TextField("模型 ID", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled()
           .accessibilityIdentifier("providerModel")
-        SecureField(channel?.hasAPIKey == true ? "API Key（已保存，留空保留）" : "API Key", text: $apiKey)
+        SecureField(hasStoredKey ? "API Key（已保存，留空保留）" : "API Key", text: $apiKey)
           .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("providerAPIKey")
-        if let channel {
-          Button("获取模型列表") { Task { modelOptions = await settings.models(kind: kind, channelID: channel.id) } }
-          if !modelOptions.isEmpty {
-            Picker("可用模型", selection: $model) { ForEach(modelOptions, id: \.self) { Text($0).tag($0) } }
+        if !modelOptions.isEmpty {
+          Picker("可用模型", selection: $model) {
+            if !modelOptions.contains(model) { Text(verbatim: model.isEmpty ? "—" : model).tag(model) }
+            ForEach(modelOptions, id: \.self) { Text(verbatim: $0).tag($0) }
           }
         }
       }
@@ -139,34 +153,59 @@ private struct ProviderEditor: View {
           }
         }
       }
-      if let channel {
-        Section {
-          Button("测试连接") {
-            Task {
-              let ok = await settings.validate(kind: kind, channelID: channel.id)
-              connectionResult = ok ? "连接成功" : nil
-            }
+      Section {
+        Button {
+          Task { await listModels() }
+        } label: {
+          HStack {
+            Text("获取模型列表")
+            if isListingModels { Spacer(); ProgressView() }
           }
-          Text("修改后请先保存，再测试连接。")
-            .font(.footnote).foregroundStyle(.secondary)
-          if let connectionResult { Text(connectionResult) }
+        }.disabled(!canSave).accessibilityIdentifier("fetchProviderModels")
+        if let modelListResult {
+          switch modelListResult {
+          case .success(0): Text("服务未返回模型列表，可以手动输入模型 ID。").foregroundStyle(.secondary)
+          case .success(let count): Text("已获取 \(count) 个模型").foregroundStyle(.green)
+          case .failure(let failure): errorText(failure)
+          }
+        }
+        Button {
+          Task { await testConnection() }
+        } label: {
+          HStack {
+            Text("测试连接")
+            if isTestingConnection { Spacer(); ProgressView() }
+          }
+        }.disabled(!canSave).accessibilityIdentifier("testProviderConnection")
+        if let connectionResult {
+          switch connectionResult {
+          case .success: Text("连接成功").foregroundStyle(.green)
+          case .failure(let failure): errorText(failure)
+          }
         }
       }
-      if settings.error != nil { Section { Text("暂时未能完成，请检查设置后重试。").foregroundStyle(.secondary).font(.footnote) } }
       Section {
-        Button("保存") { Task { await save() } }.disabled(selected == nil || name.trimmingCharacters(in: .whitespaces).isEmpty)
+        Toggle("保存后立即启用", isOn: $activateOnSave)
+        Button("保存") { Task { await save() } }.disabled(!canSave)
           .accessibilityIdentifier("saveProvider")
-        if let channel, kind != "omni" {
+        if let saveError { errorText(saveError) }
+        if let savedChannelID, kind != "omni" {
           Button("删除提供商与密钥", role: .destructive) {
             Task {
-              if await settings.perform(["action": "deleteChannel", "kind": kind, "channelID": channel.id]) { dismiss() }
+              if await settings.perform(["action": "deleteChannel", "kind": kind, "channelID": savedChannelID]) { dismiss() }
+              else { saveError = .rejected(settings.error ?? "删除提供商失败。") }
             }
           }
         }
       }
-    }.disabled(settings.busy)
+    }.disabled(networkBusy)
       .navigationTitle(channel == nil ? "添加提供商" : "提供商配置").navigationBarTitleDisplayMode(.inline)
       .onAppear {
+        guard !initialized else { return }
+        initialized = true
+        savedChannelID = channel?.id
+        hasStoredKey = channel?.hasAPIKey == true
+        activateOnSave = channel == nil
         providerType = channel?.providerType ?? providers.first?.providerType ?? ""
         name = channel?.title ?? selected?.title ?? ""
         endpoint = channel?.endpoint ?? selected?.defaultEndpoint ?? ""
@@ -174,27 +213,85 @@ private struct ProviderEditor: View {
         modelOptions = selected?.staticModels ?? []
       }
       .onChange(of: providerType) { _ in
-        guard channel == nil else { return }
+        guard savedChannelID == nil, channel == nil else { return }
         name = selected?.title ?? providerType
         endpoint = selected?.defaultEndpoint ?? ""
         model = selected?.defaultModel ?? ""
+        modelOptions = selected?.staticModels ?? []
+        modelListResult = nil; connectionResult = nil; saveError = nil
         apiKey = ""; extra = [:]
       }
       .onDisappear { apiKey = ""; extra = [:] }
   }
-  private func save() async {
-    guard endpoint.isEmpty || (URL(string: endpoint).map {
-      ["https", "http"].contains($0.scheme) && $0.host != nil
+  @ViewBuilder private var endpointHelp: some View {
+    if kind == "asr" && ProviderEndpointPreview.usesOpenAITranscription(providerType) {
+      Text("OpenAI 兼容地址通常填到 /v1，无需加 /audio/transcriptions。")
+      Text("gpt-live-transcribe 等实时模型需要支持 /v1/realtime 的 WebSocket 服务。普通中转（例如 newAPI）可选 whisper-1 或 gpt-4o-transcribe 走 HTTP。")
+    } else if kind == "llm" && providerType != "gemini" {
+      Text("OpenAI 兼容地址通常填到 /v1，无需加 /chat/completions。")
+    } else {
+      Text("请按提供商协议填写服务地址和模型 ID。")
+    }
+    if let url = ProviderEndpointPreview.make(kind: kind, provider: providerType,
+      endpoint: endpoint.isEmpty ? (selected?.defaultEndpoint ?? "") : endpoint, model: model) {
+      LabeledContent("实际请求") { Text(verbatim: url).textSelection(.enabled) }
+        .font(.footnote).foregroundStyle(.secondary)
+    }
+  }
+  private func errorText(_ failure: DeveloperError) -> some View {
+    Text(verbatim: failure.localizedDescription).font(.footnote).foregroundStyle(.red).textSelection(.enabled)
+  }
+  private func persist(activate: Bool) async -> Result<String, DeveloperError> {
+    let address = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+    let schemes = kind == "asr" && ProviderEndpointPreview.usesOpenAITranscription(providerType)
+      ? ["http", "https", "ws", "wss"] : ["http", "https"]
+    guard address.isEmpty || (URLComponents(string: address).map {
+      schemes.contains($0.scheme ?? "") && $0.host != nil && $0.user == nil && $0.password == nil
     } ?? false) else {
-      settings.error = "请输入有效的 HTTP 或 HTTPS API 地址。"
-      return
+      return .failure(.rejected("请输入有效的 API 地址，地址中不要包含账号或密码。"))
     }
     var value: [String: Any] = ["action": "saveChannel", "kind": kind, "providerType": providerType,
-      "name": name, "endpoint": endpoint, "model": model,
+      "name": name, "endpoint": address, "model": model, "activate": activate,
       "credentialFields": extra.filter { !$0.value.isEmpty }]
-    if let channel { value["channelID"] = channel.id }
+    if let savedChannelID { value["channelID"] = savedChannelID }
     if !apiKey.isEmpty { value["apiKey"] = apiKey }
-    if await settings.perform(value) { apiKey = ""; extra = [:]; dismiss() }
+    let result = await settings.saveChannel(value)
+    if case .success(let id) = result {
+      savedChannelID = id
+      hasStoredKey = hasStoredKey || !apiKey.isEmpty
+      apiKey = ""; extra = [:]
+    }
+    return result
+  }
+  private func listModels() async {
+    guard !networkBusy else { return }
+    isListingModels = true; modelListResult = nil; saveError = nil
+    defer { isListingModels = false }
+    switch await persist(activate: kind == "omni") {
+    case .failure(let failure): modelListResult = .failure(failure)
+    case .success(let id):
+      let result = await settings.fetchModels(kind: kind, channelID: id)
+      if case .success(let models) = result { modelOptions = models }
+      modelListResult = result.map(\.count)
+    }
+  }
+  private func testConnection() async {
+    guard !networkBusy else { return }
+    isTestingConnection = true; connectionResult = nil; saveError = nil
+    defer { isTestingConnection = false }
+    switch await persist(activate: kind == "omni") {
+    case .failure(let failure): connectionResult = .failure(failure)
+    case .success(let id): connectionResult = await settings.validateConnection(kind: kind, channelID: id)
+    }
+  }
+  private func save() async {
+    guard !networkBusy else { return }
+    isSaving = true; saveError = nil
+    defer { isSaving = false }
+    switch await persist(activate: activateOnSave) {
+    case .success: dismiss()
+    case .failure(let failure): saveError = failure
+    }
   }
   private var credentialFields: [(String, String)] {
     switch providerType {

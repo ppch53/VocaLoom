@@ -398,11 +398,46 @@ fn host(id: u64) -> Option<Arc<Host>> {
 }
 
 fn public_error_message(err: &BackendError) -> String {
-    if err.code == BackendErrorCode::Provider {
-        "provider request failed; check endpoint, model and credentials".into()
-    } else {
-        err.message.clone()
+    if err.code != BackendErrorCode::Provider {
+        return err.message.clone();
     }
+    let message = err.message.as_str();
+    // Provider bodies and authenticated URLs are private. Keep stable Core
+    // diagnostics and recover the HTTP status from wrapped transport errors.
+    let status = ["providerHttpStatus:", "HTTP ", "status ", "API error "]
+        .iter()
+        .find_map(|marker| {
+            let tail = message.split_once(marker)?.1;
+            let digits = tail.chars().take_while(char::is_ascii_digit).collect::<String>();
+            digits.parse::<u16>().ok().filter(|value| (100..600).contains(value))
+        });
+    if let Some(status) = status {
+        if message.contains("OpenAI Realtime transcription handshake failed (HTTP ") {
+            return format!("OpenAI Realtime transcription handshake failed (HTTP {status})");
+        }
+        return format!("providerHttpStatus:{status}");
+    }
+    if matches!(message,
+        "provider validation failed" | "provider request timed out" | "provider network connection failed"
+        | "provider model response is too large" | "provider model response is invalid"
+        | "provider endpoint is not configured" | "provider channel is not configured"
+        | "provider descriptor is not configured" | "ASR API key is not configured"
+        | "ASR endpoint is not configured" | "LLM API key is not configured" | "Omni API key is not configured"
+        | "llmResponseIncomplete" | "llmStreamError" | "llmRequestFormatInvalid" | "llmThinkingModeInvalid"
+        | "llmTokenLimitInvalid" | "llmThinkingBudgetInvalid" | "llmProtocolHeaderConflict" | "llmThinkingRequired") {
+        return message.into();
+    }
+    for diagnostic in [
+        "OpenAI Realtime transcription setup timed out",
+        "OpenAI Realtime transcription connection failed",
+        "OpenAI Realtime transcription upgrade failed",
+        "invalid OpenAI Realtime transcription WebSocket handshake",
+    ] {
+        if message.ends_with(diagnostic) {
+            return diagnostic.into();
+        }
+    }
+    "provider request failed; check endpoint, model and credentials".into()
 }
 
 impl Host {
@@ -450,13 +485,11 @@ impl Host {
     }
 }
 
-#[cfg(feature = "scoped-test-sync")]
 struct ScopedSyncRuntimeEffects {
     backend: std::sync::Weak<OpenLessBackend>,
     initial_raw_style: Arc<AtomicBool>,
 }
 
-#[cfg(feature = "scoped-test-sync")]
 impl openless_core::config::RestoreRuntimeEffects for ScopedSyncRuntimeEffects {
     fn apply_target(&self, _: UserPreferences) -> BoxFuture<'static, Result<(), BackendError>> {
         let backend = self.backend.clone();
@@ -547,14 +580,14 @@ fn create_with_marketplace(
         })?;
     }
     let github_client_id = marketplace.github_client_id.clone();
-    let marketplace = if cfg!(feature = "scoped-test-sync") {
-        marketplace.with_encrypted_sync(openless_core::cloud_sync_e2ee::EncryptedSyncConfig {
-            service_origin: "https://vocaloom-ios-sync-disabled.invalid".into(),
-            app_version: env!("CARGO_PKG_VERSION").into(),
-        })
-    } else {
-        marketplace
-    };
+    let service_origin = option_env!("VOCALOOM_DEFAULT_SYNC_ORIGIN")
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty())
+        .unwrap_or(openless_core::cloud_sync_e2ee::DEFAULT_SYNC_SERVICE_ORIGIN);
+    let marketplace = marketplace.with_encrypted_sync(openless_core::cloud_sync_e2ee::EncryptedSyncConfig {
+        service_origin: service_origin.into(),
+        app_version: env!("CARGO_PKG_VERSION").into(),
+    });
     let has_saved_preferences = config.data_dir.join("preferences.json").is_file();
     config.data_dir = std::fs::canonicalize(&config.data_dir)
         .map_err(|_| error(BackendErrorCode::Persistence, "data directory is unavailable"))?;
@@ -629,7 +662,6 @@ fn create_with_marketplace(
     };
     let backend = Arc::new(OpenLessBackend::new_with_repositories(config, deps, repos)?);
     let initial_raw_style = Arc::new(AtomicBool::new(!has_saved_preferences));
-    #[cfg(feature = "scoped-test-sync")]
     backend.bind_restore_runtime_effects(Arc::new(ScopedSyncRuntimeEffects {
         backend: Arc::downgrade(&backend),
         initial_raw_style: initial_raw_style.clone(),

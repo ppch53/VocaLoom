@@ -13,9 +13,6 @@ members = [".build/core-source/crates/openless-core"]
 exclude = [".build/core-source/crates/micyou-dsp", ".build/core-source/crates/micyou-infer"]
 resolver = "2"
 
-[features]
-scoped-test-sync = []
-
 [dependencies]
 openless-core = { path = ".build/core-source/crates/openless-core" }
 futures-util = "0.3"

@@ -399,14 +399,15 @@ fn account_sync_host_control_is_correlated_and_available_in_normal_mode() {
     ));
     assert_eq!(state["authState"], "signed_out");
     assert_eq!(state["sync"]["available"], false);
-    assert_eq!(state["sync"]["testBuild"], cfg!(feature = "scoped-test-sync"));
+    assert_eq!(state["sync"]["reason"], "sign_in_required");
+    assert!(state["sync"]["status"]["serviceOrigin"].as_str().unwrap().starts_with("https://"));
     let rejected = control(
         handle,
         context,
         json!({"action":"accountSync","request":{"command":"syncNow"}}),
     );
     assert_eq!(rejected["ok"], false);
-    assert_eq!(rejected["message"], "sync_scope_unavailable");
+    assert_eq!(rejected["message"], "sign_in_required");
     let invalid = control(
         handle,
         context,
@@ -414,10 +415,15 @@ fn account_sync_host_control_is_correlated_and_available_in_normal_mode() {
     );
     assert_eq!(invalid["ok"], false);
     assert_eq!(invalid["message"], "invalid_account_sync_request");
-    assert_eq!(
-        host(handle).unwrap().backend.cloud_sync_e2ee_status().is_ok(),
-        cfg!(feature = "scoped-test-sync"),
-    );
+    let owner = host(handle).unwrap();
+    assert!(owner.backend.cloud_sync_e2ee_status().is_ok());
+    owner.executor.block_on(owner.backend.set_credential(
+        token_key(), SecretValue::new("fixture-only"),
+    )).unwrap();
+    let signed_in = result(control(handle, context, json!({"action":"accountSync","request":{"command":"status"}})));
+    assert_eq!(signed_in["authState"], "unverified");
+    assert_eq!(signed_in["sync"]["available"], true);
+    assert_eq!(signed_in["sync"]["allowedDocuments"], json!(["confirmedVocabulary","modeStyleReferences"]));
     ol_ios_destroy(handle);
 }
 

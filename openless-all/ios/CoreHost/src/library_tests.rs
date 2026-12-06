@@ -51,11 +51,17 @@ fn vocabulary_crud_is_public_persisted_idempotent_and_validated() {
 #[test]
 fn raw_repolish_uses_core_auxiliary_without_overwriting_history() {
     let dir = tempfile::tempdir().unwrap();
-    let (handle, context) = open_at(dir.path(), true, Arc::new(credentials::MemoryVault::default()));
+    let (handle, context) = open_at(dir.path(), false, Arc::new(credentials::MemoryVault::default()));
     let owner = host(handle).unwrap(); let id = Uuid::new_v4().to_string();
     let mut record = entry(&id, "保留原文"); record.final_text = "旧结果".into();
     owner.backend.append_history(record, 0, Some(200)).unwrap();
     assert_eq!(control(handle, context, json!({"action":"repolishHistory","id":id,"stylePackId":"builtin.light"}))["ok"], false);
+    let channel = result(control(handle, context, json!({"action":"saveChannel","kind":"llm",
+        "providerType":"custom","name":"Test LLM","endpoint":"https://invalid.example/v1",
+        "model":"test-model","apiKey":"fixture-only","activate":true})));
+    let config = result(control(handle, context, json!({"action":"snapshot"})));
+    assert_eq!(config["active"]["llm"], channel["channelID"]);
+    assert_eq!(result(control(handle, context, json!({"action":"library"})))["canPolish"], true);
     let preview = result(control(handle, context, json!({"action":"repolishHistory","id":id,"stylePackId":"builtin.raw"})));
     assert_eq!(preview["text"], "保留原文");
     assert_eq!(owner.history_entry(&id).unwrap().final_text, "旧结果");

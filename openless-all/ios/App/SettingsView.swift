@@ -97,7 +97,7 @@ struct SettingsView: View {
         DisclosureGroup { SystemRecordingInstructions() } label: { SettingsLabel("在其他 App 中录音", symbol: "mic.badge.plus") }
       }
       }
-      if matches("语音识别 准备 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models ASR LLM Omni Decision openai_chat") {
+      if matches("语音识别 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models ASR LLM Omni Decision openai_chat") {
       Section("语音识别") {
         NavigationLink { DeveloperSettingsView(controller: controller) } label: {
           SettingsLabel("云端服务与模型", symbol: "cloud")
@@ -106,12 +106,6 @@ struct SettingsView: View {
           NativeAudioSettingsView(core: controller.styleLibraryCore, blocked: controller.styleLibraryActivityBusy)
         } label: { SettingsLabel("语音增强", symbol: "waveform.path") }
           .accessibilityIdentifier("audioEnhancementSettings")
-        AdaptiveRow(title: controller.speechPrepared ? "识别已就绪" : "准备语音识别", icon: "waveform") {
-          Button(controller.preparing ? "准备中…" : "准备") {
-            Task { await controller.prepareSpeech() }
-          }
-          .disabled(controller.preparing || controller.snapshot.phase.isBusy || !controller.coreReady || !controller.cloudVoiceConfigured)
-        }
         DisclosureGroup {
           Text(controller.asrTitle)
             .font(.subheadline).foregroundStyle(.secondary)

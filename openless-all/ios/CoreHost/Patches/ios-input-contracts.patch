@@ -853,10 +853,10 @@ index 282df893aed4f2fa49887ea348a6f43288da7d64..6305f2a5b42fa7533159ad770713244b
      activity_record, export_provider_credentials_for_sync, export_snapshot, export_style_packs,
      export_sync_documents, secret_rows, ui_preferences, vocabulary_records,
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
-index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a872327b6 100644
+index ec0167d72a52b827c9c684bc2632c2d7641ea965..609d762f1c565d8fcbc4cb44d35b4e1a4caea14c 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
-@@ -7,14 +7,14 @@ use crate::cloud_sync_e2ee_documents::{
+@@ -7,14 +7,14 @@
      CryptoJournalProtector, DocumentError, DocumentResult, ExportedDocuments, JournalProtector,
      RestoreContext, SecretJson, SyncScope, ValidatedSyncDocuments,
  };
@@ -873,7 +873,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
  
  // Composition boundary: keep the existing injected services explicit rather than
  // adding a second dependency bundle solely for this constructor.
-@@ -26,6 +26,7 @@ pub(crate) fn build(
+@@ -26,22 +26,15 @@
      credentials: Arc<dyn crate::CredentialStore>,
      marketplace: Arc<crate::marketplace::MarketplaceService>,
      github_client_id: String,
@@ -881,7 +881,25 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
      events: crate::events::BackendEventPublisher,
      tasks: Arc<dyn crate::TaskSpawner>,
  ) -> SyncResult<(super::EncryptedSyncService, Arc<CoreSyncStore>)> {
-@@ -69,7 +70,12 @@ pub(crate) fn build(
+-    let origin = url::Url::parse(&config.service_origin)
++    let origin = crate::cloud_sync_e2ee_protocol::transport::canonical_origin(&config.service_origin)
+         .map_err(|_| super::error("unsupported_protocol"))?;
+-    if origin.scheme() != "https"
+-        || !origin.username().is_empty()
+-        || origin.password().is_some()
+-        || origin.path() != "/"
+-        || origin.query().is_some()
+-        || origin.fragment().is_some()
+-        || data_dir.as_os_str().is_empty()
+-    {
++    if data_dir.as_os_str().is_empty() {
+         return Err(super::error("unsupported_protocol"));
+     }
+-    let origin = origin.origin().ascii_serialization();
+     let root = data_dir.join("encrypted-sync");
+     log::debug!(
+         "[e2ee-adapter] build start data_dir={} root={}",
+@@ -69,7 +62,12 @@
      );
      let device = SourceDevice {
          id: device_id.clone(),
@@ -895,7 +913,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
          arch: std::env::consts::ARCH.into(),
          app_version: config.app_version,
      };
-@@ -97,6 +103,11 @@ pub(crate) fn build(
+@@ -97,6 +95,11 @@
          })?,
      );
      log::debug!("[e2ee-adapter] stage=store_ok");
@@ -907,7 +925,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
      let service = super::EncryptedSyncService::new(
          super::SyncServiceConfig {
              origin,
-@@ -104,7 +115,7 @@ pub(crate) fn build(
+@@ -104,7 +107,7 @@
          },
          marketplace,
          local,
@@ -916,7 +934,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..6d98257f90a4e5ecc05536b7db2ac99a
          credential_store_for_service,
          events,
      );
-@@ -391,3 +402,175 @@ impl SyncServiceData for CoreSyncStore {
+@@ -391,3 +394,175 @@
          CoreSyncStore::changes(self)
      }
  }
@@ -1115,21 +1133,6 @@ index 8945fb0806946ba67c4e006a7a57c9fc067e7e35..06f892bec7e1bc0864b2791de886d12b
      fn export(&self, scope: SyncScope) -> BoxFuture<'_, SyncResult<ExportedDocuments>>;
      fn restore(
          &self,
-@@ -724,8 +727,12 @@ impl EncryptedSyncService {
- 
-     async fn connect(&self, runtime: &mut Runtime) -> SyncResult<()> {
-         self.initialize(runtime).await?;
--        self.connect_initialized(runtime, crate::net::use_system_proxy(), false)
--            .await
-+        self.connect_initialized(
-+            runtime,
-+            crate::net::use_system_proxy(),
-+            self.0.data.ios_scoped(),
-+        )
-+        .await
-     }
- 
-     async fn connect_initialized(
 @@ -1034,10 +1041,11 @@ impl EncryptedSyncService {
      ) -> SyncResult<ValidatedSyncDocuments> {
          let metadata = self.metadata(runtime)?.value().clone();
@@ -1421,7 +1424,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/api.rs b/crates/openless-c
 index ba1acdd8888c861bd9ba73f13632203eb4f3f732..fbcae4672fbe89e3c06cc849af8d79bae523e3a0 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/api.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/api.rs
-@@ -226,6 +226,48 @@ impl OpenLessBackend {
+@@ -226,6 +226,45 @@ impl OpenLessBackend {
          self.encrypted_sync_service()?.sign_out().await
      }
  
@@ -1436,9 +1439,6 @@ index ba1acdd8888c861bd9ba73f13632203eb4f3f732..fbcae4672fbe89e3c06cc849af8d79ba
 +            canonical_origin, ProxyPolicy, Transport,
 +        };
 +        let origin = canonical_origin(origin).map_err(crate::cloud_sync_e2ee::protocol_error)?;
-+        if origin == crate::cloud_sync_e2ee::DEFAULT_SYNC_SERVICE_ORIGIN {
-+            return Err(crate::cloud_sync_e2ee::error("sync_scope_unavailable"));
-+        }
 +        let proxy = ProxyPolicy::for_origin(&origin, crate::net::use_system_proxy());
 +        let transport = Transport::new(&origin, github_client_id, proxy)
 +            .await
@@ -1878,7 +1878,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..7cc0ad279b7d47054d4223e5b5ab70a7b245b101
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs
-@@ -0,0 +1,538 @@
+@@ -0,0 +1,567 @@
 +use super::*;
 +use crate::cloud_sync_e2ee_protocol::{
 +    crypto::{self, DerivedKey, EncryptContext},
@@ -1922,17 +1922,32 @@ index 0000000000000000000000000000000000000000..7cc0ad279b7d47054d4223e5b5ab70a7
 +}
 +
 +async fn client(server: &Server, platform: &str) -> (TestDirectory, OpenLessBackend) {
++    client_with_auth(server, platform, false).await
++}
++
++async fn client_with_auth(
++    server: &Server,
++    platform: &str,
++    default_github: bool,
++) -> (TestDirectory, OpenLessBackend) {
 +    let directory = TestDirectory::new();
 +    let mut deps = BackendDependencies::unsupported();
 +    deps.credential_store = Arc::new(Vault::default());
-+    deps.marketplace_config = Some(
-+        crate::MarketplaceConfig::new(&server.origin)
-+            .unwrap()
-+            .with_encrypted_sync(EncryptedSyncConfig {
-+                service_origin: "https://sync.example.test".into(),
-+                app_version: "ios-scope-fixture".into(),
-+            }),
-+    );
++    let mut marketplace = crate::MarketplaceConfig::new(&server.origin).unwrap();
++    marketplace.github_user_url = format!("{}/github/user", server.origin).parse().unwrap();
++    let service_origin = if default_github {
++        deps.credential_store.write(
++            CredentialKey::new(CredentialNamespace::Marketplace, None, "github.oauth_token").unwrap(),
++            SecretValue::new("fixture-github-token"),
++        ).await.unwrap();
++        server.origin.clone()
++    } else {
++        "https://sync.example.test".into()
++    };
++    deps.marketplace_config = Some(marketplace.with_encrypted_sync(EncryptedSyncConfig {
++        service_origin,
++        app_version: "ios-scope-fixture".into(),
++    }));
 +    let repositories = if platform == "ios" {
 +        BackendRepositories::open_for_ios(directory.path())
 +    } else {
@@ -1956,8 +1971,22 @@ index 0000000000000000000000000000000000000000..7cc0ad279b7d47054d4223e5b5ab70a7
 +    backend
 +        .bind_restore_runtime_effects(Arc::new(NativeEffects))
 +        .unwrap();
-+    connect(&backend, server).await;
++    if !default_github {
++        connect(&backend, server).await;
++    }
 +    (directory, backend)
++}
++
++#[tokio::test]
++async fn ios_scoped_default_server_uses_github_exchange() {
++    let server = Server::start().await;
++    let (_directory, ios) = client_with_auth(&server, "ios", true).await;
++    assert!(ios.get_preferences().sync_custom_server_origin.is_none());
++    let preparation = ios.cloud_sync_e2ee_prepare_enable(CONSENT_VERSION.into()).await.unwrap();
++    assert_eq!(preparation.next_step, EnableStep::Create);
++    let state = server.state.lock().unwrap();
++    assert_eq!(state.github_auth_requests, 1);
++    assert_eq!(state.token_auth_requests, 0);
 +}
 +
 +async fn connect(backend: &OpenLessBackend, server: &Server) {

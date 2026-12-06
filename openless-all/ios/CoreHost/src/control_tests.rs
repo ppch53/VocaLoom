@@ -695,6 +695,9 @@ fn provider_errors_do_not_echo_secrets_in_failed_events() {
     assert_eq!(value["kind"], "failed");
     assert!(!value.to_string().contains("SECRET-SENTINEL"));
     assert_eq!(value["code"], "Provider");
+    let error = error(BackendErrorCode::Provider,
+        "ASR provider failed: OpenAI Realtime transcription handshake failed (HTTP 404); server echoed SECRET-SENTINEL");
+    assert_eq!(public_error_message(&error), "OpenAI Realtime transcription handshake failed (HTTP 404)");
     let snapshot = result(control(handle, context, json!({"action":"snapshot"})));
     let oauth = snapshot["providerDescriptors"].as_array().unwrap().iter()
         .find(|v| v["providerType"] == "codex_oauth").unwrap();

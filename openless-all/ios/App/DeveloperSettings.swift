@@ -111,22 +111,81 @@ final class DeveloperSettings: ObservableObject {
     }
     return true
   }
-  func models(kind: String, channelID: String) async -> [String] {
+  func saveChannel(_ action: [String: Any]) async -> Result<String, DeveloperError> {
+    struct SavedChannel: Decodable { let channelID: String }
+    guard !busy else { return .failure(.rejected("另一个模型请求正在进行。")) }
+    let affectsSpeech = Self.affectsSpeechPreparation(action, currentPipeline: configuration?.preferences.pipelineMode)
+    busy = true; error = nil
+    defer { busy = false }
+    do {
+      let saved: SavedChannel = try await request(action)
+      await refresh()
+      onConfigurationChange?(affectsSpeech)
+      return .success(saved.channelID)
+    } catch {
+      let failure = DeveloperError.rejected(error.localizedDescription)
+      await refresh()
+      onConfigurationChange?(affectsSpeech)
+      self.error = failure.localizedDescription
+      return .failure(failure)
+    }
+  }
+  func fetchModels(kind: String, channelID: String) async -> Result<[String], DeveloperError> {
     struct Models: Decodable { let models: [String] }
     do {
       let result: Models = try await request(["action": "listModels", "kind": kind, "channelID": channelID])
-      return result.models
-    } catch { self.error = error.localizedDescription; return [] }
+      return .success(result.models)
+    } catch { return .failure(.rejected(error.localizedDescription)) }
   }
-  func validate(kind: String, channelID: String) async -> Bool {
+  func validateConnection(kind: String, channelID: String) async -> Result<Void, DeveloperError> {
     struct Check: Decodable { let ok: Bool }
     do {
       let result: Check = try await request(["action": "validate", "kind": kind, "channelID": channelID])
-      if !result.ok { error = "验证未通过，请检查已保存的配置。" }
-      return result.ok
-    } catch { self.error = error.localizedDescription; return false }
+      guard result.ok else { return .failure(.rejected("服务未通过连接验证。")) }
+      return .success(())
+    } catch { return .failure(.rejected(error.localizedDescription)) }
   }
 }
+
+enum ProviderEndpointPreview {
+  static func usesOpenAITranscription(_ provider: String) -> Bool {
+    ["whisper", "openai-compatible"].contains(provider)
+  }
+
+  static func make(kind: String, provider: String, endpoint: String, model: String) -> String? {
+    guard var url = URLComponents(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)),
+      let scheme = url.scheme, url.host != nil else { return nil }
+    let base = url.path.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+    let realtime = usesOpenAITranscription(provider) && kind == "asr"
+      && (model.trimmingCharacters(in: .whitespacesAndNewlines) == "gpt-live-transcribe"
+        || (base.hasSuffix("/realtime") && (scheme.hasPrefix("ws")
+          || url.queryItems?.contains(URLQueryItem(name: "intent", value: "transcription")) == true)))
+    url.fragment = nil
+    url.user = nil
+    url.password = nil
+    if realtime {
+      url.scheme = ["https", "wss"].contains(scheme) ? "wss" : "ws"
+      let root = base.hasSuffix("/audio/transcriptions") ? String(base.dropLast("/audio/transcriptions".count)) : base
+      url.path = root.hasSuffix("/realtime") ? root : (root.isEmpty ? "/v1" : root) + "/realtime"
+      let privateNames = ["intent", "model", "api_key", "key", "access_token"]
+      url.queryItems = (url.queryItems ?? []).filter { !privateNames.contains($0.name) }
+        + [URLQueryItem(name: "intent", value: "transcription")]
+    } else if kind == "asr" && (usesOpenAITranscription(provider) || provider == "groq") {
+      guard ["http", "https"].contains(scheme) else { return nil }
+      url.path = base.hasSuffix("/audio/transcriptions") ? base : base + "/audio/transcriptions"
+    } else if kind == "llm" && provider != "gemini" {
+      let suffixes = ["/chat/completions", "/responses", "/messages"]
+      let existing = suffixes.first(where: { base.hasSuffix($0) })
+      let root = existing.map { String(base.dropLast($0.count)) } ?? base
+      let suffix = provider == "custom_responses" ? "/responses"
+        : ["custom_messages", "anthropic"].contains(provider) ? "/messages"
+        : existing ?? "/chat/completions"
+      url.path = root + suffix
+    }
+    return url.string
+  }
+}
+
 enum DeveloperError: Error, LocalizedError {
   case unavailable, timedOut, rejected(String)
   var errorDescription: String? {

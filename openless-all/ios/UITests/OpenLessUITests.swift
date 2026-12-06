@@ -260,7 +260,7 @@ final class OpenLessUITests: XCTestCase {
     let unlock = app.alerts["开启开发者模式？"]
     XCTAssertTrue(unlock.waitForExistence(timeout: 3))
     unlock.buttons["重载并开启"].tap()
-    XCTAssertTrue(app.buttons["prepareSpeech"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["configureCloudVoice"].waitForExistence(timeout: 10))
     app.tabBars["primaryDock"].buttons["设置"].tap()
     let developer = app.buttons["openDeveloperSettings"]
     show(developer, in: app)
@@ -279,7 +279,7 @@ final class OpenLessUITests: XCTestCase {
     let exit = app.buttons["exitDeveloperMode"]
     show(exit, in: app)
     exit.tap()
-    XCTAssertTrue(app.buttons["prepareSpeech"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["configureCloudVoice"].waitForExistence(timeout: 10))
     app.tabBars["primaryDock"].buttons["设置"].tap()
     XCTAssertFalse(app.buttons["openDeveloperSettings"].exists)
     capture(app, name: "developer-exit-reloaded-standard-mode")
@@ -289,9 +289,9 @@ final class OpenLessUITests: XCTestCase {
     let app = launch()
     XCTAssertTrue(app.staticTexts["VocaLoom"].waitForExistence(timeout: 10))
     capture(app, name: "home-redesigned")
-    let prepare = app.buttons["prepareSpeech"]
-    show(prepare, in: app)
-    XCTAssertTrue(prepare.isEnabled, "Real Core must initialize before preparation")
+    let configure = app.buttons["configureCloudVoice"]
+    show(configure, in: app)
+    XCTAssertTrue(configure.isEnabled, "Real Core must initialize before model setup")
     show(app.staticTexts["keyboardVoiceBoundary"], in: app)
     app.tabBars["primaryDock"].buttons["设置"].tap()
     XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
@@ -301,8 +301,8 @@ final class OpenLessUITests: XCTestCase {
   func testHomeAndSettingsTextClippingAudit() throws {
     guard #available(iOS 17, *) else { throw XCTSkip("System accessibility audit requires iOS 17; layout remains native on iOS 16") }
     let app = launch()
-    let prepare = app.buttons["prepareSpeech"]
-    show(prepare, in: app)
+    let configure = app.buttons["configureCloudVoice"]
+    show(configure, in: app)
     try app.performAccessibilityAudit(for: .textClipped)
     capture(app, name: "home-preparation-readable")
     app.tabBars["primaryDock"].buttons["设置"].tap()
@@ -312,14 +312,14 @@ final class OpenLessUITests: XCTestCase {
     capture(app, name: "settings-values-readable")
   }
 
-  func testHomeScrollingDoesNotPrepareOrRecord() {
+  func testHomeScrollingDoesNotRequestPermissionOrRecord() {
     let app = launch()
-    let prepare = app.buttons["prepareSpeech"]
-    XCTAssertTrue(prepare.waitForExistence(timeout: 5))
+    let configure = app.buttons["configureCloudVoice"]
+    XCTAssertTrue(configure.waitForExistence(timeout: 5))
     app.scrollViews.firstMatch.swipeUp()
     app.scrollViews.firstMatch.swipeDown()
     XCTAssertEqual(app.alerts.count, 0, "Scrolling must not request speech resources")
-    XCTAssertTrue(prepare.isEnabled, "A scroll cannot begin preparation")
+    XCTAssertTrue(configure.isEnabled, "A scroll cannot begin model setup")
     XCTAssertFalse(app.staticTexts["正在聆听"].exists)
   }
 
@@ -511,9 +511,9 @@ final class OpenLessUITests: XCTestCase {
   }
   func testPermissionCallbackDoesNotCrashOrStartRecording() {
     let app = launch()
-    let prepare = app.buttons["prepareSpeech"]
-    show(prepare, in: app)
-    prepare.tap()
+    app.buttons["keyboardSetup"].tap()
+    let allow = app.buttons["允许麦克风访问"]
+    if allow.waitForExistence(timeout: 5) { allow.tap() }
     let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     var deniedNewPrompt = false
     for _ in 0..<3 {
@@ -524,9 +524,9 @@ final class OpenLessUITests: XCTestCase {
       if app.alerts.buttons["暂不下载"].exists { app.alerts.buttons["暂不下载"].tap() }
     }
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
-    XCTAssertTrue(app.staticTexts["VocaLoom"].exists)
+    XCTAssertTrue(app.navigationBars["添加键盘"].exists)
     if deniedNewPrompt {
-      XCTAssertTrue(app.buttons["openSpeechSettings"].exists, "Denied authorization must offer a settings route")
+      XCTAssertTrue(app.buttons["openSystemSettings"].exists, "Denied authorization must offer a settings route")
     }
     XCTAssertFalse(app.staticTexts["正在录音"].exists)
     capture(app, name: "permission-callback-survived")
@@ -765,14 +765,13 @@ final class OpenLessUITests: XCTestCase {
     let app = launch()
     defer { app.terminate() }
     app.tabBars["primaryDock"].buttons["概览"].tap()
-    let prepare = app.buttons["prepareSpeech"]
-    XCTAssertTrue(prepare.waitForExistence(timeout: 15))
-    let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: prepare)
+    let session = app.buttons["toggleKeyboardVoice"]
+    XCTAssertTrue(session.waitForExistence(timeout: 15))
+    let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: session)
     XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 20), .completed)
     // Preparation arms the independent output session without starting capture.
     // All recordings below originate in the real Safari keyboard extension.
-    prepare.tap()
-    let session = app.buttons["toggleKeyboardVoice"]
+    session.tap()
     XCTAssertTrue(session.waitForExistence(timeout: 60), app.debugDescription)
     let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "结束键盘语音会话"), object: session)
     XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, app.debugDescription)
@@ -1006,12 +1005,11 @@ final class OpenLessUITests: XCTestCase {
   func testKeyboardVoiceStartsTwiceWithoutForegroundJump() {
     let app = launch()
     app.tabBars["primaryDock"].buttons["概览"].tap()
-    let prepare = app.buttons["prepareSpeech"]
-    XCTAssertTrue(prepare.waitForExistence(timeout: 15))
-    let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: prepare)
-    XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 20), .completed)
-    prepare.tap()
     let session = app.buttons["toggleKeyboardVoice"]
+    XCTAssertTrue(session.waitForExistence(timeout: 15))
+    let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: session)
+    XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 20), .completed)
+    session.tap()
     XCTAssertTrue(session.waitForExistence(timeout: 60), app.debugDescription)
     let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "结束键盘语音会话"), object: session)
     XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, app.debugDescription)

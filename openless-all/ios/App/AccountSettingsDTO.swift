@@ -1,7 +1,6 @@
 import Foundation
 
-/// Presentation projection only. Numeric identity, permissions and sync support
-/// must come from a future Core contract, never from a GitHub display login.
+/// Core owns numeric identity and authorization. Display login is only a label.
 struct AccountStatus: Decodable {
   enum Authentication: Equatable {
     case signedOut, unverified, verifiedLogin(String), unsupported
@@ -11,7 +10,6 @@ struct AccountStatus: Decodable {
     let available: Bool
     let reason: String?
     let allowedDocuments: [String]
-    let testBuild: Bool?
     let origin: String?
     let status: ScopedSyncStatus?
   }

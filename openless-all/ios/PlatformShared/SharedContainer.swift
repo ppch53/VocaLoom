@@ -10,13 +10,20 @@ enum SharedContainer {
   }
   private static let locationCache = SharedContainerLocationCache()
   private static let logger = Logger(subsystem: "com.vocaloom.ios", category: "shared-container")
+  private static let provisionedIdentifiers: [String] = {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+      let data = try? Data(contentsOf: url, options: .mappedIfSafe)
+    else { return [] }
+    return AppGroupResolution.provisionedIdentifiers(fromMobileProvisionData: data)
+  }()
 
   private static func location() -> AppGroupResolution.Location? {
     locationCache.resolve {
       let point = (Bundle.main.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])?["NSExtensionPointIdentifier"] as? String
       let result = AppGroupResolution.resolve(configured: configuredIdentifier,
         bundleIdentifier: Bundle.main.bundleIdentifier, extensionPoint: point,
-        injected: AppGroupResolution.injectedIdentifiers(info: Bundle.main.infoDictionary ?? [:]),
+        injected: AppGroupResolution.injectedIdentifiers(info: Bundle.main.infoDictionary ?? [:])
+          + provisionedIdentifiers.sorted(),
         containerURL: { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) })
       if let result {
         logger.info("Shared container resolved: \(result.identifier, privacy: .public)")
@@ -26,6 +33,12 @@ enum SharedContainer {
   }
 
   static var identifier: String { location()?.identifier ?? configuredIdentifier }
+  static var diagnosticSummary: String {
+    let bundle = Bundle.main.bundleIdentifier ?? "—"
+    let group = location()?.identifier
+    return "Bundle ID: \(bundle)\n" + (group.map { "App Group: \($0)" }
+      ?? "embedded.mobileprovision App Groups: \(provisionedIdentifiers.isEmpty ? "—" : provisionedIdentifiers.joined(separator: ", "))")
+  }
   static var commandsNotification: String { identifier + ".commands.v2" }
   static var stateNotification: String { identifier + ".state.v2" }
   static func openMailbox() throws -> Mailbox {

@@ -79,6 +79,7 @@ final class AppController: ObservableObject {
   var speechAuthorizationDenied: Bool { MicrophoneAccess.isDenied }
   @Published var preparing = false
   @Published var diagnostics = ""
+  private var foregroundStartTask: Task<Void, Never>?
   @Published var hostActivation: HostVoiceActivation?
   @Published private(set) var developerMode = UserDefaults.standard.bool(forKey: "ol.ios.developerMode")
   @Published private(set) var runtimeID = UUID()
@@ -234,6 +235,7 @@ final class AppController: ObservableObject {
       if self.active?.target != nil { self.cancel() }
       else if self.active?.stopping == false, self.active?.cancelled == false { self.stop() }
       self.snapshot.message = "音频设备或系统会话发生变化，已停止录音，不会自动重开。"
+      self.errorMessage = self.snapshot.message
       self.publish(force: true)
     }
     notificationTokens.append(NotificationCenter.default.addObserver(
@@ -291,7 +293,7 @@ final class AppController: ObservableObject {
       coreReady = true
       recoverInterruptedHostActivation()
       await refreshKeyboardCapabilities()
-      snapshot.message = cloudVoiceConfigured ? "准备识别后即可在应用内试用" : "请先配置云端语音服务。"
+      snapshot.message = cloudVoiceConfigured ? "可以开始了" : "请先配置云端语音服务。"
       refreshHistory()
       drainCommands()
       presentPendingHostActivation()
@@ -318,11 +320,15 @@ final class AppController: ObservableObject {
     }
     do {
       guard cloudVoiceConfigured else { throw DeveloperError.rejected("请先配置云端语音服务。") }
-      guard await MicrophoneAccess.request() else { throw VoiceFailure.permission }
+      if !MicrophoneAccess.isGranted {
+        guard await MicrophoneAccess.request() else { throw VoiceFailure.permission }
+      }
       guard revision == speechPreparationRevision, !Task.isCancelled else { return }
       speechPrepared = true
-      snapshot.phase = .ready
-      snapshot.message = "语音已就绪"
+      if foregroundStartTask == nil {
+        snapshot.phase = .ready
+        snapshot.message = "语音已就绪"
+      }
       if activateKeyboardSession, systemRecordingAdmission == nil {
         for _ in 0..<40 {
           if inForeground && UIApplication.shared.applicationState == .active { break }
@@ -340,6 +346,7 @@ final class AppController: ObservableObject {
       }
     } catch {
       guard revision == speechPreparationRevision else { return }
+      guard !Task.isCancelled else { return }
       errorMessage = error.localizedDescription
       snapshot.message = error.localizedDescription
       speechPrepared = false
@@ -460,7 +467,42 @@ final class AppController: ObservableObject {
     }
     publish(force: true)
   }
-  func start() { begin(client: UUID(), target: nil, language: preferences.language) }
+  func start() {
+    guard inForeground, coreReady, cloudVoiceConfigured, !preparing, !restarting,
+      active == nil, systemRecordingAdmission == nil, foregroundStartTask == nil else { return }
+    if speechPrepared && MicrophoneAccess.isGranted {
+      begin(client: UUID(), target: nil, language: preferences.language)
+      return
+    }
+    errorMessage = nil
+    snapshot.phase = .starting
+    snapshot.message = "正在准备麦克风"
+    foregroundStartTask = Task { [weak self] in
+      guard let self else { return }
+      defer { self.foregroundStartTask = nil }
+      await self.prepareSpeech(activateKeyboardSession: false)
+      guard !Task.isCancelled else { return }
+      guard self.speechPrepared else {
+        self.snapshot.phase = self.errorMessage == nil ? .inactive : .error
+        self.publish(force: true)
+        return
+      }
+      // Permission UI temporarily deactivates the app. Wait for its dismissal
+      // before asking the Core to start the foreground audio session.
+      for _ in 0..<40 {
+        if self.inForeground && UIApplication.shared.applicationState == .active { break }
+        do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+      }
+      guard !Task.isCancelled else { return }
+      guard self.inForeground, UIApplication.shared.applicationState == .active else {
+        self.snapshot.phase = .ready
+        self.publish(force: true)
+        return
+      }
+      self.begin(client: UUID(), target: nil, language: self.preferences.language)
+    }
+    publish(force: true)
+  }
 
   func startShortcutRecording() async throws {
     guard !shortcutStarting, active == nil, !preparing, !restarting else { throw ShortcutRecordingError.busy }
@@ -653,7 +695,9 @@ final class AppController: ObservableObject {
     guard !core.hasPendingControls else {
       if let command { deferKeyboardStart(command); return }
       snapshot.sessionID = client; snapshot.phase = .error
-      snapshot.message = "配置正在更新，请稍后重试。"; publish(force: true); return
+      snapshot.message = "配置正在更新，请稍后重试。"
+      errorMessage = snapshot.message
+      publish(force: true); return
     }
     var frozenStart: KeyboardVoiceStart?
     if let command, let intent = command.intent {
@@ -753,6 +797,7 @@ final class AppController: ObservableObject {
       active = nil
       snapshot.phase = .error
       snapshot.message = "无法开始录音"
+      errorMessage = snapshot.message
       publish(force: true)
     }
   }
@@ -802,6 +847,7 @@ final class AppController: ObservableObject {
     publish(force: true)
   }
   func stop() {
+    if active == nil, foregroundStartTask != nil { cancel(); return }
     if deferredKeyboardCommand != nil { cancelDeferredKeyboardStart(); return }
     guard var active, !active.stopping, !active.cancelled else { return }
     if active.spaceDelivery != nil && active.spaceDelivery?.decision == nil {
@@ -827,6 +873,13 @@ final class AppController: ObservableObject {
     core?.command(["operation": "stop", "clientSessionID": active.client.uuidString])
   }
   func cancel() {
+    if active == nil, let foregroundStartTask {
+      foregroundStartTask.cancel()
+      snapshot.phase = .cancelled
+      snapshot.message = "已取消"
+      publish(force: true)
+      return
+    }
     finishShortcutRecording(active?.client)
     clearClipboardContext()
     spaceProcessingTask?.cancel(); spaceProcessingTask = nil
@@ -1183,6 +1236,7 @@ final class AppController: ObservableObject {
       snapshot.level = 0
       snapshot.phase = wasCancelled ? .cancelled : .error
       snapshot.message = wasCancelled ? "已取消" : (event.message ?? "识别失败，已有文字保留在预览中")
+      if event.kind == "failed" && !wasCancelled { errorMessage = snapshot.message }
       refreshHistory()
       publish(force: true)
     case "commandError": errorMessage = event.message

@@ -54,6 +54,21 @@ struct AppGroupResolutionTests {
     #expect(AppGroupResolution.candidates(configured: configured, bundleIdentifier: nil,
       extensionPoint: nil) == [configured])
   }
+
+  @Test func readsGroupsFromCMSWrappedProfileButRejectsWildcardCandidates() throws {
+    let plist = try PropertyListSerialization.data(fromPropertyList: [
+      "Entitlements": ["com.apple.security.application-groups": ["group.*", "group.org.signer.shared"]],
+    ], format: .xml, options: 0)
+    let profile = Data([0x30, 0x82, 0xff, 0x00]) + plist + Data([0x00, 0xff])
+    let injected = AppGroupResolution.provisionedIdentifiers(fromMobileProvisionData: profile)
+    #expect(injected == ["group.*", "group.org.signer.shared"])
+    #expect(AppGroupResolution.candidates(configured: "group.*", bundleIdentifier: nil,
+      extensionPoint: nil, injected: injected) == ["group.org.signer.shared"])
+    #expect(AppGroupResolution.resolve(configured: configured, bundleIdentifier: nil,
+      extensionPoint: nil, injected: injected, containerURL: { _ in nil }) == nil)
+    #expect(AppGroupResolution.provisionedIdentifiers(
+      fromMobileProvisionData: Data("<plist><dict>".utf8)).isEmpty)
+  }
   @Test func readsSignerHintsAndStillRequiresAnAuthorizedContainer() {
     let injected = AppGroupResolution.injectedIdentifiers(info: [
       "ALTAppGroups": ["group.vocaloom.signed", "not-a-group", "group.vocaloom.signed"],

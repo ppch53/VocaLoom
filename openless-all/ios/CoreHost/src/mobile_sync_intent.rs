@@ -16,9 +16,6 @@ struct Intent {
 }
 
 fn modify(directory: &Path, edit: impl FnOnce(&mut Intent)) -> Result<(), BackendError> {
-    if !cfg!(feature = "scoped-test-sync") {
-        return Ok(());
-    }
     let path = directory.join("ios-scoped-sync-intent.json");
     let unavailable = |_| {
         error(

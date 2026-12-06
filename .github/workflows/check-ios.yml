@@ -26,6 +26,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  VOCALOOM_DEFAULT_SYNC_ORIGIN: ${{ vars.VOCALOOM_DEFAULT_SYNC_ORIGIN }}
 
 jobs:
   release-contracts:
@@ -72,8 +73,6 @@ jobs:
         run: cargo test --manifest-path openless-all/ios/CoreHost/Cargo.toml --workspace --lib --locked
       - name: Compile iOS Host without test adapters
         run: cargo check --manifest-path openless-all/ios/CoreHost/Cargo.toml -p openless-ios-host --lib --locked
-      - name: Test the opt-in iOS sync adapter
-        run: cargo test --manifest-path openless-all/ios/CoreHost/Cargo.toml -p openless-ios-host --lib --locked --features scoped-test-sync
       - name: Check mobile Core
         run: cargo clippy --manifest-path openless-all/ios/CoreHost/Cargo.toml -p openless-core --all-targets --locked -- -D warnings
       - name: Test interface resources and native audio

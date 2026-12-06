@@ -450,7 +450,9 @@ final class KeyboardViewController: UIInputViewController {
     let canStart = hasFullAccess && mailbox != nil && !isSensitiveInput && target != nil
       && snapshot.isFresh() && snapshot.canStart && (snapshot.inForeground || snapshot.backgroundReady)
       && !selectedStyleRequiresSetup
-    let phase: VoicePhase = localPhase.isBusy ? localPhase : (canStart ? .ready : .inactive)
+    // The capsule needs the real terminal phase to finish only successful work.
+    let phase: VoicePhase = localPhase == .inactive || localPhase == .ready
+      ? (canStart ? .ready : .inactive) : localPhase
     let level = snapshot.isFresh() && snapshot.sessionID == activeClient && snapshot.captureReady ? snapshot.level : 0
     speak.configure(phase: phase, level: level, available: canStart,
       idleLabel: selectedStyleRequiresSetup ? "设置文字模型" : "点击说话")
@@ -463,9 +465,11 @@ final class KeyboardViewController: UIInputViewController {
     insertPreview.isEnabled = confirmedPreviewID == nil
 
     let message: String
-    if let notice { message = uiText.text(notice) }
+    if hasFullAccess && mailbox == nil {
+      message = uiText.text("请核对重签描述文件的 App Group 权限。") + "\n" + SharedContainer.diagnosticSummary
+    }
+    else if let notice { message = uiText.text(notice) }
     else if !hasFullAccess { message = uiText.text("语音需要“允许完全访问”") }
-    else if mailbox == nil { message = uiText.text("键盘暂时未连接。请在 VocaLoom 中录音并复制结果。") }
     else if isSensitiveInput { message = uiText.text("敏感输入框已停用语音。") }
     else if localPhase == .recording, activeStart?.intent.kind == .helpWrite {
       message = uiText.text("描述要写的内容\n再次点击以完成")
@@ -1381,7 +1385,7 @@ final class KeyboardViewController: UIInputViewController {
       notice = "设置 → VocaLoom 键盘 → 允许完全访问\n仅语音需要此权限"
     } else if mailbox == nil {
       if let url = URL(string: "vocaloom-ios://home") { openContainingApp(url) }
-      notice = "键盘暂时未连接。请在 VocaLoom 中录音并复制结果。"
+      notice = "请核对重签描述文件的 App Group 权限。"
     } else if isSensitiveInput {
       notice = "敏感输入框已停用语音。"
     } else if target == nil {
@@ -1396,7 +1400,7 @@ final class KeyboardViewController: UIInputViewController {
       startVoice(kind: .dictation)
     }
     refreshVoice()
-    UIAccessibility.post(notification: .announcement, argument: notice)
+    UIAccessibility.post(notification: .announcement, argument: status.text)
   }
 
   private func stopForDestinationChange() {
@@ -1422,7 +1426,7 @@ final class KeyboardViewController: UIInputViewController {
     activeStart = nil
     activeHostEpoch = nil
     pendingGeneratedPreview = nil; confirmedPreviewID = nil
-    localPhase = .inactive
+    localPhase = localPhase.isBusy ? .cancelled : .inactive
     heartbeat?.invalidate()
     requestTimeout?.invalidate()
   }

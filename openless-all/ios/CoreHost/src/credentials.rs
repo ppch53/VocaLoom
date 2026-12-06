@@ -146,7 +146,6 @@ impl IosCredentialStore {
     }
 }
 impl CredentialStore for IosCredentialStore {
-    #[cfg(feature = "scoped-test-sync")]
     fn export_sync_credentials_readonly(
         &self,
     ) -> BoxFuture<'static, Result<SyncCredentials, BackendError>> {
@@ -159,7 +158,6 @@ impl CredentialStore for IosCredentialStore {
         })
     }
 
-    #[cfg(feature = "scoped-test-sync")]
     fn export_sync_credentials(
         &self,
         _: &ExclusivePermit,
@@ -167,7 +165,6 @@ impl CredentialStore for IosCredentialStore {
         self.export_sync_credentials_readonly()
     }
 
-    #[cfg(feature = "scoped-test-sync")]
     fn replace_sync_credentials(
         &self,
         snapshot: SyncCredentials,
@@ -184,7 +181,6 @@ impl CredentialStore for IosCredentialStore {
         })
     }
 
-    #[cfg(feature = "scoped-test-sync")]
     fn read_sync_secret(
         &self,
         account: SyncSecretAccount,
@@ -200,7 +196,6 @@ impl CredentialStore for IosCredentialStore {
         Box::pin(async move { Ok(value) })
     }
 
-    #[cfg(feature = "scoped-test-sync")]
     fn write_sync_secret(
         &self,
         account: SyncSecretAccount,
@@ -218,7 +213,6 @@ impl CredentialStore for IosCredentialStore {
         Box::pin(async move { result })
     }
 
-    #[cfg(feature = "scoped-test-sync")]
     fn remove_sync_secret(
         &self,
         account: SyncSecretAccount,
@@ -402,7 +396,7 @@ impl VaultStorage for MemoryVault {
     }
 }
 
-#[cfg(all(test, feature = "scoped-test-sync"))]
+#[cfg(test)]
 #[tokio::test]
 async fn stores_local_sync_keys_without_exporting_provider_credentials() {
     let storage = Arc::new(MemoryVault::default());

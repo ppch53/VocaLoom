@@ -6982,6 +6982,212 @@
         "App/SettingsView.swift:438"
       ],
       "translationSource": "Native iOS translation"
+    },
+    "默认服务器使用 GitHub 登录。": {
+      "callsites": [
+        "App/AccountSettingsView.swift:170"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "自定义同步服务器（自建 VPS）": {
+      "callsites": [
+        "App/AccountSettingsView.swift:175"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "同步服务器令牌": {
+      "callsites": [
+        "App/AccountSettingsView.swift:185"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "连接自定义服务器": {
+      "callsites": [
+        "App/AccountSettingsView.swift:186"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "使用默认同步服务器": {
+      "callsites": [
+        "App/AccountSettingsView.swift:192"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "创建加密保险库": {
+      "callsites": [
+        "App/AccountSettingsView.swift:217"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "另一个模型请求正在进行。": {
+      "callsites": [
+        "App/DeveloperSettings.swift:116"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "服务未通过连接验证。": {
+      "callsites": [
+        "App/DeveloperSettings.swift:144"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "服务未返回模型列表，可以手动输入模型 ID。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:167"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "已获取 %lld 个模型": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:168"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "保存后立即启用": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:188"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "删除提供商失败。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:196"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "OpenAI 兼容地址通常填到 /v1，无需加 /audio/transcriptions。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:228"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "gpt-live-transcribe 等实时模型需要支持 /v1/realtime 的 WebSocket 服务。普通中转（例如 newAPI）可选 whisper-1 或 gpt-4o-transcribe 走 HTTP。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:229"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "OpenAI 兼容地址通常填到 /v1，无需加 /chat/completions。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:231"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请按提供商协议填写服务地址和模型 ID。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:233"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "实际请求": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:237"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请输入有效的 API 地址，地址中不要包含账号或密码。": {
+      "callsites": [
+        "App/DeveloperSettingsView.swift:251"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "录音会话结束前未收到完成状态。": {
+      "callsites": [
+        "App/HistoryModels.swift:42"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "麦克风采集失败。请检查权限和音频设备。": {
+      "callsites": [
+        "App/HistoryModels.swift:43"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "录音被音频设备或系统会话中断。": {
+      "callsites": [
+        "App/HistoryModels.swift:44"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "语音转写服务未能完成请求。请检查模型协议、接口和网络。": {
+      "callsites": [
+        "App/HistoryModels.swift:45"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "转写服务没有返回可用文字。": {
+      "callsites": [
+        "App/HistoryModels.swift:46"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "文字模型未能完成润色。已保留转写原文。": {
+      "callsites": [
+        "App/HistoryModels.swift:47"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "无法将结果交付给原输入框。": {
+      "callsites": [
+        "App/HistoryModels.swift:48"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "处理未完成。下方显示记录中的错误代码。": {
+      "callsites": [
+        "App/HistoryModels.swift:49"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "失败详情": {
+      "callsites": [
+        "App/HistoryView.swift:165"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "使用前检查": {
+      "callsites": [
+        "App/HomeView.swift:130"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请核对重签描述文件的 App Group 权限。": {
+      "callsites": [
+        "App/HomeView.swift:137",
+        "Keyboard/KeyboardViewController.swift:467",
+        "Keyboard/KeyboardViewController.swift:1386"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "复制错误": {
+      "callsites": [
+        "App/HomeView.swift:169"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "检查云端模型": {
+      "callsites": [
+        "App/HomeView.swift:172"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "录音出错": {
+      "callsites": [
+        "App/HomeView.swift:22"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请查看下方错误详情。": {
+      "callsites": [
+        "App/HomeView.swift:31"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "语音识别 识别方式 语音增强 降噪 增益 均衡器 speech recognition audio enhancement noise gain equalizer 云端服务与模型 cloud services and models ASR LLM Omni Decision openai_chat": {
+      "callsites": [
+        "App/SettingsView.swift:100"
+      ],
+      "translationSource": "Native iOS translation"
     }
   },
   "infoPlistEntries": {

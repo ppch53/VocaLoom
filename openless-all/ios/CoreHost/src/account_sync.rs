@@ -1,4 +1,4 @@
-//! Marketplace sign-in and a separately gated, HTTPS-only Core v1 test vault.
+//! Marketplace sign-in and scoped encrypted sync with default or custom authentication.
 
 use std::{
     sync::Arc,
@@ -43,6 +43,7 @@ enum AccountSyncCommand {
         origin: String,
         token: String,
     },
+    UseDefaultServer {},
     Initialize {
         #[serde(default)]
         password: String,
@@ -51,10 +52,7 @@ enum AccountSyncCommand {
         #[serde(default)]
         observed_revision: String,
     },
-    PrepareEnable {
-        #[serde(default)]
-        confirmed_local_cutover: bool,
-    },
+    PrepareEnable {},
     Lock {},
     Unlock {
         #[serde(default)]
@@ -179,12 +177,6 @@ impl AccountSync {
         self
     }
 
-    fn test_scope(&self) -> Option<&OpenLessBackend> {
-        self.backend
-            .as_deref()
-            .filter(|_| cfg!(feature = "scoped-test-sync"))
-    }
-
     async fn scoped_execute(&self, command: AccountSyncCommand) -> Result<Value, BackendError> {
         if let AccountSyncCommand::ProbeServer { origin } = command {
             let origin =
@@ -193,7 +185,7 @@ impl AccountSync {
             return Ok(json!({"origin":origin, "verified":true}));
         }
         let backend = self
-            .test_scope()
+            .backend.as_deref()
             .ok_or_else(|| failure(BackendErrorCode::Unsupported, "sync_scope_unavailable"))?;
         if let AccountSyncCommand::ConfigureServer { origin, token } = command {
             if token.trim().is_empty() {
@@ -211,23 +203,17 @@ impl AccountSync {
             let status = backend.cloud_sync_e2ee_sign_in_with_token().await?;
             return serde_json::to_value(status).map_err(|_| invalid());
         }
-        if backend
-            .get_preferences()
-            .sync_custom_server_origin
-            .is_none()
+        if !matches!(command, AccountSyncCommand::UseDefaultServer {})
+            && backend.get_preferences().sync_custom_server_origin.is_none()
+            && !self.marketplace.auth_status().await.map_err(auth_failed)?.signed_in
         {
-            return Err(failure(
-                BackendErrorCode::Unsupported,
-                "sync_scope_unavailable",
-            ));
+            return Err(failure(BackendErrorCode::InvalidState, "sign_in_required"));
         }
         let status = match command {
-            AccountSyncCommand::PrepareEnable {
-                confirmed_local_cutover,
-            } => {
-                if !confirmed_local_cutover {
-                    return Err(invalid());
-                }
+            AccountSyncCommand::UseDefaultServer {} => {
+                backend.cloud_sync_e2ee_configure_server(None, String::new()).await?
+            }
+            AccountSyncCommand::PrepareEnable {} => {
                 return serde_json::to_value(
                     backend
                         .cloud_sync_e2ee_prepare_enable(CONSENT_VERSION.into())
@@ -333,23 +319,24 @@ impl AccountSync {
             None if token.is_some() => ("unverified", Value::Null, "unresolved"),
             None => ("signed_out", Value::Null, "unresolved"),
         };
-        let test = self.test_scope();
-        let test_status = test.and_then(|backend| backend.cloud_sync_e2ee_status().ok());
-        let origin = test.and_then(|backend| backend.get_preferences().sync_custom_server_origin);
-        let available = test_status.is_some() && origin.is_some();
+        let backend = self.backend.as_deref();
+        let sync_status = backend.and_then(|backend| backend.cloud_sync_e2ee_status().ok());
+        let origin = backend.and_then(|backend| backend.get_preferences().sync_custom_server_origin);
+        let available = sync_status.is_some() && (origin.is_some() || token.is_some());
+        let reason = if sync_status.is_none() { Some("sync_scope_unavailable") }
+            else if !available { Some("sign_in_required") } else { None };
         Ok(json!({
             "schemaVersion":1,"authState":auth,"account":account,"identityState":identity,
             "capabilities":null,
-            "sync":{"available":available,"reason":(!available).then_some("sync_scope_unavailable"),
+            "sync":{"available":available,"reason":reason,
                 "allowedDocuments":["confirmedVocabulary","modeStyleReferences"],
-                "testBuild":test.is_some(),"origin":origin,"status":test_status}
+                "origin":origin,"status":sync_status}
         }))
     }
 
     pub(crate) async fn execute(&self, request: Value) -> Result<Value, BackendError> {
         let command: AccountSyncCommand = serde_json::from_value(request).map_err(|_| invalid())?;
-        // Reject unsupported sync operations before credentials, network, local
-        // capture, recovery, or any write. This is a policy barrier, not a toggle.
+        // Sync operations use the scoped Core service. Marketplace status is local.
         if !matches!(
             command,
             AccountSyncCommand::Status { .. }
@@ -481,7 +468,12 @@ impl AccountSync {
                 state.verified = None;
                 // Attempt both even if cancellation fails. Never clear domain data.
                 let cancelled = self.marketplace.cancel_device_flow(None).await;
-                let logged_out = self.marketplace.logout().await;
+                let logged_out = if let Some(backend) = self.backend.as_deref()
+                    .filter(|backend| backend.get_preferences().sync_custom_server_origin.is_none()) {
+                    backend.cloud_sync_e2ee_sign_out().await.map(|_| ())
+                } else {
+                    self.marketplace.logout().await
+                };
                 logged_out.map_err(auth_failed)?;
                 cancelled.map_err(auth_failed)?;
                 self.status(&mut state).await
