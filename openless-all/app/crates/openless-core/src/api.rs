@@ -2604,6 +2604,8 @@ pub struct AsrUsage {
     pub last_local: Option<bool>,
 }
 
+type SessionHostContext = (SessionId, Arc<dyn HostContextAdapter>);
+
 pub struct OpenLessBackend {
     config: BackendConfig,
     startup_error: Option<BackendError>,
@@ -2658,7 +2660,7 @@ pub struct OpenLessBackend {
     /// capture can be collected at the stop boundary. Mirrors
     /// `voice_activation_session`: a slot, not a per-session map, because a
     /// second dictation can never overlap the first on one instance.
-    dictation_host_context: Arc<Mutex<Option<(SessionId, Arc<dyn HostContextAdapter>)>>>,
+    dictation_host_context: Arc<Mutex<Option<SessionHostContext>>>,
 }
 
 struct VoiceActivationHandoffGuard {

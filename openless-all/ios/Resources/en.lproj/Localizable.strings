@@ -50,7 +50,7 @@
 "不会自动写入其他输入框。" = "Will not automatically write to other text fields.";
 "不受信任的包内容 · 只读文本" = "Untrusted package content · Read-only text";
 "不支持的消息版本" = "Unsupported message version";
-"不自动读写剪贴板" = "No automatic clipboard access";
+"默认不自动读取剪贴板，可在设置中按需开启" = "Clipboard is not read automatically by default; you can turn it on in Settings";
 "试用语音键盘，打字可切回系统键盘" = "Try voice input, or switch back to the system keyboard to type";
 "中文语音输入" = "Chinese dictation";
 "主动录音后，文字会保存在这里。\n历史保留在本机，不随词典同步上传。" = "Text is saved here after you start recording.\nHistory stays on this device and is not uploaded with dictionary sync.";

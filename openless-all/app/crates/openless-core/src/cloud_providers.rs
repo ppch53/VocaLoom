@@ -2953,8 +2953,10 @@ mod tests {
                 )
                 .await;
             }
-            let mut context = DictationContext::default();
-            context.llm = ProviderInvocation::new("guard", "custom_responses");
+            let mut context = DictationContext {
+                llm: ProviderInvocation::new("guard", "custom_responses"),
+                ..Default::default()
+            };
             context.llm.model = Some("fixture-model".into());
             context.polish.prior_turns = vec![
                 crate::dictation_context::PolishHistoryTurn {

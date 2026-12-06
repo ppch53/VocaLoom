@@ -1,5 +1,5 @@
 diff --git a/crates/openless-core/src/api.rs b/crates/openless-core/src/api.rs
-index 4a617a3..1bd1cd8 100644
+index 9a0f2f6..24aa3c1 100644
 --- a/crates/openless-core/src/api.rs
 +++ b/crates/openless-core/src/api.rs
 @@ -138,7 +138,15 @@ enum DictationContextPurpose {
@@ -56,25 +56,7 @@ index 4a617a3..1bd1cd8 100644
          {
              preferences.set(preference_snapshot)?;
          }
-@@ -2604,6 +2630,8 @@ pub struct AsrUsage {
-     pub last_local: Option<bool>,
- }
- 
-+type SessionHostContext = (SessionId, Arc<dyn HostContextAdapter>);
-+
- pub struct OpenLessBackend {
-     config: BackendConfig,
-     startup_error: Option<BackendError>,
-@@ -2658,7 +2686,7 @@ pub struct OpenLessBackend {
-     /// capture can be collected at the stop boundary. Mirrors
-     /// `voice_activation_session`: a slot, not a per-session map, because a
-     /// second dictation can never overlap the first on one instance.
--    dictation_host_context: Arc<Mutex<Option<(SessionId, Arc<dyn HostContextAdapter>)>>>,
-+    dictation_host_context: Arc<Mutex<Option<SessionHostContext>>>,
- }
- 
- struct VoiceActivationHandoffGuard {
-@@ -3442,6 +3470,7 @@ impl OpenLessBackend {
+@@ -3447,6 +3473,7 @@ impl OpenLessBackend {
                      Arc::clone(&deps.credential_store),
                      Arc::clone(&marketplace),
                      github_client_id,
@@ -82,7 +64,7 @@ index 4a617a3..1bd1cd8 100644
                      BackendEventPublisher::new(Arc::clone(&events)),
                      Arc::clone(&deps.task_spawner),
                  )?;
-@@ -8020,6 +8049,59 @@ impl OpenLessBackend {
+@@ -8031,6 +8058,59 @@ impl OpenLessBackend {
          pending.clone()
      }
  
@@ -142,7 +124,7 @@ index 4a617a3..1bd1cd8 100644
      /// Undo removes only the dictionary entry created by this observation.
      pub fn undo_auto_learned(&self, id: &str) -> Result<bool, BackendError> {
          let snapshot = {
-@@ -8284,6 +8366,7 @@ impl OpenLessBackend {
+@@ -8309,6 +8389,7 @@ impl OpenLessBackend {
              .expect("dictation host context lock poisoned") =
              Some((session_id, Arc::clone(&host_context)));
          Ok(DictationReservation {
@@ -150,7 +132,7 @@ index 4a617a3..1bd1cd8 100644
              session_id,
              resources: starting_resources,
              inserter,
-@@ -8302,12 +8385,31 @@ impl OpenLessBackend {
+@@ -8350,12 +8431,31 @@ impl OpenLessBackend {
          self.start_reserved_dictation(reservation, options).await
      }
  
@@ -182,7 +164,7 @@ index 4a617a3..1bd1cd8 100644
              session_id,
              resources: starting_resources,
              inserter,
-@@ -8330,7 +8432,14 @@ impl OpenLessBackend {
+@@ -8378,7 +8478,14 @@ impl OpenLessBackend {
              )
              .await
          {
@@ -198,7 +180,7 @@ index 4a617a3..1bd1cd8 100644
              Err(error) => {
                  self.schedule_pending_audio_capture_discard(pending_capture.take());
                  self.mark_dictation_failed(session_id, &error);
-@@ -9930,7 +10039,19 @@ impl OpenLessBackend {
+@@ -9980,7 +10087,19 @@ impl OpenLessBackend {
          purpose: DictationContextPurpose,
          host_context: &dyn HostContextAdapter,
      ) -> Result<DictationContext, BackendError> {
@@ -219,7 +201,7 @@ index 4a617a3..1bd1cd8 100644
          let capture_learning_key = preferences.vocabulary_learning_enabled
              && purpose == DictationContextPurpose::Dictation
              && (options.insert_text || options.external_insertion)
-@@ -13390,6 +13511,48 @@ mod tests {
+@@ -13454,6 +13573,48 @@ mod tests {
          let _ = std::fs::remove_dir_all(data_dir);
      }
  
@@ -494,9 +476,10 @@ index 75c9c3c..55a7de2 100644
      async fn untouched_builtin_raw_repolish_is_a_true_passthrough() {
          let (service, path) = service(
 diff --git a/crates/openless-core/src/cloud_providers.rs b/crates/openless-core/src/cloud_providers.rs
+index 73e1f3f..88a485c 100644
 --- a/crates/openless-core/src/cloud_providers.rs
 +++ b/crates/openless-core/src/cloud_providers.rs
-@@ -1092,7 +1092,89 @@
+@@ -1092,7 +1092,89 @@ enum CloudPolisherProvider {
      Gemini(crate::llm_gemini::GeminiProvider),
  }
  
@@ -586,7 +569,7 @@ diff --git a/crates/openless-core/src/cloud_providers.rs b/crates/openless-core/
      fn polish(
          &self,
          session_id: SessionId,
-@@ -1289,6 +1371,11 @@
+@@ -1289,6 +1371,11 @@ async fn run_cloud_polish(
      // The envelope is assembled once here; every transport below shares it, so the
      // blocks and their budgets cannot drift between providers.
      let envelope = context.context_envelope(&raw_text);
@@ -598,274 +581,11 @@ diff --git a/crates/openless-core/src/cloud_providers.rs b/crates/openless-core/
      let request = async {
          match &provider {
              CloudPolisherProvider::OpenAi(provider) => {
-@@ -2953,8 +3040,10 @@
-                 )
-                 .await;
-             }
--            let mut context = DictationContext::default();
--            context.llm = ProviderInvocation::new("guard", "custom_responses");
-+            let mut context = DictationContext {
-+                llm: ProviderInvocation::new("guard", "custom_responses"),
-+                ..Default::default()
-+            };
-             context.llm.model = Some("fixture-model".into());
-             context.polish.prior_turns = vec![
-                 crate::dictation_context::PolishHistoryTurn {
-diff --git a/crates/openless-core/src/dictation_context.rs b/crates/openless-core/src/dictation_context.rs
-index 8b6e428..93ddd64 100644
---- a/crates/openless-core/src/dictation_context.rs
-+++ b/crates/openless-core/src/dictation_context.rs
-@@ -68,6 +68,9 @@ pub enum DictationOutputTarget {
- #[derive(Debug, Clone, PartialEq, Eq)]
- pub struct DictationStartOptions {
-     pub translation_requested: bool,
-+    /// Configured target for this session only; None uses the legacy selected target.
-+    /// Selecting a target does not request translation or enable any provider.
-+    pub translation_target_language: Option<String>,
-     pub audio_source: DictationAudioSource,
-     pub insert_text: bool,
-     /// The host commits the returned text itself, outside Core's TextInserter.
-@@ -87,6 +90,7 @@ impl Default for DictationStartOptions {
-     fn default() -> Self {
-         Self {
-             translation_requested: false,
-+            translation_target_language: None,
-             audio_source: DictationAudioSource::Microphone,
-             insert_text: true,
-             external_insertion: false,
-@@ -215,6 +219,8 @@ pub struct DictationPolishContext {
-     pub hotwords: Vec<String>,
-     pub working_languages: Vec<String>,
-     pub translation_target_language: String,
-+    /// True when the start options explicitly selected the snapshotted target.
-+    pub translation_target_explicit: bool,
-     pub translation_active: bool,
-     pub edit_plan_input: bool,
-     /// Selected text uses its own prompt envelope, separate from voice transcripts.
-@@ -357,8 +363,12 @@ impl DictationContext {
-             omni,
-         } = providers;
-         let hotwords = normalize_hotwords(hotwords);
--        let translation_target_language =
--            preferences.translation_target_language.trim().to_string();
-+        let translation_target = options
-+            .translation_target_language
-+            .as_deref()
-+            .unwrap_or(&preferences.translation_target_language);
-+        let translation_target_language = crate::language_catalog::native_language_name(translation_target)
-+            .unwrap_or_else(|| translation_target.trim().to_owned());
-         let translation_active = translation_effective(
-             options.translation_requested,
-             &translation_target_language,
-@@ -493,6 +503,7 @@ impl DictationContext {
-                 hotwords,
-                 working_languages: preferences.working_languages.clone(),
-                 translation_target_language,
-+                translation_target_explicit: options.translation_target_language.is_some(),
-                 translation_active,
-                 edit_plan_input: false,
-                 selection_input: false,
-@@ -1225,6 +1236,56 @@ mod tests {
-         assert_eq!(local_asr_fallback(&no_model, &cloud_asr(), true), None);
-     }
- 
-+    #[test]
-+    fn explicit_translation_target_preserves_working_language_suppression_and_raw_mode() {
-+        let preferences = UserPreferences {
-+            default_mode: PolishMode::Raw,
-+            working_languages: vec!["English".into()],
-+            translation_target_language: "日本語".into(),
-+            ..Default::default()
-+        };
-+        let capture = |requested, target| {
-+            DictationContext::capture(
-+                &preferences,
-+                &builtin_style_pack_for_mode(PolishMode::Raw),
-+                DictationProviderInvocations::new(
-+                    ProviderInvocation::for_provider("local-qwen3"),
-+                    ProviderInvocation::for_provider("original-llm"),
-+                    ProviderInvocation::for_provider("original-omni"),
-+                ),
-+                vec![],
-+                vec![],
-+                &DictationStartOptions {
-+                    translation_requested: requested,
-+                    translation_target_language: target,
-+                    ..Default::default()
-+                },
-+            )
-+        };
-+        let suppressed = capture(true, Some("en".into()));
-+        assert_eq!(suppressed.polish.translation_target_language, "English");
-+        assert!(suppressed.polish.translation_target_explicit);
-+        assert!(!suppressed.polish.translation_active);
-+        assert!(!suppressed.uses_llm_polisher());
-+        assert!(
-+            !suppressed
-+                .with_translation_requested(true)
-+                .polish
-+                .translation_active
-+        );
-+        let selected_only = capture(false, Some("ja".into()));
-+        assert!(!selected_only.uses_llm_polisher());
-+        let translated = capture(true, Some("ja".into()));
-+        assert!(translated.polish.translation_active);
-+        assert!(translated.uses_llm_polisher());
-+        assert_eq!(translated.asr.provider_id, "local-qwen3");
-+        assert_eq!(translated.llm.provider_id, "original-llm");
-+        let legacy = capture(true, None);
-+        assert!(!legacy.polish.translation_target_explicit);
-+        assert_eq!(legacy.polish.translation_target_language, "日本語");
-+        assert!(legacy.polish.translation_active);
-+    }
-+
-     #[test]
-     fn selection_polish_uses_the_selected_text_envelope() {
-         let mut context = DictationContext::default();
-diff --git a/crates/openless-core/src/dictation_engine.rs b/crates/openless-core/src/dictation_engine.rs
-index 74b296b..f73734f 100644
---- a/crates/openless-core/src/dictation_engine.rs
-+++ b/crates/openless-core/src/dictation_engine.rs
-@@ -1069,6 +1069,7 @@ impl DictationEngine for PipelineDictationEngine {
-             let skips_polish_for_short_text = context.skips_polish_for_short_text(&transcript.text);
-             // Optional polish may be skipped after fallback; an explicit translation is still required.
-             let translation_active = context.polish.translation_active;
-+            let require_translation = translation_active && context.polish.translation_target_explicit;
-             let uses_polisher = context.uses_llm_polisher()
-                 && !transcript.text.trim().is_empty()
-                 && !skips_polish_for_short_text
-@@ -1149,6 +1150,12 @@ impl DictationEngine for PipelineDictationEngine {
-                 // A second boundary also protects hosts using a different
-                 // TextPolisher implementation or a non-streaming transport.
-                 let output = output.and_then(|candidate| {
-+                    if require_translation && candidate.text.trim().is_empty() {
-+                        return Err(BackendError::new(
-+                            BackendErrorCode::Provider,
-+                            "translation returned empty text",
-+                        ));
-+                    }
-                     if guarded_output {
-                         crate::polish_guard::OutputGuard::validate(
-                             &transcript.text,
-@@ -1161,7 +1168,7 @@ impl DictationEngine for PipelineDictationEngine {
-                 });
-                 let result = match output {
-                     Ok(text) => (text, false),
--                    Err(error) if crate::polish_guard::is_rejection(&error) => {
-+                    Err(error) if !require_translation && crate::polish_guard::is_rejection(&error) => {
-                         log::warn!(
-                             "[polish-guard] fallback=asr input_chars={} details={:?}",
-                             transcript.text.chars().count(),
-@@ -1174,7 +1181,7 @@ impl DictationEngine for PipelineDictationEngine {
-                     }
-                     // Offline after local recognition: the raw transcript is the
-                     // expected output. A rejected key or quota is still reported.
--                    Err(error) if can_fallback_to_raw(policy, &error) => (
-+                    Err(error) if !require_translation && can_fallback_to_raw(policy, &error) => (
-                         crate::ports::PolishOutput::text(transcript.text.clone()),
-                         !(local_asr_used && error.retryable && !translation_active),
-                     ),
-@@ -4109,6 +4116,37 @@ mod tests {
-         assert_eq!(result.polished_text, "raw text");
-     }
- 
-+    #[tokio::test]
-+    async fn requested_translation_failure_never_becomes_successful_source_text() {
-+        for output in [
-+            Err(BackendError::new(
-+                BackendErrorCode::Provider,
-+                "fixture HTTP 500",
-+            )),
-+            Ok(crate::ports::PolishOutput::text("   ")),
-+        ] {
-+            let fixture = fixture_engine(false, output, None, None);
-+            let id = SessionId::new();
-+            let mut context = DictationContext::default();
-+            context.polish.translation_active = true;
-+            context.polish.translation_target_language = "English".into();
-+            context.polish.translation_target_explicit = true;
-+            fixture
-+                .engine
-+                .start(id, Arc::new(context), fixture.progress.clone())
-+                .await
-+                .unwrap();
-+            let failure = fixture
-+                .engine
-+                .finish(id, fixture.progress.clone())
-+                .await
-+                .unwrap_err();
-+            assert_eq!(failure.error.code, BackendErrorCode::Provider);
-+            assert_eq!(failure.raw_text.as_deref(), Some("raw text"));
-+            assert!(fixture.engine.sessions.lock().unwrap().is_empty());
-+        }
-+    }
-+
-     #[tokio::test]
-     async fn voice_activation_commands_are_cleaned_before_correction_and_polishing() {
-         use crate::testing::{
-diff --git a/crates/openless-core/src/ports.rs b/crates/openless-core/src/ports.rs
-index 8fd7537..dda36b0 100644
---- a/crates/openless-core/src/ports.rs
-+++ b/crates/openless-core/src/ports.rs
-@@ -822,6 +822,15 @@ impl<T: DictationEngine + ?Sized> PreparedTranscription for DeferredDictationPre
- }
- 
- pub trait TextPolisher: Send + Sync {
-+    /// Freeze request credentials/options for a delayed operation without provider network I/O.
-+    /// Adapters with no mutable request configuration may keep their runtime.
-+    fn prepare(
-+        &self,
-+        _context: Arc<DictationContext>,
-+    ) -> BoxFuture<'static, Result<Option<Arc<dyn TextPolisher>>, BackendError>> {
-+        Box::pin(async { Ok(None) })
-+    }
-+
-     fn polish(
-         &self,
-         session_id: SessionId,
-diff --git a/crates/openless-core/src/provider_registry.rs b/crates/openless-core/src/provider_registry.rs
-index 48e90d8..a2436a7 100644
---- a/crates/openless-core/src/provider_registry.rs
-+++ b/crates/openless-core/src/provider_registry.rs
-@@ -136,6 +136,17 @@ impl TextPolisherRouter {
- }
- 
- impl TextPolisher for TextPolisherRouter {
-+    fn prepare(
-+        &self,
-+        context: Arc<DictationContext>,
-+    ) -> BoxFuture<'static, Result<Option<Arc<dyn TextPolisher>>, BackendError>> {
-+        let provider = match self.resolve(&context.llm.provider_type) {
-+            Ok(provider) => provider,
-+            Err(error) => return Box::pin(async move { Err(error) }),
-+        };
-+        Box::pin(async move { Ok(Some(provider.prepare(context).await?.unwrap_or(provider))) })
-+    }
-+
-     fn polish(
-         &self,
-         session_id: SessionId,
-diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
---- a/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
-+++ b/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
-@@ -8,7 +8,12 @@
- mod types;
- mod validate;
- 
--pub use crate::cloud_sync_e2ee_protocol::types::{DocumentKind, Revision};
-+pub use crate::cloud_sync_e2ee_protocol::types::{
-+    DocumentKind, DocumentSet, LogicalDocument, Revision, SourceDevice, Tombstone,
-+};
-+pub(crate) use export::style_pack_document;
-+pub(crate) use validate::{validate_ios_sync_documents, validate_local_sync_documents};
-+pub(crate) use merge::diff_sync_documents_with_delete_conflicts;
- pub use clipboard::{merge_clipboard, ClipboardText, MAX_CLIPBOARD_RECORDS};
- pub(crate) use clipboard::{clipboard_document, read_clipboard};
- pub use export::{
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
+index ec0167d..d58bfec 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
-@@ -7,14 +7,14 @@
+@@ -7,14 +7,14 @@ use crate::cloud_sync_e2ee_documents::{
      CryptoJournalProtector, DocumentError, DocumentResult, ExportedDocuments, JournalProtector,
      RestoreContext, SecretJson, SyncScope, ValidatedSyncDocuments,
  };
@@ -882,7 +602,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openle
  
  // Composition boundary: keep the existing injected services explicit rather than
  // adding a second dependency bundle solely for this constructor.
-@@ -26,22 +26,15 @@
+@@ -26,22 +26,15 @@ pub(crate) fn build(
      credentials: Arc<dyn crate::CredentialStore>,
      marketplace: Arc<crate::marketplace::MarketplaceService>,
      github_client_id: String,
@@ -908,7 +628,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openle
      let root = data_dir.join("encrypted-sync");
      log::debug!(
          "[e2ee-adapter] build start data_dir={} root={}",
-@@ -69,7 +62,12 @@
+@@ -69,7 +62,12 @@ pub(crate) fn build(
      );
      let device = SourceDevice {
          id: device_id.clone(),
@@ -922,7 +642,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openle
          arch: std::env::consts::ARCH.into(),
          app_version: config.app_version,
      };
-@@ -97,6 +95,11 @@
+@@ -97,6 +95,11 @@ pub(crate) fn build(
          })?,
      );
      log::debug!("[e2ee-adapter] stage=store_ok");
@@ -934,7 +654,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openle
      let service = super::EncryptedSyncService::new(
          super::SyncServiceConfig {
              origin,
-@@ -104,7 +107,7 @@
+@@ -104,7 +107,7 @@ pub(crate) fn build(
          },
          marketplace,
          local,
@@ -943,7 +663,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openle
          credential_store_for_service,
          events,
      );
-@@ -391,3 +394,220 @@
+@@ -391,3 +394,220 @@ impl SyncServiceData for CoreSyncStore {
          CoreSyncStore::changes(self)
      }
  }
@@ -1164,317 +884,11 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openle
 +        self.inner.changes()
 +    }
 +}
-diff --git a/crates/openless-core/src/cloud_sync_e2ee/service.rs b/crates/openless-core/src/cloud_sync_e2ee/service.rs
---- a/crates/openless-core/src/cloud_sync_e2ee/service.rs
-+++ b/crates/openless-core/src/cloud_sync_e2ee/service.rs
-@@ -32,7 +32,7 @@
- use super::{
-     document_error,
-     dto::*,
--    error,
-+    error, ios_scope,
-     local::{ClientSettings, LocalStorage},
-     protocol_error, SyncResult,
- };
-@@ -40,6 +40,9 @@
- /// The repository adapter performs the protected, exclusive restore transaction
- /// and verifies actual read-back before returning. It never runs UI callbacks.
- pub(crate) trait SyncServiceData: Send + Sync {
-+    fn ios_scoped(&self) -> bool {
-+        false
-+    }
-     fn export(&self, scope: SyncScope) -> BoxFuture<'_, SyncResult<ExportedDocuments>>;
-     fn restore(
-         &self,
-@@ -1034,10 +1037,11 @@
-     ) -> SyncResult<ValidatedSyncDocuments> {
-         let metadata = self.metadata(runtime)?.value().clone();
-         let owner = GithubId::parse(self.owner(runtime)?).map_err(protocol_error)?;
-+        let ios_scoped = self.0.data.ios_scoped();
-         tokio::task::spawn_blocking(move || {
-             let set = crypto::decrypt_snapshot(&snapshot, &metadata, &owner, &key)
-                 .map_err(protocol_error)?;
--            documents::validate_sync_documents(set, metadata.revision).map_err(document_error)
-+            validate_remote(set, metadata.revision, ios_scoped)
-         })
-         .await
-         .map_err(|_| error("crypto_worker_failed"))?
-@@ -1184,12 +1188,12 @@
-             let encoded = snapshot.clone();
-             let metadata = self.metadata(&runtime)?.value().clone();
-             let owner = GithubId::parse(self.owner(&runtime)?).map_err(protocol_error)?;
-+            let ios_scoped = self.0.data.ios_scoped();
-             let (key, documents) = tokio::task::spawn_blocking(move || {
-                 let (key, set) =
-                     crypto::decrypt_snapshot_with_password(&encoded, &metadata, &owner, password)
-                         .map_err(protocol_error)?;
--                let documents = documents::validate_sync_documents(set, metadata.revision)
--                    .map_err(document_error)?;
-+                let documents = validate_remote(set, metadata.revision, ios_scoped)?;
-                 Ok::<_, BackendError>((Arc::new(key), documents))
-             })
-             .await
-@@ -1275,7 +1279,10 @@
-                 .data
-                 .export(self.scope(&runtime, context.vault_id.as_str(), context.key_id.as_str())?)
-                 .await?;
--            let documents = captured.documents.documents().clone();
-+            let mut documents = captured.documents.documents().clone();
-+            if self.0.data.ios_scoped() {
-+                ios_scope::complete_published_styles(&mut documents, None).map_err(document_error)?;
-+            }
-             let (snapshot, key) = tokio::task::spawn_blocking(move || {
-                 let password = NormalizedPassword::confirmed_new(password, confirmation)
-                     .map_err(protocol_error)?;
-@@ -1341,7 +1348,7 @@
-             .write(
-                 &owner,
-                 &format!("proposal:{}", pending.operation_id),
--                captured.documents.documents().clone(),
-+                self.baseline_payload(&captured.documents),
-             )
-             .await?;
-         self.0
-@@ -1487,8 +1494,7 @@
-                 .read(&owner, &format!("proposal:{}", pending.operation_id))
-                 .await?
-                 .ok_or_else(|| error("recovery_required"))?;
--            documents::validate_sync_documents(documents.clone(), receipt.committed_revision)
--                .map_err(document_error)?;
-+            self.validate_baseline(documents.clone(), receipt.committed_revision)?;
-             let baseline = Baseline {
-                 revision: receipt.committed_revision,
-                 vault_id: receipt.vault_id.clone(),
-@@ -1688,11 +1694,82 @@
-                         .as_ref()
-                         .and_then(|m| m.value().vault_id.as_ref())
-             })
--            .map(|b| {
--                documents::validate_sync_documents(b.documents.clone(), b.revision)
--                    .map_err(document_error)
--            })
-+            .map(|b| self.validate_baseline(b.documents.clone(), b.revision))
-             .transpose()
-+    }
-+
-+    fn validate_baseline(
-+        &self,
-+        set: DocumentSet,
-+        revision: Revision,
-+    ) -> SyncResult<ValidatedSyncDocuments> {
-+        if self.0.data.ios_scoped() {
-+            ios_scope::project(&set, revision).map_err(document_error)?;
-+            return Ok(ValidatedSyncDocuments { set, revision });
-+        }
-+        documents::validate_sync_documents(set, revision).map_err(document_error)
-+    }
-+
-+    fn baseline_payload(&self, snapshot: &ValidatedSyncDocuments) -> DocumentSet {
-+        if self.0.data.ios_scoped() {
-+            return ios_scope::scoped_set(snapshot.documents());
-+        }
-+        snapshot.documents().clone()
-+    }
-+
-+    fn diff_documents(
-+        &self,
-+        baseline: Option<&ValidatedSyncDocuments>,
-+        captured: &ValidatedSyncDocuments,
-+        remote: &ValidatedSyncDocuments,
-+    ) -> SyncResult<(documents::MergePreview, ValidatedSyncDocuments)> {
-+        if self.0.data.ios_scoped() {
-+            let remote_projection =
-+                ios_scope::project(remote.documents(), remote.observed_revision())
-+                    .map_err(document_error)?;
-+            let baseline_projection = baseline
-+                .map(|ancestor| {
-+                    ios_scope::project(ancestor.documents(), ancestor.observed_revision())
-+                })
-+                .transpose()
-+                .map_err(document_error)?;
-+            let local = match &baseline_projection {
-+                Some(ancestor) => {
-+                    ios_scope::local_for_merge(ancestor, captured).map_err(document_error)?
-+                }
-+                None => captured.clone(),
-+            };
-+            let delete_conflicts =
-+                baseline.map_or_else(std::collections::BTreeSet::new, |ancestor| {
-+                    ios_scope::delete_conflicts(
-+                        ancestor.documents(),
-+                        captured.documents(),
-+                        remote.documents(),
-+                    )
-+                });
-+            let diff = documents::diff_sync_documents_with_delete_conflicts(
-+                baseline_projection.as_ref(),
-+                &local,
-+                &remote_projection,
-+                &delete_conflicts,
-+            )
-+            .map_err(document_error)?;
-+            return Ok((diff, local));
-+        }
-+        let diff =
-+            documents::diff_sync_documents(baseline, captured, remote).map_err(document_error)?;
-+        Ok((diff, captured.clone()))
-+    }
-+
-+    fn resolve_documents(
-+        &self,
-+        diff: documents::MergePreview,
-+        choices: &[documents::ConflictChoice],
-+    ) -> SyncResult<ValidatedSyncDocuments> {
-+        if self.0.data.ios_scoped() {
-+            return diff.resolve_ios(choices).map_err(document_error);
-+        }
-+        diff.resolve(choices).map_err(document_error)
-     }
- 
-     async fn make_preview(
-@@ -1703,8 +1780,7 @@
-         let scope = self.active_scope(runtime)?;
-         let local = self.0.data.export(scope.clone()).await?;
-         let baseline = self.baseline_documents(runtime)?;
--        let merged = documents::diff_sync_documents(baseline.as_ref(), &local.documents, &remote)
--            .map_err(document_error)?;
-+        let (merged, _) = self.diff_documents(baseline.as_ref(), &local.documents, &remote)?;
-         let conflicts = merged
-             .conflicts()
-             .iter()
-@@ -1716,6 +1792,9 @@
-             .collect();
-         let mut counts = BTreeMap::new();
-         for doc in &remote.documents().documents {
-+            if self.0.data.ios_scoped() && !ios_scope::in_scope(doc.kind, &doc.id) {
-+                continue;
-+            }
-             *counts.entry(wire_name(&doc.kind)).or_insert(0) += 1;
-         }
-         let public = RestorePreview {
-@@ -1829,14 +1908,12 @@
-                             },
-                         })
-                         .collect();
--                    documents::diff_sync_documents(
-+                    let (diff, _) = self.diff_documents(
-                         preview.baseline.as_ref(),
-                         &preview.local.documents,
-                         &preview.remote,
--                    )
--                    .map_err(document_error)?
--                    .resolve(&choices)
--                    .map_err(document_error)?
-+                    )?;
-+                    self.resolve_documents(diff, &choices)?
-                 }
-             };
-             let remote = preview.remote.clone();
-@@ -1856,7 +1933,7 @@
-             let baseline = Baseline {
-                 revision: remote.observed_revision(),
-                 vault_id: UuidV4::parse(&scope.vault_id).map_err(protocol_error)?,
--                documents: remote.documents().clone(),
-+                documents: self.baseline_payload(&remote),
-             };
-             self.0
-                 .local
-@@ -1947,15 +2024,15 @@
-         }
-         let scope = self.active_scope(runtime)?;
-         let mut captured = self.0.data.export(scope.clone()).await?;
--        let merge = documents::diff_sync_documents(baseline.as_ref(), &captured.documents, &remote)
--            .map_err(document_error)?;
-+        let (merge, local) =
-+            self.diff_documents(baseline.as_ref(), &captured.documents, &remote)?;
-         if !merge.conflicts().is_empty() {
-             self.make_preview(runtime, remote).await?;
-             return Err(error("conflict"));
-         }
--        let desired = merge.resolve(&[]).map_err(document_error)?;
-+        let desired = self.resolve_documents(merge, &[])?;
-         self.current_account(runtime).await?;
--        if !same_documents(captured.documents.documents(), desired.documents()) {
-+        if !same_documents(local.documents(), desired.documents()) {
-             let context = RestoreContext {
-                 scope: scope.clone(),
-                 operation_id: uuid::Uuid::new_v4().to_string(),
-@@ -1963,14 +2040,18 @@
-                 local_generation: captured.generation,
-                 target_device: self.0.data.device(),
-             };
--            captured = self.0.data.restore(desired, context).await?;
-+            captured = self.0.data.restore(desired.clone(), context).await?;
-             self.emit_restored(&scope, &captured);
-+        }
-+        if self.0.data.ios_scoped() {
-+            captured.documents =
-+                ios_scope::reassemble(&remote, &desired).map_err(document_error)?;
-         }
-         if same_documents(captured.documents.documents(), remote.documents()) {
-             let baseline = Baseline {
-                 revision: remote.observed_revision(),
-                 vault_id: snapshot.vault_id.clone(),
--                documents: remote.documents().clone(),
-+                documents: self.baseline_payload(&remote),
-             };
-             self.0
-                 .local
-@@ -2030,7 +2111,13 @@
-                 return Err(error("revision_conflict"));
-             }
-             let scope = self.active_scope(&runtime)?;
--            let captured = self.0.data.export(scope).await?;
-+            let mut captured = self.0.data.export(scope).await?;
-+            if self.0.data.ios_scoped() {
-+                // The scoped local export has no authority over the rest of the vault.
-+                captured.documents = self
-+                    .decrypt(&runtime, previous.clone(), self.unlocked(&runtime)?)
-+                    .await?;
-+            }
-             let prior = previous.clone();
-             let content = captured.documents.documents().clone();
-             let (snapshot, key) = tokio::task::spawn_blocking(move || {
-@@ -2115,6 +2202,14 @@
-                 || metadata.value().state != VaultState::Active
-             {
-                 return Err(error("revision_conflict"));
-+            }
-+            if self.0.data.ios_scoped() {
-+                let key = self.unlocked(&runtime)?;
-+                let snapshot = self.download(&mut runtime).await?;
-+                let remote = self.decrypt(&runtime, snapshot, key).await?;
-+                if !ios_scope::scoped_only(remote.documents()) {
-+                    return Err(error("sync_scope_unavailable"));
-+                }
-             }
-             self.retire_reviewed_pending(&mut runtime, None).await?;
-             let metadata = self.metadata(&runtime)?;
-@@ -2625,6 +2720,20 @@
-         .unwrap_or_else(|| "unknown".into())
- }
- 
-+fn validate_remote(
-+    set: DocumentSet,
-+    revision: Revision,
-+    ios_scoped: bool,
-+) -> SyncResult<ValidatedSyncDocuments> {
-+    if ios_scoped {
-+        // The AEAD decoder already checked the wire envelope. Validate the projection
-+        // used for local restore and retain the authenticated payload for re-export.
-+        ios_scope::project(&set, revision).map_err(document_error)?;
-+        return Ok(ValidatedSyncDocuments { set, revision });
-+    }
-+    documents::validate_sync_documents(set, revision).map_err(document_error)
-+}
-+
- fn same_documents(left: &DocumentSet, right: &DocumentSet) -> bool {
-     // Device/time metadata describes an export, not a user edit.
-     left.documents == right.documents && left.tombstones == right.tombstones
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/api.rs b/crates/openless-core/src/cloud_sync_e2ee/api.rs
+index f5106a2..7762a8a 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/api.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/api.rs
-@@ -226,6 +226,45 @@
+@@ -226,6 +226,45 @@ impl OpenLessBackend {
          self.encrypted_sync_service()?.sign_out().await
      }
  
@@ -1520,78 +934,9 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/api.rs b/crates/openless-c
      pub async fn cloud_sync_e2ee_configure_server(
          &self,
          origin: Option<String>,
-diff --git a/crates/openless-core/src/preferences.rs b/crates/openless-core/src/preferences.rs
-index a76f075..3c64c6a 100644
---- a/crates/openless-core/src/preferences.rs
-+++ b/crates/openless-core/src/preferences.rs
-@@ -13,7 +13,10 @@ fn persistence_error(operation: impl Into<String>) -> BackendError {
-     BackendError::new(BackendErrorCode::Persistence, operation)
- }
- 
--fn read_preferences(path: &Path) -> Result<UserPreferences, BackendError> {
-+fn read_preferences(
-+    path: &Path,
-+    persist_streaming_migration: bool,
-+) -> Result<UserPreferences, BackendError> {
-     let read_only = crate::cloud_sync_e2ee_store::gate::recovery_pending_for_path(path);
-     if !path.exists() {
-         return Ok(UserPreferences::default());
-@@ -69,7 +72,7 @@ fn read_preferences(path: &Path) -> Result<UserPreferences, BackendError> {
-                 .and_then(|flag| flag.as_bool())
-         })
-         .unwrap_or(false);
--    if !streaming_default_migrated && !read_only {
-+    if persist_streaming_migration && !streaming_default_migrated && !read_only {
-         match preferences_json_preserving_unknown(path, &preferences)
-             .and_then(|value| {
-                 serde_json::to_vec_pretty(&value)
-@@ -208,17 +211,24 @@ pub struct PreferencesStore {
- impl PreferencesStore {
-     /// Opens a preferences document at a host-selected path.
-     pub fn open(path: impl Into<PathBuf>) -> Result<Self, BackendError> {
-+        Self::open_with_streaming_migration(path, true)
-+    }
-+
-+    pub(crate) fn open_with_streaming_migration(
-+        path: impl Into<PathBuf>,
-+        persist_streaming_migration: bool,
-+    ) -> Result<Self, BackendError> {
-         let path = path.into();
-         if path.as_os_str().is_empty() {
-             return Err(persistence_error("preferences path is empty"));
-         }
-         let preferences = if crate::cloud_sync_e2ee_store::gate::recovery_pending_for_path(&path) {
--            read_preferences(&path)?
-+            read_preferences(&path, persist_streaming_migration)?
-         } else {
-             crate::cloud_sync_e2ee_store::gate::with_registered_mutation(
-                 &path,
-                 crate::cloud_sync_e2ee_store::gate::ChangeOrigin::User,
--                || read_preferences(&path),
-+                || read_preferences(&path, persist_streaming_migration),
-             )?
-         };
-         Ok(Self {
-@@ -409,7 +419,7 @@ mod tests {
-         )
-         .expect("write legacy preferences");
- 
--        let preferences = read_preferences(&path).expect("read preferences");
-+        let preferences = read_preferences(&path, true).expect("read preferences");
-         assert!(preferences.streaming_insert);
-         assert!(preferences.streaming_insert_default_migrated);
- 
-@@ -431,7 +441,7 @@ mod tests {
-         }"#;
-         fs::write(&path, original).expect("write corrupt preferences");
- 
--        let preferences = read_preferences(&path).expect("salvage preferences");
-+        let preferences = read_preferences(&path, true).expect("salvage preferences");
-         assert_eq!(preferences.active_asr_provider, "preserved-provider");
- 
-         let backups = fs::read_dir(&directory)
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs b/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs
 new file mode 100644
+index 0000000..b7c0721
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs
 @@ -0,0 +1,358 @@
@@ -1955,6 +1300,7 @@ new file mode 100644
 +}
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs b/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs
 new file mode 100644
+index 0000000..896ee15
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs
 @@ -0,0 +1,655 @@
@@ -2614,7 +1960,7 @@ new file mode 100644
 +        .any(|row| row.id == id));
 +}
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/mod.rs b/crates/openless-core/src/cloud_sync_e2ee/mod.rs
-index 6cfc6ddc7b0c76e6a65f6e54abbd8a6063a1f78f..5a769ee48ec8b1b2ec66e33c88a6e247c82028e6 100644
+index 6cfc6dd..5a769ee 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/mod.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/mod.rs
 @@ -3,6 +3,7 @@
@@ -2633,10 +1979,321 @@ index 6cfc6ddc7b0c76e6a65f6e54abbd8a6063a1f78f..5a769ee48ec8b1b2ec66e33c88a6e247
  pub(crate) use service::{EncryptedSyncService, SyncServiceConfig};
  
  pub const DEFAULT_SYNC_SERVICE_ORIGIN: &str = "https://apic.openless.top:9443";
+diff --git a/crates/openless-core/src/cloud_sync_e2ee/service.rs b/crates/openless-core/src/cloud_sync_e2ee/service.rs
+index 81e7fb1..2763642 100644
+--- a/crates/openless-core/src/cloud_sync_e2ee/service.rs
++++ b/crates/openless-core/src/cloud_sync_e2ee/service.rs
+@@ -32,7 +32,7 @@ use crate::{BackendError, CredentialStore, SecretValue};
+ use super::{
+     document_error,
+     dto::*,
+-    error,
++    error, ios_scope,
+     local::{ClientSettings, LocalStorage},
+     protocol_error, SyncResult,
+ };
+@@ -40,6 +40,9 @@ use super::{
+ /// The repository adapter performs the protected, exclusive restore transaction
+ /// and verifies actual read-back before returning. It never runs UI callbacks.
+ pub(crate) trait SyncServiceData: Send + Sync {
++    fn ios_scoped(&self) -> bool {
++        false
++    }
+     fn export(&self, scope: SyncScope) -> BoxFuture<'_, SyncResult<ExportedDocuments>>;
+     fn restore(
+         &self,
+@@ -1034,10 +1037,11 @@ impl EncryptedSyncService {
+     ) -> SyncResult<ValidatedSyncDocuments> {
+         let metadata = self.metadata(runtime)?.value().clone();
+         let owner = GithubId::parse(self.owner(runtime)?).map_err(protocol_error)?;
++        let ios_scoped = self.0.data.ios_scoped();
+         tokio::task::spawn_blocking(move || {
+             let set = crypto::decrypt_snapshot(&snapshot, &metadata, &owner, &key)
+                 .map_err(protocol_error)?;
+-            documents::validate_sync_documents(set, metadata.revision).map_err(document_error)
++            validate_remote(set, metadata.revision, ios_scoped)
+         })
+         .await
+         .map_err(|_| error("crypto_worker_failed"))?
+@@ -1184,12 +1188,12 @@ impl EncryptedSyncService {
+             let encoded = snapshot.clone();
+             let metadata = self.metadata(&runtime)?.value().clone();
+             let owner = GithubId::parse(self.owner(&runtime)?).map_err(protocol_error)?;
++            let ios_scoped = self.0.data.ios_scoped();
+             let (key, documents) = tokio::task::spawn_blocking(move || {
+                 let (key, set) =
+                     crypto::decrypt_snapshot_with_password(&encoded, &metadata, &owner, password)
+                         .map_err(protocol_error)?;
+-                let documents = documents::validate_sync_documents(set, metadata.revision)
+-                    .map_err(document_error)?;
++                let documents = validate_remote(set, metadata.revision, ios_scoped)?;
+                 Ok::<_, BackendError>((Arc::new(key), documents))
+             })
+             .await
+@@ -1275,7 +1279,10 @@ impl EncryptedSyncService {
+                 .data
+                 .export(self.scope(&runtime, context.vault_id.as_str(), context.key_id.as_str())?)
+                 .await?;
+-            let documents = captured.documents.documents().clone();
++            let mut documents = captured.documents.documents().clone();
++            if self.0.data.ios_scoped() {
++                ios_scope::complete_published_styles(&mut documents, None).map_err(document_error)?;
++            }
+             let (snapshot, key) = tokio::task::spawn_blocking(move || {
+                 let password = NormalizedPassword::confirmed_new(password, confirmation)
+                     .map_err(protocol_error)?;
+@@ -1341,7 +1348,7 @@ impl EncryptedSyncService {
+             .write(
+                 &owner,
+                 &format!("proposal:{}", pending.operation_id),
+-                captured.documents.documents().clone(),
++                self.baseline_payload(&captured.documents),
+             )
+             .await?;
+         self.0
+@@ -1487,8 +1494,7 @@ impl EncryptedSyncService {
+                 .read(&owner, &format!("proposal:{}", pending.operation_id))
+                 .await?
+                 .ok_or_else(|| error("recovery_required"))?;
+-            documents::validate_sync_documents(documents.clone(), receipt.committed_revision)
+-                .map_err(document_error)?;
++            self.validate_baseline(documents.clone(), receipt.committed_revision)?;
+             let baseline = Baseline {
+                 revision: receipt.committed_revision,
+                 vault_id: receipt.vault_id.clone(),
+@@ -1688,13 +1694,84 @@ impl EncryptedSyncService {
+                         .as_ref()
+                         .and_then(|m| m.value().vault_id.as_ref())
+             })
+-            .map(|b| {
+-                documents::validate_sync_documents(b.documents.clone(), b.revision)
+-                    .map_err(document_error)
+-            })
++            .map(|b| self.validate_baseline(b.documents.clone(), b.revision))
+             .transpose()
+     }
+ 
++    fn validate_baseline(
++        &self,
++        set: DocumentSet,
++        revision: Revision,
++    ) -> SyncResult<ValidatedSyncDocuments> {
++        if self.0.data.ios_scoped() {
++            ios_scope::project(&set, revision).map_err(document_error)?;
++            return Ok(ValidatedSyncDocuments { set, revision });
++        }
++        documents::validate_sync_documents(set, revision).map_err(document_error)
++    }
++
++    fn baseline_payload(&self, snapshot: &ValidatedSyncDocuments) -> DocumentSet {
++        if self.0.data.ios_scoped() {
++            return ios_scope::scoped_set(snapshot.documents());
++        }
++        snapshot.documents().clone()
++    }
++
++    fn diff_documents(
++        &self,
++        baseline: Option<&ValidatedSyncDocuments>,
++        captured: &ValidatedSyncDocuments,
++        remote: &ValidatedSyncDocuments,
++    ) -> SyncResult<(documents::MergePreview, ValidatedSyncDocuments)> {
++        if self.0.data.ios_scoped() {
++            let remote_projection =
++                ios_scope::project(remote.documents(), remote.observed_revision())
++                    .map_err(document_error)?;
++            let baseline_projection = baseline
++                .map(|ancestor| {
++                    ios_scope::project(ancestor.documents(), ancestor.observed_revision())
++                })
++                .transpose()
++                .map_err(document_error)?;
++            let local = match &baseline_projection {
++                Some(ancestor) => {
++                    ios_scope::local_for_merge(ancestor, captured).map_err(document_error)?
++                }
++                None => captured.clone(),
++            };
++            let delete_conflicts =
++                baseline.map_or_else(std::collections::BTreeSet::new, |ancestor| {
++                    ios_scope::delete_conflicts(
++                        ancestor.documents(),
++                        captured.documents(),
++                        remote.documents(),
++                    )
++                });
++            let diff = documents::diff_sync_documents_with_delete_conflicts(
++                baseline_projection.as_ref(),
++                &local,
++                &remote_projection,
++                &delete_conflicts,
++            )
++            .map_err(document_error)?;
++            return Ok((diff, local));
++        }
++        let diff =
++            documents::diff_sync_documents(baseline, captured, remote).map_err(document_error)?;
++        Ok((diff, captured.clone()))
++    }
++
++    fn resolve_documents(
++        &self,
++        diff: documents::MergePreview,
++        choices: &[documents::ConflictChoice],
++    ) -> SyncResult<ValidatedSyncDocuments> {
++        if self.0.data.ios_scoped() {
++            return diff.resolve_ios(choices).map_err(document_error);
++        }
++        diff.resolve(choices).map_err(document_error)
++    }
++
+     async fn make_preview(
+         &self,
+         runtime: &mut Runtime,
+@@ -1703,8 +1780,7 @@ impl EncryptedSyncService {
+         let scope = self.active_scope(runtime)?;
+         let local = self.0.data.export(scope.clone()).await?;
+         let baseline = self.baseline_documents(runtime)?;
+-        let merged = documents::diff_sync_documents(baseline.as_ref(), &local.documents, &remote)
+-            .map_err(document_error)?;
++        let (merged, _) = self.diff_documents(baseline.as_ref(), &local.documents, &remote)?;
+         let conflicts = merged
+             .conflicts()
+             .iter()
+@@ -1716,6 +1792,9 @@ impl EncryptedSyncService {
+             .collect();
+         let mut counts = BTreeMap::new();
+         for doc in &remote.documents().documents {
++            if self.0.data.ios_scoped() && !ios_scope::in_scope(doc.kind, &doc.id) {
++                continue;
++            }
+             *counts.entry(wire_name(&doc.kind)).or_insert(0) += 1;
+         }
+         let public = RestorePreview {
+@@ -1829,14 +1908,12 @@ impl EncryptedSyncService {
+                             },
+                         })
+                         .collect();
+-                    documents::diff_sync_documents(
++                    let (diff, _) = self.diff_documents(
+                         preview.baseline.as_ref(),
+                         &preview.local.documents,
+                         &preview.remote,
+-                    )
+-                    .map_err(document_error)?
+-                    .resolve(&choices)
+-                    .map_err(document_error)?
++                    )?;
++                    self.resolve_documents(diff, &choices)?
+                 }
+             };
+             let remote = preview.remote.clone();
+@@ -1856,7 +1933,7 @@ impl EncryptedSyncService {
+             let baseline = Baseline {
+                 revision: remote.observed_revision(),
+                 vault_id: UuidV4::parse(&scope.vault_id).map_err(protocol_error)?,
+-                documents: remote.documents().clone(),
++                documents: self.baseline_payload(&remote),
+             };
+             self.0
+                 .local
+@@ -1947,15 +2024,15 @@ impl EncryptedSyncService {
+         }
+         let scope = self.active_scope(runtime)?;
+         let mut captured = self.0.data.export(scope.clone()).await?;
+-        let merge = documents::diff_sync_documents(baseline.as_ref(), &captured.documents, &remote)
+-            .map_err(document_error)?;
++        let (merge, local) =
++            self.diff_documents(baseline.as_ref(), &captured.documents, &remote)?;
+         if !merge.conflicts().is_empty() {
+             self.make_preview(runtime, remote).await?;
+             return Err(error("conflict"));
+         }
+-        let desired = merge.resolve(&[]).map_err(document_error)?;
++        let desired = self.resolve_documents(merge, &[])?;
+         self.current_account(runtime).await?;
+-        if !same_documents(captured.documents.documents(), desired.documents()) {
++        if !same_documents(local.documents(), desired.documents()) {
+             let context = RestoreContext {
+                 scope: scope.clone(),
+                 operation_id: uuid::Uuid::new_v4().to_string(),
+@@ -1963,14 +2040,18 @@ impl EncryptedSyncService {
+                 local_generation: captured.generation,
+                 target_device: self.0.data.device(),
+             };
+-            captured = self.0.data.restore(desired, context).await?;
++            captured = self.0.data.restore(desired.clone(), context).await?;
+             self.emit_restored(&scope, &captured);
+         }
++        if self.0.data.ios_scoped() {
++            captured.documents =
++                ios_scope::reassemble(&remote, &desired).map_err(document_error)?;
++        }
+         if same_documents(captured.documents.documents(), remote.documents()) {
+             let baseline = Baseline {
+                 revision: remote.observed_revision(),
+                 vault_id: snapshot.vault_id.clone(),
+-                documents: remote.documents().clone(),
++                documents: self.baseline_payload(&remote),
+             };
+             self.0
+                 .local
+@@ -2030,7 +2111,13 @@ impl EncryptedSyncService {
+                 return Err(error("revision_conflict"));
+             }
+             let scope = self.active_scope(&runtime)?;
+-            let captured = self.0.data.export(scope).await?;
++            let mut captured = self.0.data.export(scope).await?;
++            if self.0.data.ios_scoped() {
++                // The scoped local export has no authority over the rest of the vault.
++                captured.documents = self
++                    .decrypt(&runtime, previous.clone(), self.unlocked(&runtime)?)
++                    .await?;
++            }
+             let prior = previous.clone();
+             let content = captured.documents.documents().clone();
+             let (snapshot, key) = tokio::task::spawn_blocking(move || {
+@@ -2116,6 +2203,14 @@ impl EncryptedSyncService {
+             {
+                 return Err(error("revision_conflict"));
+             }
++            if self.0.data.ios_scoped() {
++                let key = self.unlocked(&runtime)?;
++                let snapshot = self.download(&mut runtime).await?;
++                let remote = self.decrypt(&runtime, snapshot, key).await?;
++                if !ios_scope::scoped_only(remote.documents()) {
++                    return Err(error("sync_scope_unavailable"));
++                }
++            }
+             self.retire_reviewed_pending(&mut runtime, None).await?;
+             let metadata = self.metadata(&runtime)?;
+             let connection = runtime
+@@ -2625,6 +2720,20 @@ fn wire_name(value: &impl Serialize) -> String {
+         .unwrap_or_else(|| "unknown".into())
+ }
+ 
++fn validate_remote(
++    set: DocumentSet,
++    revision: Revision,
++    ios_scoped: bool,
++) -> SyncResult<ValidatedSyncDocuments> {
++    if ios_scoped {
++        // The AEAD decoder already checked the wire envelope. Validate the projection
++        // used for local restore and retain the authenticated payload for re-export.
++        ios_scope::project(&set, revision).map_err(document_error)?;
++        return Ok(ValidatedSyncDocuments { set, revision });
++    }
++    documents::validate_sync_documents(set, revision).map_err(document_error)
++}
++
+ fn same_documents(left: &DocumentSet, right: &DocumentSet) -> bool {
+     // Device/time metadata describes an export, not a user edit.
+     left.documents == right.documents && left.tombstones == right.tombstones
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/tests.rs b/crates/openless-core/src/cloud_sync_e2ee/tests.rs
+index df17065..cc1eb27 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/tests.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/tests.rs
-@@ -45,6 +45,7 @@
+@@ -45,6 +45,7 @@ const CLIENT: &str = "Ov23liyv3nEucG7oMHNE";
  struct Vault {
      ordinary: InMemoryCredentialStore,
      secrets: Mutex<HashMap<String, SecretValue>>,
@@ -2644,7 +2301,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/tests.rs b/crates/openless
      deny: AtomicBool,
      deny_remove: AtomicBool,
      deny_write_sync: AtomicBool,
-@@ -54,6 +55,31 @@
+@@ -54,6 +55,31 @@ struct Vault {
      custom_write_release: Arc<tokio::sync::Notify>,
  }
  impl CredentialStore for Vault {
@@ -2676,7 +2333,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/tests.rs b/crates/openless
      fn status(
          &self,
          prefs: UserPreferences,
-@@ -1561,6 +1587,9 @@
+@@ -1561,6 +1587,9 @@ async fn sign_out_with_custom_token_forgets_only_the_custom_token_not_github() {
  #[path = "setup_prompt_tests.rs"]
  mod setup_prompt_tests;
  
@@ -2687,9 +2344,10 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee/tests.rs b/crates/openless
  async fn custom_token_read_failure_never_authenticates_with_github() {
      let server = Server::start().await;
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs
+index d7b6eff..0295dd5 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs
-@@ -12,7 +12,7 @@
+@@ -12,7 +12,7 @@ use super::registry::{
      public_credential_account, public_credential_value_safe, PreferenceClass,
  };
  use super::types::*;
@@ -2698,7 +2356,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs b/crat
  
  pub async fn export_sync_documents(
      source: &dyn SyncDocumentSource,
-@@ -150,16 +150,8 @@
+@@ -150,16 +150,8 @@ pub fn export_snapshot(mut snapshot: ExportSnapshot) -> DocumentResult<ExportedD
          let id = record_id(entry.expose())?;
          documents.push(document(DocumentKind::Corrections, id, entry.into_value()));
      }
@@ -2717,7 +2375,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs b/crat
      }
      for (sort_index, mut entry) in std::mem::take(&mut snapshot.history)
          .into_iter()
-@@ -245,7 +237,7 @@
+@@ -245,7 +237,7 @@ pub fn export_snapshot(mut snapshot: ExportSnapshot) -> DocumentResult<ExportedD
      };
      Ok(ExportedDocuments {
          generation: snapshot.generation,
@@ -2726,7 +2384,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs b/crat
      })
  }
  
-@@ -412,6 +404,18 @@
+@@ -412,6 +404,18 @@ pub fn export_style_packs(
          .collect()
  }
  
@@ -2746,9 +2404,10 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/export.rs b/crat
      LogicalDocument {
          id,
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs
+index 896a425..f7e779c 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs
-@@ -79,7 +79,22 @@
+@@ -79,7 +79,22 @@ impl MergePreview {
          &self.conflicts
      }
  
@@ -2772,7 +2431,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs b/crate
          let mut selected = BTreeMap::new();
          for choice in choices {
              if selected
-@@ -168,7 +183,7 @@
+@@ -168,7 +183,7 @@ impl MergePreview {
              }
          }
          normalize_merged_collection_order(&mut self.source, &self.agreed_tie_order)?;
@@ -2781,7 +2440,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs b/crate
      }
  }
  
-@@ -177,6 +192,15 @@
+@@ -177,6 +192,15 @@ pub fn diff_sync_documents(
      baseline: Option<&ValidatedSyncDocuments>,
      local: &ValidatedSyncDocuments,
      remote: &ValidatedSyncDocuments,
@@ -2797,7 +2456,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs b/crate
  ) -> DocumentResult<MergePreview> {
      let base = baseline.map(|set| units(&set.set));
      let left = units(&local.set);
-@@ -229,7 +253,9 @@
+@@ -229,7 +253,9 @@ pub fn diff_sync_documents(
          if ancestor.is_some() && (local_unit.is_none() || remote_unit.is_none()) {
              return Err(DocumentError::MissingTombstone);
          }
@@ -2808,10 +2467,29 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/merge.rs b/crate
              Some(prefer_tombstone_revision(local_unit, remote_unit))
          } else if baseline.is_none() {
              if local_unit.is_none() {
+diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
+index ea595c9..cb71311 100644
+--- a/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
++++ b/crates/openless-core/src/cloud_sync_e2ee_documents/mod.rs
+@@ -8,7 +8,12 @@ mod restore;
+ mod types;
+ mod validate;
+ 
+-pub use crate::cloud_sync_e2ee_protocol::types::{DocumentKind, Revision};
++pub use crate::cloud_sync_e2ee_protocol::types::{
++    DocumentKind, DocumentSet, LogicalDocument, Revision, SourceDevice, Tombstone,
++};
++pub(crate) use export::style_pack_document;
++pub(crate) use validate::{validate_ios_sync_documents, validate_local_sync_documents};
++pub(crate) use merge::diff_sync_documents_with_delete_conflicts;
+ pub use clipboard::{merge_clipboard, ClipboardText, MAX_CLIPBOARD_RECORDS};
+ pub(crate) use clipboard::{clipboard_document, read_clipboard};
+ pub use export::{
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/restore.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/restore.rs
+index b0db252..0403003 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_documents/restore.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_documents/restore.rs
-@@ -14,7 +14,7 @@
+@@ -14,7 +14,7 @@ use crate::cloud_sync_e2ee_protocol::{
  
  use super::export::export_snapshot;
  use super::types::*;
@@ -2820,7 +2498,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/restore.rs b/cra
  
  pub struct RestorePlan {
      desired: ValidatedSyncDocuments,
-@@ -214,7 +214,7 @@
+@@ -214,7 +214,7 @@ pub async fn apply_sync_restore(
          &plan.context.target_device.id,
      )?;
      after.source_device = plan.context.target_device.clone();
@@ -2829,7 +2507,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/restore.rs b/cra
      lease.preflight(&after).await?;
      let mut journal = Journal {
          schema_version: 1,
-@@ -230,7 +230,8 @@
+@@ -230,7 +230,8 @@ pub async fn apply_sync_restore(
      save_journal(&journal, storage, protector).await?;
      lease.mark_journal_ready(&journal.operation_id)?;
      if replace_and_verify(lease.as_mut(), after).await.is_err() {
@@ -2839,7 +2517,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/restore.rs b/cra
          if replace_and_verify(lease.as_mut(), before).await.is_err() {
              return Err(DocumentError::RecoveryRequired);
          }
-@@ -442,9 +443,9 @@
+@@ -442,9 +443,9 @@ pub async fn recover_sync_restore(
      {
          return Err(DocumentError::RecoveryRequired);
      }
@@ -2852,9 +2530,10 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/restore.rs b/cra
      if let Some(mut receipt) = lease.completed_restore(&journal.operation_id)? {
          // New user mutations may exist after this receipt. Never replay an obsolete image.
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs b/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs
+index ce34af7..5134b2c 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs
-@@ -20,8 +20,31 @@
+@@ -20,8 +20,31 @@ use super::types::*;
  
  /// Input must come from the protocol's duplicate-key/UTF-8/depth checked AEAD decoder.
  pub fn validate_sync_documents(
@@ -2886,7 +2565,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs b/cr
  ) -> DocumentResult<ValidatedSyncDocuments> {
      if set.schema_version != DOCUMENT_SCHEMA_VERSION
          || set
-@@ -62,7 +85,7 @@
+@@ -62,7 +85,7 @@ pub fn validate_sync_documents(
      normalize_collection_order(&mut set)?;
      let mut limit = SizeLimit { bytes: 0 };
      serde_json::to_writer(&mut limit, &set).map_err(|_| DocumentError::PayloadTooLarge)?;
@@ -2895,7 +2574,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs b/cr
      set.documents
          .sort_by(|left, right| (left.kind, &left.id).cmp(&(right.kind, &right.id)));
      set.tombstones
-@@ -711,7 +734,7 @@
+@@ -711,7 +734,7 @@ fn validate_profile(doc: &LogicalDocument) -> DocumentResult<()> {
      Ok(())
  }
  
@@ -2904,7 +2583,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs b/cr
      let mut channels = BTreeMap::new();
      let mut credentials = BTreeSet::new();
      let mut active = BTreeSet::new();
-@@ -740,7 +763,7 @@
+@@ -740,7 +763,7 @@ fn validate_references(set: &DocumentSet) -> DocumentResult<()> {
                  ) =>
              {
                  let id = doc.value.as_str().ok_or(DocumentError::InvalidReference)?;
@@ -2913,7 +2592,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs b/cr
                      return Err(DocumentError::InvalidReference);
                  }
              }
-@@ -765,7 +788,9 @@
+@@ -765,7 +788,9 @@ fn validate_references(set: &DocumentSet) -> DocumentResult<()> {
  pub(crate) fn validate_scope(scope: &SyncScope) -> DocumentResult<()> {
      let origin =
          url::Url::parse(&scope.service_origin).map_err(|_| DocumentError::InvalidDocument)?;
@@ -2925,7 +2604,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_documents/validate.rs b/cr
          || !origin.username().is_empty()
          || origin.password().is_some()
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/capture.rs b/crates/openless-core/src/cloud_sync_e2ee_store/capture.rs
-index d0c21ac49b459d2bb4b04de46595c317ed75aa2d..46bf1b0e995c2f8fdc47ebef71caae8e1b266bd6 100644
+index d0c21ac..46bf1b0 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_store/capture.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_store/capture.rs
 @@ -55,7 +55,7 @@ impl CoreSyncStore {
@@ -2956,9 +2635,10 @@ index d0c21ac49b459d2bb4b04de46595c317ed75aa2d..46bf1b0e995c2f8fdc47ebef71caae8e
              scope,
              self.inner.extensions.read_scope(scope.clone()).await?,
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/mod.rs b/crates/openless-core/src/cloud_sync_e2ee_store/mod.rs
+index fad18c9..b9a05fb 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_store/mod.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_store/mod.rs
-@@ -107,6 +107,11 @@
+@@ -107,6 +107,11 @@ impl CoreSyncStore {
      pub fn device(&self) -> SourceDevice {
          self.inner.device.clone()
      }
@@ -2970,7 +2650,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/mod.rs b/crates/open
      pub fn custom_server_origin(&self) -> Option<String> {
          self.inner
              .repositories
-@@ -266,7 +271,7 @@
+@@ -266,7 +271,7 @@ impl CoreSyncStore {
      ) -> DocumentResult<ExportedDocuments> {
          self.validate_local_scope(&context.scope)?;
          let scope = context.scope.clone();
@@ -2980,9 +2660,10 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/mod.rs b/crates/open
              .with_android_revision(android_revision);
          let store = self.clone();
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/native.rs b/crates/openless-core/src/cloud_sync_e2ee_store/native.rs
+index 39f407e..ae3fa08 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_store/native.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_store/native.rs
-@@ -43,6 +43,7 @@
+@@ -43,6 +43,7 @@ fn ordered<T: DeserializeOwned>(
  
  pub(super) fn canonicalize_native_documents(
      desired: ValidatedSyncDocuments,
@@ -2990,7 +2671,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/native.rs b/crates/o
  ) -> DocumentResult<ValidatedSyncDocuments> {
      let mut set = desired.documents().clone();
      for doc in &mut set.documents {
-@@ -83,6 +84,9 @@
+@@ -83,6 +84,9 @@ pub(super) fn canonicalize_native_documents(
          doc.value = canonical;
      }
      project_native_configuration(&mut set)?;
@@ -3001,7 +2682,7 @@ diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/native.rs b/crates/o
  }
  
 diff --git a/crates/openless-core/src/cloud_sync_e2ee_store/tests.rs b/crates/openless-core/src/cloud_sync_e2ee_store/tests.rs
-index bb82d7a9fe2745fca53a8dddd94ebe5a2136ba76..2730c0d7ae5bada51c09d3f5ea1f5a1119e552d1 100644
+index bb82d7a..2730c0d 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee_store/tests.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee_store/tests.rs
 @@ -685,7 +685,8 @@ async fn complete_native_restore_keeps_all_history_order_unknown_preferences_and
@@ -3024,3 +2705,307 @@ index bb82d7a9fe2745fca53a8dddd94ebe5a2136ba76..2730c0d7ae5bada51c09d3f5ea1f5a11
      let result = fixture
          .store
          .restore_scope(desired.clone(), fixture.context(&before))
+diff --git a/crates/openless-core/src/dictation_context.rs b/crates/openless-core/src/dictation_context.rs
+index 8b6e428..93ddd64 100644
+--- a/crates/openless-core/src/dictation_context.rs
++++ b/crates/openless-core/src/dictation_context.rs
+@@ -68,6 +68,9 @@ pub enum DictationOutputTarget {
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct DictationStartOptions {
+     pub translation_requested: bool,
++    /// Configured target for this session only; None uses the legacy selected target.
++    /// Selecting a target does not request translation or enable any provider.
++    pub translation_target_language: Option<String>,
+     pub audio_source: DictationAudioSource,
+     pub insert_text: bool,
+     /// The host commits the returned text itself, outside Core's TextInserter.
+@@ -87,6 +90,7 @@ impl Default for DictationStartOptions {
+     fn default() -> Self {
+         Self {
+             translation_requested: false,
++            translation_target_language: None,
+             audio_source: DictationAudioSource::Microphone,
+             insert_text: true,
+             external_insertion: false,
+@@ -215,6 +219,8 @@ pub struct DictationPolishContext {
+     pub hotwords: Vec<String>,
+     pub working_languages: Vec<String>,
+     pub translation_target_language: String,
++    /// True when the start options explicitly selected the snapshotted target.
++    pub translation_target_explicit: bool,
+     pub translation_active: bool,
+     pub edit_plan_input: bool,
+     /// Selected text uses its own prompt envelope, separate from voice transcripts.
+@@ -357,8 +363,12 @@ impl DictationContext {
+             omni,
+         } = providers;
+         let hotwords = normalize_hotwords(hotwords);
+-        let translation_target_language =
+-            preferences.translation_target_language.trim().to_string();
++        let translation_target = options
++            .translation_target_language
++            .as_deref()
++            .unwrap_or(&preferences.translation_target_language);
++        let translation_target_language = crate::language_catalog::native_language_name(translation_target)
++            .unwrap_or_else(|| translation_target.trim().to_owned());
+         let translation_active = translation_effective(
+             options.translation_requested,
+             &translation_target_language,
+@@ -493,6 +503,7 @@ impl DictationContext {
+                 hotwords,
+                 working_languages: preferences.working_languages.clone(),
+                 translation_target_language,
++                translation_target_explicit: options.translation_target_language.is_some(),
+                 translation_active,
+                 edit_plan_input: false,
+                 selection_input: false,
+@@ -1225,6 +1236,56 @@ mod tests {
+         assert_eq!(local_asr_fallback(&no_model, &cloud_asr(), true), None);
+     }
+ 
++    #[test]
++    fn explicit_translation_target_preserves_working_language_suppression_and_raw_mode() {
++        let preferences = UserPreferences {
++            default_mode: PolishMode::Raw,
++            working_languages: vec!["English".into()],
++            translation_target_language: "日本語".into(),
++            ..Default::default()
++        };
++        let capture = |requested, target| {
++            DictationContext::capture(
++                &preferences,
++                &builtin_style_pack_for_mode(PolishMode::Raw),
++                DictationProviderInvocations::new(
++                    ProviderInvocation::for_provider("local-qwen3"),
++                    ProviderInvocation::for_provider("original-llm"),
++                    ProviderInvocation::for_provider("original-omni"),
++                ),
++                vec![],
++                vec![],
++                &DictationStartOptions {
++                    translation_requested: requested,
++                    translation_target_language: target,
++                    ..Default::default()
++                },
++            )
++        };
++        let suppressed = capture(true, Some("en".into()));
++        assert_eq!(suppressed.polish.translation_target_language, "English");
++        assert!(suppressed.polish.translation_target_explicit);
++        assert!(!suppressed.polish.translation_active);
++        assert!(!suppressed.uses_llm_polisher());
++        assert!(
++            !suppressed
++                .with_translation_requested(true)
++                .polish
++                .translation_active
++        );
++        let selected_only = capture(false, Some("ja".into()));
++        assert!(!selected_only.uses_llm_polisher());
++        let translated = capture(true, Some("ja".into()));
++        assert!(translated.polish.translation_active);
++        assert!(translated.uses_llm_polisher());
++        assert_eq!(translated.asr.provider_id, "local-qwen3");
++        assert_eq!(translated.llm.provider_id, "original-llm");
++        let legacy = capture(true, None);
++        assert!(!legacy.polish.translation_target_explicit);
++        assert_eq!(legacy.polish.translation_target_language, "日本語");
++        assert!(legacy.polish.translation_active);
++    }
++
+     #[test]
+     fn selection_polish_uses_the_selected_text_envelope() {
+         let mut context = DictationContext::default();
+diff --git a/crates/openless-core/src/dictation_engine.rs b/crates/openless-core/src/dictation_engine.rs
+index 38241fb..ed862b8 100644
+--- a/crates/openless-core/src/dictation_engine.rs
++++ b/crates/openless-core/src/dictation_engine.rs
+@@ -1069,6 +1069,7 @@ impl DictationEngine for PipelineDictationEngine {
+             let skips_polish_for_short_text = context.skips_polish_for_short_text(&transcript.text);
+             // Optional polish may be skipped after fallback; an explicit translation is still required.
+             let translation_active = context.polish.translation_active;
++            let require_translation = translation_active && context.polish.translation_target_explicit;
+             let uses_polisher = context.uses_llm_polisher()
+                 && !transcript.text.trim().is_empty()
+                 && !skips_polish_for_short_text
+@@ -1149,6 +1150,12 @@ impl DictationEngine for PipelineDictationEngine {
+                 // A second boundary also protects hosts using a different
+                 // TextPolisher implementation or a non-streaming transport.
+                 let output = output.and_then(|candidate| {
++                    if require_translation && candidate.text.trim().is_empty() {
++                        return Err(BackendError::new(
++                            BackendErrorCode::Provider,
++                            "translation returned empty text",
++                        ));
++                    }
+                     if guarded_output {
+                         crate::polish_guard::OutputGuard::validate(
+                             &transcript.text,
+@@ -1161,7 +1168,7 @@ impl DictationEngine for PipelineDictationEngine {
+                 });
+                 let result = match output {
+                     Ok(text) => (text, false),
+-                    Err(error) if crate::polish_guard::is_rejection(&error) => {
++                    Err(error) if !require_translation && crate::polish_guard::is_rejection(&error) => {
+                         log::warn!(
+                             "[polish-guard] fallback=asr input_chars={} details={:?}",
+                             transcript.text.chars().count(),
+@@ -1174,7 +1181,7 @@ impl DictationEngine for PipelineDictationEngine {
+                     }
+                     // Offline after local recognition: the raw transcript is the
+                     // expected output. A rejected key or quota is still reported.
+-                    Err(error) if can_fallback_to_raw(policy, &error) => (
++                    Err(error) if !require_translation && can_fallback_to_raw(policy, &error) => (
+                         crate::ports::PolishOutput::text(transcript.text.clone()),
+                         !(local_asr_used && error.retryable && !translation_active),
+                     ),
+@@ -4114,6 +4121,37 @@ mod tests {
+         assert_eq!(result.polished_text, "raw text");
+     }
+ 
++    #[tokio::test]
++    async fn requested_translation_failure_never_becomes_successful_source_text() {
++        for output in [
++            Err(BackendError::new(
++                BackendErrorCode::Provider,
++                "fixture HTTP 500",
++            )),
++            Ok(crate::ports::PolishOutput::text("   ")),
++        ] {
++            let fixture = fixture_engine(false, output, None, None);
++            let id = SessionId::new();
++            let mut context = DictationContext::default();
++            context.polish.translation_active = true;
++            context.polish.translation_target_language = "English".into();
++            context.polish.translation_target_explicit = true;
++            fixture
++                .engine
++                .start(id, Arc::new(context), fixture.progress.clone())
++                .await
++                .unwrap();
++            let failure = fixture
++                .engine
++                .finish(id, fixture.progress.clone())
++                .await
++                .unwrap_err();
++            assert_eq!(failure.error.code, BackendErrorCode::Provider);
++            assert_eq!(failure.raw_text.as_deref(), Some("raw text"));
++            assert!(fixture.engine.sessions.lock().unwrap().is_empty());
++        }
++    }
++
+     #[tokio::test]
+     async fn voice_activation_commands_are_cleaned_before_correction_and_polishing() {
+         use crate::testing::{
+diff --git a/crates/openless-core/src/ports.rs b/crates/openless-core/src/ports.rs
+index 543219c..0522d1b 100644
+--- a/crates/openless-core/src/ports.rs
++++ b/crates/openless-core/src/ports.rs
+@@ -822,6 +822,15 @@ impl<T: DictationEngine + ?Sized> PreparedTranscription for DeferredDictationPre
+ }
+ 
+ pub trait TextPolisher: Send + Sync {
++    /// Freeze request credentials/options for a delayed operation without provider network I/O.
++    /// Adapters with no mutable request configuration may keep their runtime.
++    fn prepare(
++        &self,
++        _context: Arc<DictationContext>,
++    ) -> BoxFuture<'static, Result<Option<Arc<dyn TextPolisher>>, BackendError>> {
++        Box::pin(async { Ok(None) })
++    }
++
+     fn polish(
+         &self,
+         session_id: SessionId,
+diff --git a/crates/openless-core/src/preferences.rs b/crates/openless-core/src/preferences.rs
+index a76f075..3c64c6a 100644
+--- a/crates/openless-core/src/preferences.rs
++++ b/crates/openless-core/src/preferences.rs
+@@ -13,7 +13,10 @@ fn persistence_error(operation: impl Into<String>) -> BackendError {
+     BackendError::new(BackendErrorCode::Persistence, operation)
+ }
+ 
+-fn read_preferences(path: &Path) -> Result<UserPreferences, BackendError> {
++fn read_preferences(
++    path: &Path,
++    persist_streaming_migration: bool,
++) -> Result<UserPreferences, BackendError> {
+     let read_only = crate::cloud_sync_e2ee_store::gate::recovery_pending_for_path(path);
+     if !path.exists() {
+         return Ok(UserPreferences::default());
+@@ -69,7 +72,7 @@ fn read_preferences(path: &Path) -> Result<UserPreferences, BackendError> {
+                 .and_then(|flag| flag.as_bool())
+         })
+         .unwrap_or(false);
+-    if !streaming_default_migrated && !read_only {
++    if persist_streaming_migration && !streaming_default_migrated && !read_only {
+         match preferences_json_preserving_unknown(path, &preferences)
+             .and_then(|value| {
+                 serde_json::to_vec_pretty(&value)
+@@ -208,17 +211,24 @@ pub struct PreferencesStore {
+ impl PreferencesStore {
+     /// Opens a preferences document at a host-selected path.
+     pub fn open(path: impl Into<PathBuf>) -> Result<Self, BackendError> {
++        Self::open_with_streaming_migration(path, true)
++    }
++
++    pub(crate) fn open_with_streaming_migration(
++        path: impl Into<PathBuf>,
++        persist_streaming_migration: bool,
++    ) -> Result<Self, BackendError> {
+         let path = path.into();
+         if path.as_os_str().is_empty() {
+             return Err(persistence_error("preferences path is empty"));
+         }
+         let preferences = if crate::cloud_sync_e2ee_store::gate::recovery_pending_for_path(&path) {
+-            read_preferences(&path)?
++            read_preferences(&path, persist_streaming_migration)?
+         } else {
+             crate::cloud_sync_e2ee_store::gate::with_registered_mutation(
+                 &path,
+                 crate::cloud_sync_e2ee_store::gate::ChangeOrigin::User,
+-                || read_preferences(&path),
++                || read_preferences(&path, persist_streaming_migration),
+             )?
+         };
+         Ok(Self {
+@@ -409,7 +419,7 @@ mod tests {
+         )
+         .expect("write legacy preferences");
+ 
+-        let preferences = read_preferences(&path).expect("read preferences");
++        let preferences = read_preferences(&path, true).expect("read preferences");
+         assert!(preferences.streaming_insert);
+         assert!(preferences.streaming_insert_default_migrated);
+ 
+@@ -431,7 +441,7 @@ mod tests {
+         }"#;
+         fs::write(&path, original).expect("write corrupt preferences");
+ 
+-        let preferences = read_preferences(&path).expect("salvage preferences");
++        let preferences = read_preferences(&path, true).expect("salvage preferences");
+         assert_eq!(preferences.active_asr_provider, "preserved-provider");
+ 
+         let backups = fs::read_dir(&directory)
+diff --git a/crates/openless-core/src/provider_registry.rs b/crates/openless-core/src/provider_registry.rs
+index 48e90d8..a2436a7 100644
+--- a/crates/openless-core/src/provider_registry.rs
++++ b/crates/openless-core/src/provider_registry.rs
+@@ -136,6 +136,17 @@ impl TextPolisherRouter {
+ }
+ 
+ impl TextPolisher for TextPolisherRouter {
++    fn prepare(
++        &self,
++        context: Arc<DictationContext>,
++    ) -> BoxFuture<'static, Result<Option<Arc<dyn TextPolisher>>, BackendError>> {
++        let provider = match self.resolve(&context.llm.provider_type) {
++            Ok(provider) => provider,
++            Err(error) => return Box::pin(async move { Err(error) }),
++        };
++        Box::pin(async move { Ok(Some(provider.prepare(context).await?.unwrap_or(provider))) })
++    }
++
+     fn polish(
+         &self,
+         session_id: SessionId,

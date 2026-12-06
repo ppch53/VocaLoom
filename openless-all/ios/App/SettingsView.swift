@@ -590,7 +590,7 @@ private struct PrivacyView: View {
           .font(.footnote).foregroundStyle(.secondary)
       }
       Section("输入与文字") {
-        Label("不自动读写剪贴板", systemImage: "doc.on.clipboard")
+        Label("默认不自动读取剪贴板，可在设置中按需开启", systemImage: "doc.on.clipboard")
         Label("键盘不联网，不上传输入内容", systemImage: "keyboard")
         Text("录音与请求处理的文字会发送给你在云端服务与模型中选择的提供商。历史保存在本机；点击“复制”才写入剪贴板。")
           .font(.footnote).foregroundStyle(.secondary)

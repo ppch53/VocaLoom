@@ -160,12 +160,6 @@
       ],
       "translationSource": "Native iOS translation"
     },
-    "不自动读写剪贴板": {
-      "callsites": [
-        "App/SettingsView.swift:484"
-      ],
-      "translationSource": "Native iOS translation"
-    },
     "中文语音输入": {
       "callsites": [
         "Keyboard/KeyboardViewController.swift:907"
@@ -7496,6 +7490,12 @@
     "剪贴板原文可能包含密钥和验证码。开启后，会使用同步口令加密文本并同步至已连接的设备。": {
       "callsites": [
         "App/SettingsView.swift:206"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "默认不自动读取剪贴板，可在设置中按需开启": {
+      "callsites": [
+        "App/SettingsView.swift:593"
       ],
       "translationSource": "Native iOS translation"
     }
