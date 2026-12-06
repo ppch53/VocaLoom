@@ -11,9 +11,24 @@ targets:
       path: Config/App-Info.plist
       properties:
         NSSupportsLiveActivities: true
+        OLKeyboardKeychainAccessGroup: "$(AppIdentifierPrefix)$(OL_BUNDLE_ID).dictation"
+    entitlements:
+      properties:
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
+          - "$(AppIdentifierPrefix)$(OL_BUNDLE_ID).dictation"
     dependencies:
       - target: VocaLoomRecordingWidget
         embed: true
+  VocaLoomKeyboard:
+    info:
+      properties:
+        OLKeyboardKeychainAccessGroup: "$(AppIdentifierPrefix)$(OL_BUNDLE_ID).dictation"
+    entitlements:
+      properties:
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"
+          - "$(AppIdentifierPrefix)$(OL_BUNDLE_ID).dictation"
   VocaLoomRecordingWidget:
     type: app-extension
     platform: iOS

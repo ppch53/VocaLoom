@@ -1,3 +1,13 @@
 include:
   - project-common.yml
 name: VocaLoomSideStore
+targets:
+  # A re-signed build shares credentials through its provisioned App Group.
+  VocaLoom:
+    entitlements:
+      path: Config/App-SideStore.entitlements
+  VocaLoomKeyboard:
+    info:
+      path: Config/Keyboard-SideStore-Info.plist
+    entitlements:
+      path: Config/Keyboard-SideStore.entitlements

@@ -19,6 +19,7 @@ mod account_sync;
 mod control;
 mod credentials;
 mod library;
+mod keyboard_dictation;
 mod vocabulary_bridge;
 mod recording_maintenance;
 mod recordings;
@@ -350,6 +351,7 @@ enum Command {
         client: Uuid,
     },
     History,
+    RefreshAccountIdentity,
     ClearHistory,
     ClearSceneContext,
     ClearReturnLearning,
@@ -449,6 +451,14 @@ impl Host {
             Command::Start { client, insert, intent, context } => self.start_voice(client, insert, intent, context)?,
             Command::ClearReturnLearning => self.return_learning.lock().unwrap().begin(None),
             Command::ClearSceneContext => self.scene_history.lock().unwrap().clear(),
+            Command::RefreshAccountIdentity => {
+                let owner = self.clone();
+                self.executor.spawn(async move {
+                    if matches!(owner.account_sync.revalidate().await, Ok(true)) {
+                        owner.broker.emit(json!({"kind":"accountIdentityChanged"}));
+                    }
+                });
+            }
             Command::Stop { client } => self.stop_voice(client)?,
             Command::Cancel { client } => self.cancel_voice(client)?,
             Command::History => {
@@ -580,6 +590,7 @@ fn create_with_marketplace(
         })?;
     }
     let github_client_id = marketplace.github_client_id.clone();
+    let github_user_url = marketplace.github_user_url.to_string();
     let service_origin = option_env!("VOCALOOM_DEFAULT_SYNC_ORIGIN")
         .map(str::trim)
         .filter(|origin| !origin.is_empty())
@@ -678,7 +689,7 @@ fn create_with_marketplace(
     control::forward_previews(&backend, broker.clone(), runtime.handle());
     let owner = Arc::new(Host {
         account_sync: account_sync::AccountSync::new(backend.services().marketplace.clone(), credentials)
-            .with_scoped_backend(backend.clone(), github_client_id),
+            .with_scoped_backend(backend.clone(), github_client_id, github_user_url, translation_directory.clone()),
         backend,
         broker,
         admission: Mutex::new(None),

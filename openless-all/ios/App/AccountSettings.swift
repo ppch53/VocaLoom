@@ -143,7 +143,7 @@ final class AccountSettings: ObservableObject {
         syncStatus = try decoder.decode(ScopedSyncStatus.self, from: bytes)
         if command == "applyRestore" { syncPreview = nil }
         syncStep = nil
-        if command == "configureServer" || command == "useDefaultServer" {
+        if ["configureServer", "useDefaultServer", "setKeyboardHistorySync", "initialize", "unlock", "recover"].contains(command) {
           status = try decodeStatus(await call("status", id: id))
           syncStatus = status?.sync.status
         }

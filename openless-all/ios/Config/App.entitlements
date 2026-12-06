@@ -6,5 +6,10 @@
 	<array>
 		<string>$(OL_APP_GROUP)</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<string>$(AppIdentifierPrefix)$(OL_BUNDLE_ID).dictation</string>
+	</array>
 </dict>
 </plist>

@@ -32,6 +32,8 @@ public final class Mailbox: @unchecked Sendable {
             payload BLOB NOT NULL, consumed INTEGER NOT NULL DEFAULT 0, deadline REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS insertions (
             id TEXT PRIMARY KEY, payload BLOB NOT NULL, state TEXT NOT NULL, created REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS keyboard_dictation_history (
+            id TEXT PRIMARY KEY, payload BLOB NOT NULL, created REAL NOT NULL, developer_mode INTEGER NOT NULL);
         """)
     } catch {
       sqlite3_close(db)
@@ -245,6 +247,55 @@ public final class Mailbox: @unchecked Sendable {
   public func discardInsertion(_ id: UUID) throws {
     try locked {
       let stmt = try prepare("DELETE FROM insertions WHERE id=?")
+      defer { sqlite3_finalize(stmt) }
+      bind(id.uuidString, to: stmt, at: 1)
+      try done(stmt)
+    }
+  }
+
+  public func enqueueKeyboardHistory(_ record: KeyboardDictationHistory) throws {
+    guard record.isValid else { throw ContractError.invalidTransition }
+    let payload = try SharedContract.encode(record)
+    try transaction {
+      let stmt = try prepare("""
+        INSERT OR IGNORE INTO keyboard_dictation_history(id,payload,created,developer_mode) SELECT ?,?,?,?
+        WHERE (SELECT count(*) FROM keyboard_dictation_history)<128
+        """)
+      defer { sqlite3_finalize(stmt) }
+      bind(record.id.uuidString, to: stmt, at: 1)
+      bind(payload, to: stmt, at: 2)
+      sqlite3_bind_double(stmt, 3, record.createdAt.timeIntervalSince1970)
+      sqlite3_bind_int(stmt, 4, record.developerMode ? 1 : 0)
+      try done(stmt)
+      if sqlite3_changes(db) == 0 {
+        let existing = try prepare("SELECT 1 FROM keyboard_dictation_history WHERE id=?")
+        defer { sqlite3_finalize(existing) }
+        bind(record.id.uuidString, to: existing, at: 1)
+        guard sqlite3_step(existing) == SQLITE_ROW else { throw ContractError.database("history-queue-full") }
+      }
+    }
+  }
+
+  public func pendingKeyboardHistory(developerMode: Bool = false) throws -> [KeyboardDictationHistory] {
+    try locked {
+      let stmt = try prepare("""
+        SELECT payload FROM keyboard_dictation_history WHERE developer_mode=? ORDER BY created,id LIMIT 16
+        """)
+      defer { sqlite3_finalize(stmt) }
+      sqlite3_bind_int(stmt, 1, developerMode ? 1 : 0)
+      var records: [KeyboardDictationHistory] = []
+      while true {
+        let result = sqlite3_step(stmt)
+        if result == SQLITE_DONE { return records }
+        guard result == SQLITE_ROW else { throw ContractError.database("history-queue-read") }
+        records.append(try SharedContract.decode(KeyboardDictationHistory.self, from: blob(stmt, column: 0)))
+      }
+    }
+  }
+
+  public func acknowledgeKeyboardHistory(_ id: UUID) throws {
+    try locked {
+      let stmt = try prepare("DELETE FROM keyboard_dictation_history WHERE id=?")
       defer { sqlite3_finalize(stmt) }
       bind(id.uuidString, to: stmt, at: 1)
       try done(stmt)

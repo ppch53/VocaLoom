@@ -1,6 +1,7 @@
 //! Marketplace sign-in and scoped encrypted sync with default or custom authentication.
 
 use std::{
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -12,8 +13,10 @@ use openless_core::{
     BackendError, BackendErrorCode, CredentialStore, OpenLessBackend,
     MARKETPLACE_GITHUB_TOKEN_ACCOUNT,
 };
-use serde::Deserialize;
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -93,20 +96,21 @@ enum AccountSyncCommand {
         #[serde(default)]
         enabled: bool,
     },
+    SetKeyboardHistorySync { enabled: bool },
 }
 
 struct ActiveFlow {
     id: String,
     expires_at: Instant,
 }
+#[derive(Deserialize, Serialize)]
 struct VerifiedLogin {
     login: String,
-    token: SecretValue,
+    token_digest: String,
 }
 #[derive(Default)]
 struct State {
     flow: Option<ActiveFlow>,
-    verified: Option<VerifiedLogin>,
 }
 
 pub(crate) struct AccountSync {
@@ -115,8 +119,11 @@ pub(crate) struct AccountSync {
     // Serialize begin/poll/cancel/logout through credential persistence. A late
     // poll cannot publish or re-save a token after a successful sign-out.
     state: Mutex<State>,
+    identity_check: Mutex<()>,
     backend: Option<Arc<OpenLessBackend>>,
     github_client_id: String,
+    github_user_url: String,
+    sync_directory: Option<PathBuf>,
 }
 
 fn failure(code: BackendErrorCode, reason: &'static str) -> BackendError {
@@ -137,6 +144,13 @@ fn token_key() -> Result<CredentialKey, BackendError> {
         None,
         MARKETPLACE_GITHUB_TOKEN_ACCOUNT,
     )
+}
+fn login_key() -> Result<CredentialKey, BackendError> {
+    CredentialKey::new(CredentialNamespace::Marketplace, None, "github.verified_login.v1")
+}
+
+fn token_digest(token: &SecretValue) -> String {
+    format!("{:x}", Sha256::digest(token.expose_secret().as_bytes()))
 }
 fn session_id(value: &str) -> Result<(), BackendError> {
     let parsed = Uuid::parse_str(value).map_err(|_| invalid())?;
@@ -162,8 +176,11 @@ impl AccountSync {
             marketplace,
             credentials,
             state: Mutex::new(State::default()),
+            identity_check: Mutex::new(()),
             backend: None,
             github_client_id: String::new(),
+            github_user_url: "https://api.github.com/user".into(),
+            sync_directory: None,
         }
     }
 
@@ -171,9 +188,13 @@ impl AccountSync {
         mut self,
         backend: Arc<OpenLessBackend>,
         github_client_id: String,
+        github_user_url: String,
+        sync_directory: PathBuf,
     ) -> Self {
         self.backend = Some(backend);
         self.github_client_id = github_client_id;
+        self.github_user_url = github_user_url;
+        self.sync_directory = Some(sync_directory);
         self
     }
 
@@ -283,37 +304,112 @@ impl AccountSync {
             AccountSyncCommand::SetEnabled { enabled } => {
                 backend.cloud_sync_e2ee_set_enabled(enabled).await?
             }
+            AccountSyncCommand::SetKeyboardHistorySync { enabled } => {
+                let directory = self.sync_directory.as_deref().ok_or_else(invalid)?;
+                let status = backend.cloud_sync_e2ee_status()?;
+                crate::mobile_sync_intent::set_keyboard_history(directory, &status, enabled)?;
+                status
+            }
             _ => return Err(invalid()),
         };
         serde_json::to_value(status).map_err(|_| invalid())
     }
 
-    async fn status(&self, state: &mut State) -> Result<Value, BackendError> {
+    async fn local_token(&self) -> Result<Option<SecretValue>, BackendError> {
         let present = self
             .marketplace
             .auth_status()
             .await
             .map_err(auth_failed)?
             .signed_in;
-        let token = if present {
+        if present {
             self.credentials
                 .read(token_key()?)
                 .await
-                .map_err(auth_failed)?
+                .map(|token| token.filter(|value| !value.expose_secret().trim().is_empty()))
+                .map_err(auth_failed)
         } else {
-            None
-        };
-        if state
-            .verified
-            .as_ref()
-            .is_some_and(|verified| token.as_ref() != Some(&verified.token))
-        {
-            state.verified = None;
+            Ok(None)
         }
-        let (auth, account, identity) = match &state.verified {
-            Some(verified) => (
+    }
+
+    async fn stored_login(&self, token: &SecretValue) -> Result<Option<String>, BackendError> {
+        let stored = self.credentials.read(login_key()?).await.map_err(auth_failed)?;
+        Ok(stored
+            .and_then(|value| serde_json::from_str::<VerifiedLogin>(value.expose_secret()).ok())
+            .filter(|value| valid_login(&value.login) && value.token_digest == token_digest(token))
+            .map(|value| value.login))
+    }
+
+    async fn save_login(&self, token: &SecretValue, login: String) -> Result<(), BackendError> {
+        let value = VerifiedLogin { login, token_digest: token_digest(token) };
+        let encoded = serde_json::to_string(&value).map_err(|_| invalid())?;
+        self.credentials.write(login_key()?, SecretValue::new(encoded)).await.map_err(auth_failed)
+    }
+
+    /// An offline, rate-limited or unavailable GitHub response never invalidates
+    /// the local display identity. Compare the token again after the network wait.
+    pub(crate) async fn revalidate(&self) -> Result<bool, BackendError> {
+        self.revalidate_at(&self.github_user_url).await
+    }
+
+    pub(super) async fn revalidate_at(&self, endpoint: &str) -> Result<bool, BackendError> {
+        let Ok(_check) = self.identity_check.try_lock() else { return Ok(false) };
+        let token = {
+            let state = self.state.lock().await;
+            if state.flow.is_some() { return Ok(false) }
+            let Some(token) = self.local_token().await? else { return Ok(false) };
+            token
+        };
+        let Ok(response) = openless_core::net::credential_http_for_url(endpoint)
+            .get(endpoint)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "VocaLoom-iOS")
+            .timeout(Duration::from_secs(8))
+            .bearer_auth(token.expose_secret())
+            .send().await else { return Ok(false) };
+        let revoked = response.status().as_u16() == 401;
+        let login = if revoked {
+            None
+        } else {
+            if !response.status().is_success() { return Ok(false) }
+            let mut stream = response.bytes_stream();
+            let mut bytes = Vec::new();
+            while let Some(chunk) = stream.next().await {
+                let Ok(chunk) = chunk else { return Ok(false) };
+                if bytes.len() + chunk.len() > 16 * 1024 { return Ok(false) }
+                bytes.extend_from_slice(&chunk);
+            }
+            #[derive(Deserialize)]
+            struct Profile { login: String }
+            let Ok(profile) = serde_json::from_slice::<Profile>(&bytes) else { return Ok(false) };
+            if !valid_login(&profile.login) { return Ok(false) }
+            Some(profile.login)
+        };
+        let state = self.state.lock().await;
+        if state.flow.is_some() || self.local_token().await?.as_ref() != Some(&token) {
+            return Ok(false);
+        }
+        if let Some(login) = login {
+            if self.stored_login(&token).await?.as_ref() == Some(&login) { return Ok(false) }
+            self.save_login(&token, login).await?;
+        } else {
+            self.marketplace.logout().await.map_err(auth_failed)?;
+            self.credentials.remove(login_key()?).await.map_err(auth_failed)?;
+        }
+        Ok(true)
+    }
+
+    async fn status(&self) -> Result<Value, BackendError> {
+        let token = self.local_token().await?;
+        let login = match &token {
+            Some(token) => self.stored_login(token).await?,
+            None => None,
+        };
+        let (auth, account, identity) = match login {
+            Some(login) => (
                 "signed_in",
-                json!({"githubID":null,"login":verified.login}),
+                json!({"githubID":null,"login":login}),
                 "verified_login_only",
             ),
             None if token.is_some() => ("unverified", Value::Null, "unresolved"),
@@ -325,11 +421,17 @@ impl AccountSync {
         let available = sync_status.is_some() && (origin.is_some() || token.is_some());
         let reason = if sync_status.is_none() { Some("sync_scope_unavailable") }
             else if !available { Some("sign_in_required") } else { None };
+        let mut allowed_documents = vec!["confirmedVocabulary", "modeStyleReferences"];
+        if let (Some(directory), Some(status)) = (self.sync_directory.as_deref(), sync_status.as_ref()) {
+            if crate::mobile_sync_intent::keyboard_history_enabled(directory, status) {
+                allowed_documents.push("keyboardHistory");
+            }
+        }
         Ok(json!({
             "schemaVersion":1,"authState":auth,"account":account,"identityState":identity,
             "capabilities":null,
             "sync":{"available":available,"reason":reason,
-                "allowedDocuments":["confirmedVocabulary","modeStyleReferences"],
+                "allowedDocuments":allowed_documents,
                 "origin":origin,"status":sync_status}
         }))
     }
@@ -349,7 +451,7 @@ impl AccountSync {
         }
         let mut state = self.state.lock().await;
         match command {
-            AccountSyncCommand::Status {} => self.status(&mut state).await,
+            AccountSyncCommand::Status {} => self.status().await,
             AccountSyncCommand::BeginSignIn {} => {
                 state.flow = None;
                 self.marketplace
@@ -420,7 +522,6 @@ impl AccountSync {
                     OAuthPollResult::SlowDown => Ok(json!({"status":"pending","slowDown":true})),
                     OAuthPollResult::Authorized { login } => {
                         state.flow = None;
-                        state.verified = None;
                         if !valid_login(&login) {
                             self.marketplace.logout().await.map_err(auth_failed)?;
                             return Err(failure(
@@ -436,8 +537,8 @@ impl AccountSync {
                             .ok_or_else(|| {
                                 failure(BackendErrorCode::InvalidState, "account_auth_failed")
                             })?;
-                        state.verified = Some(VerifiedLogin { login, token });
-                        Ok(json!({"status":"signed_in","state":self.status(&mut state).await?}))
+                        self.save_login(&token, login).await?;
+                        Ok(json!({"status":"signed_in","state":self.status().await?}))
                     }
                     // Core's Error message may contain an OAuth server body.
                     // Never expose or classify by free-form upstream text.
@@ -465,7 +566,6 @@ impl AccountSync {
             }
             AccountSyncCommand::SignOut {} => {
                 state.flow = None;
-                state.verified = None;
                 // Attempt both even if cancellation fails. Never clear domain data.
                 let cancelled = self.marketplace.cancel_device_flow(None).await;
                 let logged_out = if let Some(backend) = self.backend.as_deref()
@@ -475,8 +575,9 @@ impl AccountSync {
                     self.marketplace.logout().await
                 };
                 logged_out.map_err(auth_failed)?;
+                self.credentials.remove(login_key()?).await.map_err(auth_failed)?;
                 cancelled.map_err(auth_failed)?;
-                self.status(&mut state).await
+                self.status().await
             }
             _ => unreachable!("sync operations rejected before I/O"),
         }

@@ -96,7 +96,7 @@ struct KeyboardPresentationTests {
     KeyboardStyleSelection.save(nil, to: reopened)
     #expect(KeyboardStyleSelection.load(from: first) == nil)
     KeyboardStyleSelection.save("builtin.raw", to: reopened)
-    #expect(KeyboardStyleSelection.load(from: first) == nil)
+    #expect(KeyboardStyleSelection.load(from: first) == "builtin.raw")
   }
   @Test func speechLevelIsVisibleWithoutInventingAudioAtSilence() {
     #expect(VoiceWaveform.amplitude(rms: 0) == 0)

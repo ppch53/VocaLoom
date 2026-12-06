@@ -65,6 +65,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         OLAppGroupIdentifier: "$(OL_APP_GROUP)"
+        OLKeyboardKeychainAccessGroup: "$(OL_APP_GROUP)"
         NSMicrophoneUsageDescription: "仅在你点按或按住录音时采集声音，结束后立即释放麦克风。"
         UIBackgroundModes: [audio]
         UILaunchScreen:
@@ -111,6 +112,8 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         OLAppGroupIdentifier: "$(OL_APP_GROUP)"
+        OLKeyboardKeychainAccessGroup: "$(OL_APP_GROUP)"
+        NSMicrophoneUsageDescription: "仅在语音键盘录音时使用麦克风，录音结束后立即释放。"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).KeyboardViewController"

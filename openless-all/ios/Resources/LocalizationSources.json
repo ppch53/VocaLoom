@@ -7188,6 +7188,194 @@
         "App/SettingsView.swift:100"
       ],
       "translationSource": "Native iOS translation"
+    },
+    "3 · 可选：兼容模式与自动开录": {
+      "callsites": [
+        "App/SettingsView.swift:463"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "主动录音后，文字会保存在这里。\n可在账户设置中开启键盘听写历史的加密同步。": {
+      "callsites": [
+        "App/HistoryView.swift:36"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "云端服务拒绝访问，请核对凭据。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:722"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "使用兼容模式": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:537"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "停用兼容录音": {
+      "callsites": [
+        "App/SettingsView.swift:468"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "前往主 App 授权": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:536"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "加密同步包含已确认词条与模式、风格引用。": {
+      "callsites": [
+        "App/AccountSettingsView.swift:174"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "同步键盘内听写历史": {
+      "callsites": [
+        "App/AccountSettingsView.swift:207"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "听写历史选择": {
+      "callsites": [
+        "App/AccountSettingsView.swift:145"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "启动兼容录音": {
+      "callsites": [
+        "App/SettingsView.swift:468"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "开启后，加密同步会包含键盘内听写的文字。": {
+      "callsites": [
+        "App/AccountSettingsView.swift:211"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "当前云端通道无法在键盘内使用，请检查配置或使用兼容模式。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:642"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "文字已输入，键盘听写历史未能保存。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:769"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "文字模型返回空结果，请重试。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:721"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "未识别到语音，请重试。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:720"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "没有收到录音，请重试。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:703"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "画中画兼容模式": {
+      "callsites": [
+        "App/SettingsView.swift:464",
+        "App/SettingsView.swift:52"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "等待核验 GitHub 登录": {
+      "callsites": [
+        "App/AccountSettingsView.swift:263"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "系统未允许键盘使用麦克风。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:691"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "自动开录默认关闭。开启后需要完全访问、麦克风权限和普通输入框。": {
+      "callsites": [
+        "App/SettingsView.swift:473"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "设置兼容模式": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:537"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请先在 VocaLoom 允许麦克风访问。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:631"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "跟随主 App 风格": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:1618"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘内存不足，录音已停止。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:186"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘听写历史": {
+      "callsites": [
+        "App/AccountSettingsView.swift:137"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘听写历史暂未归档，请回到 VocaLoom 后重试。": {
+      "callsites": [
+        "App/AppController.swift:1639"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘无法启动或继续录音。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:691"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘无法直接录音时，可手动开启画中画兼容模式。": {
+      "callsites": [
+        "App/SettingsView.swift:465",
+        "App/SettingsView.swift:54"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘无法读取云端凭据，请在 VocaLoom 中刷新配置。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:638"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘语音处理失败，请检查网络和云端模型。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:723"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "需开启完全访问，并在普通输入框中切到 VocaLoom。": {
+      "callsites": [
+        "App/SettingsView.swift:49"
+      ],
+      "translationSource": "Native iOS translation"
     }
   },
   "infoPlistEntries": {

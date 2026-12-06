@@ -11,13 +11,20 @@ public enum SpeechRecognitionDefaults {
 public struct KeyboardPreferences: Codable, Equatable, Sendable {
   public var version = 1
   public var language: KeyboardLanguage = .chinese
-  public var backgroundKeepAlive = true
+  public var backgroundKeepAlive = false
   public var automaticRecording = false
   public var cursorContextEnabled = false
   public var returnEditLearning = false
   public var haptics = true
   public var keyboardScale = 1.0
   public var translationOutputLanguage: String?
+
+  private enum CodingKeys: String, CodingKey {
+    case version, language, automaticRecording, cursorContextEnabled, returnEditLearning
+    case haptics, keyboardScale, translationOutputLanguage
+    // Earlier releases saved their enabled default even without a user action.
+    case backgroundKeepAlive = "backgroundKeepAliveOptIn"
+  }
 
   /// A removed or unavailable choice never falls back to a different language.
   public func translationOutput(in capabilities: KeyboardVoiceCapabilities?) -> KeyboardVoiceOption? {
@@ -30,7 +37,7 @@ public struct KeyboardPreferences: Codable, Equatable, Sendable {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     version = try values.decodeIfPresent(Int.self, forKey: .version) ?? 1
     language = try values.decodeIfPresent(KeyboardLanguage.self, forKey: .language) ?? .chinese
-    backgroundKeepAlive = try values.decodeIfPresent(Bool.self, forKey: .backgroundKeepAlive) ?? true
+    backgroundKeepAlive = try values.decodeIfPresent(Bool.self, forKey: .backgroundKeepAlive) ?? false
     automaticRecording = try values.decodeIfPresent(Bool.self, forKey: .automaticRecording) ?? false
     cursorContextEnabled = try values.decodeIfPresent(Bool.self, forKey: .cursorContextEnabled) ?? false
     returnEditLearning = try values.decodeIfPresent(Bool.self, forKey: .returnEditLearning) ?? false

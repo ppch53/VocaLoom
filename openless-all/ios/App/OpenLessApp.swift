@@ -112,6 +112,7 @@ struct RootView: View {
     .onOpenURL { url in
       guard url.scheme == "vocaloom-ios" else { return }
       if url.host == "settings" { tab = 2 }
+      else if url.host == "keyboard-installation" { homePath = [.installation]; tab = 0 }
       else if url.host == "styles" { tab = 4 }
       else if url.host == "home" { homePath.removeAll(); tab = 0 }
       // Voice activation is handled by KeyboardVoiceSceneDelegate so the

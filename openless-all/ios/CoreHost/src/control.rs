@@ -38,6 +38,8 @@ pub(crate) enum ControlAction {
     MarketplaceDetail { id: String },
     MarketplaceInstall { id: String },
     CapabilitySnapshot,
+    KeyboardDictationSnapshot,
+    ArchiveKeyboardHistory { record: keyboard_dictation::KeyboardHistory },
     TranslationConfiguration,
     SetTranslationTarget { target_language: String },
     SetTranslationTargets { targets: Vec<String> },
@@ -221,6 +223,7 @@ impl Host {
             | ControlAction::RemoveStyle { .. } | ControlAction::ImportStyleArchive { .. }
             | ControlAction::MarketplaceList { .. } | ControlAction::MarketplaceDetail { .. }
             | ControlAction::MarketplaceInstall { .. } | ControlAction::CapabilitySnapshot
+            | ControlAction::KeyboardDictationSnapshot | ControlAction::ArchiveKeyboardHistory { .. }
             | ControlAction::TranslationConfiguration | ControlAction::SetTranslationTarget { .. }
             | ControlAction::SetTranslationTargets { .. } | ControlAction::AddTranslationTarget { .. }
             | ControlAction::DeleteTranslationTarget { .. } | ControlAction::ReorderTranslationTargets { .. }
@@ -284,7 +287,7 @@ impl Host {
             .map(|c| c.provider_type)
             .ok_or_else(|| invalid("unknown or disabled channelID"))
     }
-    async fn read_field(
+    pub(super) async fn read_field(
         &self,
         kind: ProviderKind,
         id: &str,
@@ -407,6 +410,8 @@ impl Host {
             ControlAction::MarketplaceDetail { id } => self.marketplace_detail(id).await,
             ControlAction::MarketplaceInstall { id } => self.marketplace_install(id).await,
             ControlAction::CapabilitySnapshot => self.capability_snapshot().await,
+            ControlAction::KeyboardDictationSnapshot => self.keyboard_dictation_snapshot().await,
+            ControlAction::ArchiveKeyboardHistory { record } => self.archive_keyboard_history(record),
             ControlAction::TranslationConfiguration => self.translation_configuration(),
             ControlAction::SetTranslationTarget { target_language } => {
                 self.update_translation_targets(translation_targets::Change::SetLegacy(target_language))

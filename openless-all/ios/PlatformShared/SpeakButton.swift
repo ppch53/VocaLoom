@@ -170,9 +170,6 @@ final class SpeakButton: UIControl {
     waves.isHidden = !recording
     label.text = localizer.text(phase == .starting ? "准备中…" : phase == .awaitingInsertion ? "等待插入" : "thinking")
     ring.isHidden = presentation == .standard || !recording
-    let amplitude = CGFloat(VoiceWaveform.amplitude(rms: level))
-    let ringScale = UIAccessibility.isReduceMotionEnabled ? 1 : 1 + amplitude * 0.12
-    ring.transform = CGAffineTransform(scaleX: ringScale, y: ringScale)
     if presentation != .standard {
       label.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(
         for: .systemFont(ofSize: 13, weight: .medium), maximumPointSize: 18)
@@ -219,23 +216,30 @@ final class SpeakButton: UIControl {
         next.startAnimation()
       }
     }
-    if recording {
-      levels.removeFirst()
-      levels.append(amplitude)
-      let profile: [CGFloat] = [0.45, 0.7, 0.9, 1, 0.9, 0.7, 0.45]
-      for (index, constraint) in barHeights.enumerated() {
-        constraint.constant = 5 + levels[index] * 44 * profile[index]
-      }
-      if UIAccessibility.isReduceMotionEnabled {
-        waves.layoutIfNeeded()
-      } else {
-        UIView.animate(
-          withDuration: 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]
-        ) { self.waves.layoutIfNeeded() }
-      }
-    }
+    if recording { updateRecordingLevel(level) }
+    else { ring.transform = .identity }
     updateProcessingAnimation(completed: changed && (previousPhase == .processing || previousPhase == .awaitingInsertion)
       && (phase == .ready || phase == .done))
+  }
+
+  func updateRecordingLevel(_ level: Float) {
+    guard phase == .recording else { return }
+    let amplitude = CGFloat(VoiceWaveform.amplitude(rms: level))
+    let reduceMotion = UIAccessibility.isReduceMotionEnabled
+    let ringScale = reduceMotion ? 1 : 1 + amplitude * 0.12
+    ring.transform = CGAffineTransform(scaleX: ringScale, y: ringScale)
+    levels.removeFirst()
+    levels.append(amplitude)
+    let profile: [CGFloat] = [0.45, 0.7, 0.9, 1, 0.9, 0.7, 0.45]
+    for (index, constraint) in barHeights.enumerated() {
+      constraint.constant = 5 + levels[index] * 44 * profile[index]
+    }
+    if reduceMotion { waves.layoutIfNeeded() }
+    else {
+      UIView.animate(withDuration: 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+        self.waves.layoutIfNeeded()
+      }
+    }
   }
 
   override func layoutSubviews() {

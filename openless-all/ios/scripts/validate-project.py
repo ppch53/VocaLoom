@@ -58,7 +58,7 @@ if full:
 assert ".iOS(.v18)" in (root / "Packages/OpenLessShared/Package.swift").read_text()
 assert set(spec["packages"]) == {"OpenLessShared"}
 app = plist("App-Info.plist" if full else "App-SideStore-Info.plist")
-keyboard = plist("Keyboard-Info.plist")
+keyboard = plist("Keyboard-Info.plist" if full else "Keyboard-SideStore-Info.plist")
 widget = plist("RecordingWidget-Info.plist") if full else None
 version = (root / "Config/Version.xcconfig").read_text()
 assert re.search(r"^MARKETING_VERSION = \d+\.\d+\.\d+$", version, re.MULTILINE)
@@ -79,8 +79,21 @@ assert app["UIBackgroundModes"] == ["audio"]
 extension = keyboard["NSExtension"]
 assert extension["NSExtensionPointIdentifier"] == "com.apple.keyboard-service"
 assert extension["NSExtensionAttributes"]["RequestsOpenAccess"] is True
-assert "NSMicrophoneUsageDescription" not in keyboard
-assert plist("App.entitlements")["com.apple.security.application-groups"] == plist("Keyboard.entitlements")["com.apple.security.application-groups"]
+assert keyboard["NSMicrophoneUsageDescription"]
+assert "NSSpeechRecognitionUsageDescription" not in keyboard
+app_entitlements = plist("App.entitlements" if full else "App-SideStore.entitlements")
+keyboard_entitlements = plist("Keyboard.entitlements" if full else "Keyboard-SideStore.entitlements")
+assert app_entitlements["com.apple.security.application-groups"] == keyboard_entitlements["com.apple.security.application-groups"]
+keychain_group = app["OLKeyboardKeychainAccessGroup"]
+assert keychain_group == keyboard["OLKeyboardKeychainAccessGroup"]
+if full:
+    for entitlements in [app_entitlements, keyboard_entitlements]:
+        assert entitlements["keychain-access-groups"] == ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)", keychain_group]
+else:
+    assert keychain_group in app_entitlements["com.apple.security.application-groups"]
+    assert "keychain-access-groups" not in app_entitlements and "keychain-access-groups" not in keyboard_entitlements
+assert targets["VocaLoomKeyboard"]["dependencies"] == [{"package": "OpenLessShared"}]
+assert "OpenLessCore" not in targets["VocaLoomKeyboard"]["settings"]["base"]["OTHER_LDFLAGS"]
 if widget:
     assert widget["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension"
     assert "NSMicrophoneUsageDescription" not in widget and "NSSpeechRecognitionUsageDescription" not in widget
@@ -88,7 +101,7 @@ if widget:
 assert json.loads((root / "Resources/KeepAliveCompatibility.json").read_text()) == [], "Do not fabricate device evidence"
 for path in (root / "Keyboard").glob("*.swift"):
     text = path.read_text()
-    assert "AVAudioEngine" not in text and "SFSpeechRecognizer" not in text and "URLSession" not in text
+    assert "AVAudioEngine" not in text and "SFSpeechRecognizer" not in text
 # Widget strings must share the app and keyboard localization inventory.
 inventory = json.loads((root / "Resources/LocalizationSources.json").read_text())["entries"]
 token = re.compile(r'"(?:\\.|[^"\\])*"')

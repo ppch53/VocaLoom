@@ -38,7 +38,11 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
 	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>仅在语音键盘录音时使用麦克风，录音结束后立即释放。</string>
 	<key>OLAppGroupIdentifier</key>
 	<string>$(OL_APP_GROUP)</string>
+	<key>OLKeyboardKeychainAccessGroup</key>
+	<string>$(AppIdentifierPrefix)$(OL_BUNDLE_ID).dictation</string>
 </dict>
 </plist>

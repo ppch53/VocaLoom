@@ -51,7 +51,7 @@ public enum KeyboardStyleSelection {
     else { defaults.removeObject(forKey: key) }
   }
   private static func normalized(_ id: String?) -> String? {
-    guard let id, !id.isEmpty, id != "builtin.raw" else { return nil }
+    guard let id, !id.isEmpty else { return nil }
     return id
   }
 }

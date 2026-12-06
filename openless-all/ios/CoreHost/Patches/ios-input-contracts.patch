@@ -853,7 +853,6 @@ index 282df893aed4f2fa49887ea348a6f43288da7d64..6305f2a5b42fa7533159ad770713244b
      activity_record, export_provider_credentials_for_sync, export_snapshot, export_style_packs,
      export_sync_documents, secret_rows, ui_preferences, vocabulary_records,
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
-index ec0167d72a52b827c9c684bc2632c2d7641ea965..609d762f1c565d8fcbc4cb44d35b4e1a4caea14c 100644
 --- a/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
 +++ b/crates/openless-core/src/cloud_sync_e2ee/adapter.rs
 @@ -7,14 +7,14 @@
@@ -934,7 +933,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..609d762f1c565d8fcbc4cb44d35b4e1a
          credential_store_for_service,
          events,
      );
-@@ -391,3 +394,175 @@
+@@ -391,3 +394,194 @@
          CoreSyncStore::changes(self)
      }
  }
@@ -950,6 +949,14 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..609d762f1c565d8fcbc4cb44d35b4e1a
 +struct MobileIntent {
 +    style_values: std::collections::BTreeMap<String, serde_json::Value>,
 +    deleted: std::collections::BTreeSet<String>,
++    keyboard_history_scope: Option<[String; 3]>,
++}
++
++impl MobileIntent {
++    fn syncs_keyboard_history(&self, scope: &SyncScope) -> bool {
++        matches!(&self.keyboard_history_scope, Some([origin, owner, vault])
++            if origin == &scope.service_origin && owner == &scope.owner_github_id && vault == &scope.vault_id)
++    }
 +}
 +
 +impl IosScopedStore {
@@ -991,6 +998,7 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..609d762f1c565d8fcbc4cb44d35b4e1a
 +            let mut set = captured.documents.documents().clone();
 +            let ledger: serde_json::Value = self.read_json("ios-vocabulary-confirmations.json")?;
 +            let intent: MobileIntent = self.read_json("ios-scoped-sync-intent.json")?;
++            let keyboard_history = intent.syncs_keyboard_history(&scope);
 +            set.documents.retain(|doc| {
 +                if doc.kind == DocumentKind::Dictionary {
 +                    let stored = ledger
@@ -1008,14 +1016,18 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..609d762f1c565d8fcbc4cb44d35b4e1a
 +                    ))
 +                    .unwrap_or_default();
 +                    stored == hex::encode(Sha256::digest(bytes))
++                } else if doc.kind == DocumentKind::History {
++                    keyboard_history && ios_scope::keyboard_history_id(&doc.id)
 +                } else {
 +                    ios_scope::in_scope(doc.kind, &doc.id)
 +                        && intent.style_values.get(&doc.id) == Some(&doc.value)
 +                }
 +            });
 +            set.tombstones.retain(|row| {
-+                row.kind == DocumentKind::Dictionary
-+                    && intent.deleted.contains(&ios_scope::deletion_key(
++                if row.kind == DocumentKind::History {
++                    return keyboard_history && ios_scope::keyboard_history_id(&row.id);
++                }
++                row.kind == DocumentKind::Dictionary && intent.deleted.contains(&ios_scope::deletion_key(
 +                        &scope.service_origin,
 +                        &scope.owner_github_id,
 +                        &scope.vault_id,
@@ -1035,7 +1047,13 @@ index ec0167d72a52b827c9c684bc2632c2d7641ea965..609d762f1c565d8fcbc4cb44d35b4e1a
 +        context: RestoreContext,
 +    ) -> BoxFuture<'_, SyncResult<ExportedDocuments>> {
 +        Box::pin(async move {
-+            let desired = ios_scope::project(desired.documents(), desired.observed_revision())
++            let intent: MobileIntent = self.read_json("ios-scoped-sync-intent.json")?;
++            let mut requested = desired.documents().clone();
++            if !intent.syncs_keyboard_history(&context.scope) {
++                requested.documents.retain(|row| row.kind != DocumentKind::History);
++                requested.tombstones.retain(|row| row.kind != DocumentKind::History);
++            }
++            let desired = ios_scope::project(&requested, desired.observed_revision())
 +                .map_err(document_error)?;
 +            let local = self
 +                .inner
@@ -1542,10 +1560,9 @@ index a76f075..3c64c6a 100644
          let backups = fs::read_dir(&directory)
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs b/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..dbfecfa6722bdb09ee2dcb10594b9fa86d605c28
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope.rs
-@@ -0,0 +1,327 @@
+@@ -0,0 +1,334 @@
 +//! The iOS test client merges only the documents it can edit. Everything else
 +//! is carried from the authenticated remote snapshot without entering native stores.
 +use std::collections::{BTreeMap, BTreeSet};
@@ -1567,11 +1584,18 @@ index 0000000000000000000000000000000000000000..dbfecfa6722bdb09ee2dcb10594b9fa8
 +
 +pub(super) fn in_scope(kind: DocumentKind, id: &str) -> bool {
 +    kind == DocumentKind::Dictionary
++        || (kind == DocumentKind::History && keyboard_history_id(id))
 +        || (kind == DocumentKind::Preferences
 +            && matches!(
 +                id,
 +                "defaultMode" | "enabledModes" | "activeStylePackId" | "selectionPolishStylePackId"
 +            ))
++}
++
++pub(super) fn keyboard_history_id(id: &str) -> bool {
++    id.strip_prefix("ios-keyboard:")
++        .and_then(|value| uuid::Uuid::parse_str(value).ok())
++        .is_some_and(|id| id.get_version_num() == 4)
 +}
 +
 +pub(super) fn scoped_only(set: &DocumentSet) -> bool {
@@ -1875,10 +1899,9 @@ index 0000000000000000000000000000000000000000..dbfecfa6722bdb09ee2dcb10594b9fa8
 +}
 diff --git a/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs b/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..7cc0ad279b7d47054d4223e5b5ab70a7b245b101
 --- /dev/null
 +++ b/crates/openless-core/src/cloud_sync_e2ee/ios_scope_tests.rs
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,602 @@
 +use super::*;
 +use crate::cloud_sync_e2ee_protocol::{
 +    crypto::{self, DerivedKey, EncryptContext},
@@ -2199,6 +2222,41 @@ index 0000000000000000000000000000000000000000..7cc0ad279b7d47054d4223e5b5ab70a7
 +
 +    ios.cloud_sync_e2ee_sync_now().await.unwrap();
 +    assert_eq!(server.state.lock().unwrap().revision, 2);
++}
++
++#[tokio::test]
++async fn ios_keyboard_history_enters_encrypted_sync_only_after_opt_in() {
++    let server = Server::start().await;
++    let (directory, ios) = client(&server, "ios").await;
++    let direct = "ios-keyboard:643a4bc3-5625-4d48-b81f-63040475e29e";
++    for id in [direct, "older-local-history"] {
++        let entry = serde_json::from_value(json!({
++            "id":id, "createdAt":NOW, "rawTranscript":"A dictation fixture",
++            "finalText":"A dictation fixture.", "mode":"raw", "insertStatus":"inserted",
++            "hasAudioRecording":false
++        })).unwrap();
++        ios.append_history(entry, 0, None).unwrap();
++    }
++    create_vault(&ios).await;
++    let (_, _, before) = wire(&server).await;
++    assert!(before.documents.iter().all(|row| row.kind != DocumentKind::History));
++
++    let status = ios.cloud_sync_e2ee_status().unwrap();
++    let path = directory.path().join("ios-scoped-sync-intent.json");
++    let owner = status.account.unwrap().github_id;
++    let vault = status.vault_id.unwrap();
++    std::fs::write(&path, json!({"keyboard_history_scope":[&status.service_origin,"different-account",&vault]}).to_string()).unwrap();
++    ios.cloud_sync_e2ee_sync_now().await.unwrap();
++    let (_, _, mismatched) = wire(&server).await;
++    assert!(mismatched.documents.iter().all(|row| row.kind != DocumentKind::History));
++    std::fs::write(path, json!({"keyboard_history_scope":[status.service_origin,owner,vault]}).to_string()).unwrap();
++    ios.cloud_sync_e2ee_sync_now().await.unwrap();
++    let (snapshot, _, after) = wire(&server).await;
++    let history: Vec<_> = after.documents.iter().filter(|row| row.kind == DocumentKind::History).collect();
++    assert_eq!(history.len(), 1);
++    assert_eq!(history[0].id, direct);
++    assert_eq!(history[0].value["finalText"], "A dictation fixture.");
++    documents::validate_sync_documents(after, snapshot.revision).unwrap();
 +}
 +
 +#[test]

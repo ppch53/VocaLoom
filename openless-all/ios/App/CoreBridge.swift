@@ -1,4 +1,8 @@
 import Foundation
+
+extension Notification.Name {
+  static let coreAccountIdentityChanged = Notification.Name("VocaLoom.coreAccountIdentityChanged")
+}
 import OpenLessShared
 
 private nonisolated let delivery = NativeDelivery()
@@ -137,7 +141,7 @@ final class CoreBridge {
         let nested = (action["request"] as? [String: Any])?["command"] as? String
         let localRead = (name == "vocabularyBridge" && ["snapshot", "proposals"].contains(nested ?? ""))
           || (name == "accountSync" && nested == "status")
-          || name == "rewrite" // Supplied-text processing does not mutate provider settings.
+          || ["rewrite", "keyboardDictationSnapshot", "archiveKeyboardHistory"].contains(name)
         if !reads.contains(name), !localRead { mutationRequests.insert(id) }
       }
       var command = action

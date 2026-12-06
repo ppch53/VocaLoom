@@ -71,8 +71,11 @@
 		95566BBDE2A5B65D348D0357 /* StyleModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB6146D44D83D85C56F9DE0E /* StyleModels.swift */; };
 		95780EEECA428E4AC44AE46C /* HistoryModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB2A6F09DB3571D6EB7B156 /* HistoryModelsTests.swift */; };
 		98759DCBFC1065527B47548A /* AccountSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64751EB6B20C51EE45BE1A93 /* AccountSettings.swift */; };
+		9B8436CD20AB90D8C41CB40B /* KeyboardDictationKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46EA1F76039BAEB53225E8CF /* KeyboardDictationKeychain.swift */; };
 		9D4144F396A63DAA4460F1FE /* ProductDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1ECB1C81E1CE7752D0A9A56 /* ProductDock.swift */; };
+		9DA06F3C08BB5C883220A4AA /* KeyboardDictationKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46EA1F76039BAEB53225E8CF /* KeyboardDictationKeychain.swift */; };
 		9F564E14B3B4D24C36FDD267 /* CoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 141433A2E8DF1596C3F56F55 /* CoreBridge.swift */; };
+		A2C2A1C221EEB65312FCD5A5 /* KeyboardWebAudioCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5161BCE91796704CB5EC71A /* KeyboardWebAudioCapture.swift */; };
 		A2DA9C00F21CCE71F406E260 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9104A9D48B2601BB15F40A /* HomeView.swift */; };
 		A37F6050DD819A1F3828C6ED /* HostApplicationReturn.m in Sources */ = {isa = PBXBuildFile; fileRef = 6AD3F87EEDC1AFE769859FEA /* HostApplicationReturn.m */; };
 		A4EC5AC9D7DC3E5A3DCAA2F5 /* Licenses in Resources */ = {isa = PBXBuildFile; fileRef = CA9EC984FFE777FDAC360B22 /* Licenses */; };
@@ -93,6 +96,7 @@
 		C6346C8EC370C7928D4784B3 /* SpeakButtonVisualTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A4BDAA771E164EE9C4B19C /* SpeakButtonVisualTests.swift */; };
 		C6D7E019BF0A7F97594C5F19 /* ScopedSyncSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BCEBD91F6FA8404679D18B /* ScopedSyncSettingsTests.swift */; };
 		C74EC5C587FB08663149C247 /* VolatileKeyboardContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9826C3CE98E4148183E42D00 /* VolatileKeyboardContext.swift */; };
+		C87B77CF783EDBC97B8CD236 /* KeyboardDictationKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 474854E5538F4622D1D70C98 /* KeyboardDictationKeychainTests.swift */; };
 		C9607044F1B5B1724E335E33 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2A8D114D9D4587B9A56EBE6 /* KeyboardViewController.swift */; };
 		D02265090882B1CCA1AB821D /* KeyboardHostApplication.m in Sources */ = {isa = PBXBuildFile; fileRef = 0F72F0A97A408641E0975F1D /* KeyboardHostApplication.m */; };
 		D03C57153AE8A2EB5070FB8A /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 90D8B4E4976277E6DA31970C /* InfoPlist.strings */; };
@@ -190,6 +194,8 @@
 		42D147A98C59C7C00ED45A30 /* StyleArchiveImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleArchiveImportTests.swift; sourceTree = "<group>"; };
 		42F375BA2F8C7B963507EE3A /* DockSafeAreaBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockSafeAreaBridge.swift; sourceTree = "<group>"; };
 		45933F7BB54E306560089C92 /* VocaLoomKeyboard.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = VocaLoomKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		46EA1F76039BAEB53225E8CF /* KeyboardDictationKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDictationKeychain.swift; sourceTree = "<group>"; };
+		474854E5538F4622D1D70C98 /* KeyboardDictationKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDictationKeychainTests.swift; sourceTree = "<group>"; };
 		48D915A554CBD66C6F0D81EA /* DeveloperSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperSettings.swift; sourceTree = "<group>"; };
 		4EB2768B8EDADDE68DE00B3C /* OverviewMetricsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewMetricsView.swift; sourceTree = "<group>"; };
 		4F98D8309C5554A088B30560 /* OpenLessUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenLessUITests.swift; sourceTree = "<group>"; };
@@ -233,6 +239,7 @@
 		A159F8CCAAA747FB4476636D /* NativePCMBufferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePCMBufferTests.swift; sourceTree = "<group>"; };
 		A1B6E87A717BED962A8C35EA /* StyleArchiveImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StyleArchiveImport.swift; sourceTree = "<group>"; };
 		A42A4BDB635401EA1800BC97 /* DeveloperSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperSettingsView.swift; sourceTree = "<group>"; };
+		A5161BCE91796704CB5EC71A /* KeyboardWebAudioCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardWebAudioCapture.swift; sourceTree = "<group>"; };
 		A76E28318FDE1F78A2F0571A /* OpenLessApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenLessApp.swift; sourceTree = "<group>"; };
 		AA0D4FB05EEACAD442691A4F /* SpaceVoiceOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceVoiceOverlay.swift; sourceTree = "<group>"; };
 		AF9104A9D48B2601BB15F40A /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
@@ -349,6 +356,7 @@
 		27EF701F9021439F2F0E83F6 /* PlatformShared */ = {
 			isa = PBXGroup;
 			children = (
+				46EA1F76039BAEB53225E8CF /* KeyboardDictationKeychain.swift */,
 				19914F8FD84FF174973AD2EB /* RecordingActivityIntent.swift */,
 				D7B55CEEBD6BFF0FC6517D8E /* SharedContainer.swift */,
 				AA0D4FB05EEACAD442691A4F /* SpaceVoiceOverlay.swift */,
@@ -478,6 +486,7 @@
 				0F72F0A97A408641E0975F1D /* KeyboardHostApplication.m */,
 				3F427D939CD71CFF15EC6B01 /* KeyboardOpenURLBridge.swift */,
 				B2A8D114D9D4587B9A56EBE6 /* KeyboardViewController.swift */,
+				A5161BCE91796704CB5EC71A /* KeyboardWebAudioCapture.swift */,
 			);
 			path = Keyboard;
 			sourceTree = "<group>";
@@ -492,6 +501,7 @@
 				0FB2A6F09DB3571D6EB7B156 /* HistoryModelsTests.swift */,
 				0731D5AD4C522EE138018AF0 /* InterfacePreferencesTests.swift */,
 				D22B1DB030E1E1C62263C782 /* KeyboardCapabilityProjectionTests.swift */,
+				474854E5538F4622D1D70C98 /* KeyboardDictationKeychainTests.swift */,
 				A159F8CCAAA747FB4476636D /* NativePCMBufferTests.swift */,
 				92D2C9BA26F10AACA16DD25C /* NoJumpAudioSessionTests.swift */,
 				80277E80D25C94EA46FFFD5B /* PiPConstructionTests.swift */,
@@ -737,6 +747,7 @@
 				EC5152CABDDA4A8557C9559E /* InterfacePreferences.swift in Sources */,
 				FEAC9A53D58D110D646BD8CE /* InterfacePreferencesView.swift in Sources */,
 				FA35B6666B3FDF8B41A53FEE /* KeyboardCapabilityProjection.swift in Sources */,
+				9B8436CD20AB90D8C41CB40B /* KeyboardDictationKeychain.swift in Sources */,
 				E2743E17D5AC931C4733C253 /* KeyboardTrialView.swift in Sources */,
 				905E70E15DC82B35D4DF4967 /* KeyboardVoiceLifecycle.swift in Sources */,
 				FAB314656FEE825404FA8545 /* MicrophoneAccess.swift in Sources */,
@@ -795,9 +806,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9DA06F3C08BB5C883220A4AA /* KeyboardDictationKeychain.swift in Sources */,
 				D02265090882B1CCA1AB821D /* KeyboardHostApplication.m in Sources */,
 				6C93747A1BA1A840072B3436 /* KeyboardOpenURLBridge.swift in Sources */,
 				C9607044F1B5B1724E335E33 /* KeyboardViewController.swift in Sources */,
+				A2C2A1C221EEB65312FCD5A5 /* KeyboardWebAudioCapture.swift in Sources */,
 				12B3809441523E4144305A67 /* SharedContainer.swift in Sources */,
 				02FA3016099DC219EA075C98 /* SpaceVoiceOverlay.swift in Sources */,
 				3A08689485DD273177DFEE52 /* SpeakButton.swift in Sources */,
@@ -816,6 +829,7 @@
 				95780EEECA428E4AC44AE46C /* HistoryModelsTests.swift in Sources */,
 				04B92204C856999BECE664D9 /* InterfacePreferencesTests.swift in Sources */,
 				76A1E9846B3C53383A854AE5 /* KeyboardCapabilityProjectionTests.swift in Sources */,
+				C87B77CF783EDBC97B8CD236 /* KeyboardDictationKeychainTests.swift in Sources */,
 				2CE61DB654773FEE7068A9E3 /* NativePCMBufferTests.swift in Sources */,
 				26E17E76664282FF429583A6 /* NoJumpAudioSessionTests.swift in Sources */,
 				C207E8919B4442FA7D8E9BD6 /* PiPConstructionTests.swift in Sources */,

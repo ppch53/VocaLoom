@@ -46,14 +46,18 @@ struct SettingsView: View {
         Toggle(isOn: $controller.preferences.automaticRecording) {
           SettingsLabel("切到语音键盘时自动开录", symbol: "mic.badge.plus")
         }.accessibilityIdentifier("automaticRecordingToggle")
-        Text("需开启完全访问及后台保活，并在普通输入框中切到 VocaLoom。")
+        Text("需开启完全访问，并在普通输入框中切到 VocaLoom。")
           .font(.caption).foregroundStyle(.secondary)
         Toggle(isOn: $controller.preferences.backgroundKeepAlive) {
-          SettingsLabel("免跳转后台保活", symbol: "pip")
+          SettingsLabel("画中画兼容模式", symbol: "pip")
         }.accessibilityIdentifier("backgroundKeepAliveToggle")
-        Text(LocalizedStringKey(controller.keepAlive.explanation(preferenceEnabled: controller.preferences.backgroundKeepAlive)))
+        Text("键盘无法直接录音时，可手动开启画中画兼容模式。")
           .font(.caption).foregroundStyle(.secondary)
           .fixedSize(horizontal: false, vertical: true)
+        if controller.preferences.backgroundKeepAlive {
+          Text(LocalizedStringKey(controller.keepAlive.explanation(preferenceEnabled: true)))
+            .font(.caption).foregroundStyle(.secondary)
+        }
       }
       }
       if matches("风格 翻译 界面语言 外观 主题 深色 style translation appearance language") {
@@ -149,6 +153,9 @@ struct SettingsView: View {
     .task(id: controller.styleLibraryCore.map(ObjectIdentifier.init)) {
       profile.connect(controller.styleLibraryCore)
       await profile.load()
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .coreAccountIdentityChanged)) { _ in
+      Task { await profile.load() }
     }
     .alert(item: $contextPermission) { permission in
       let title: LocalizedStringKey
@@ -426,6 +433,7 @@ struct KeyboardInstallationView: View {
               requestingMicrophone = true
               Task {
                 microphoneGranted = await MicrophoneAccess.request()
+                controller.refreshKeyboardDictationPermission()
                 requestingMicrophone = false
               }
             }
@@ -452,12 +460,17 @@ struct KeyboardInstallationView: View {
           }.accessibilityIdentifier("setupAppRecording")
         }
       }
-      Section("3 · 可选：免跳转与自动开录") {
-        Toggle("免跳转后台保活", isOn: $controller.preferences.backgroundKeepAlive)
-        Text("画中画（PiP）可帮助键盘直接录音。若系统结束保活，请返回 VocaLoom 录音或重新启用键盘语音。")
+      Section("3 · 可选：兼容模式与自动开录") {
+        Toggle("画中画兼容模式", isOn: $controller.preferences.backgroundKeepAlive)
+        Text("键盘无法直接录音时，可手动开启画中画兼容模式。")
           .foregroundStyle(.secondary)
+        if controller.preferences.backgroundKeepAlive {
+          Button(controller.keyboardVoiceEnabled ? "停用兼容录音" : "启动兼容录音") {
+            Task { await controller.toggleKeyboardVoice() }
+          }
+        }
         Toggle("切到语音键盘时自动开录", isOn: $controller.preferences.automaticRecording)
-        Text("自动开录默认关闭。开启后仍需要完全访问、保活就绪和普通输入框。")
+        Text("自动开录默认关闭。开启后需要完全访问、麦克风权限和普通输入框。")
           .foregroundStyle(.secondary)
       }
       Section("4 · 配置云端模型") {
