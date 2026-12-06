@@ -121,6 +121,7 @@ pub enum SyncNamespace {
     Asr,
     Llm,
     Omni,
+    Decision,
 }
 
 impl SyncNamespace {
@@ -129,6 +130,7 @@ impl SyncNamespace {
             Self::Asr => "asr",
             Self::Llm => "llm",
             Self::Omni => "omni",
+            Self::Decision => "decision",
         }
     }
 }

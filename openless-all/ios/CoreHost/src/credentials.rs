@@ -4,7 +4,8 @@ use super::*;
 use openless_core::credentials::*;
 use openless_core::provider_rules::{self, CredentialConfiguration};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 pub(crate) trait VaultStorage: Send + Sync {
     fn load(&self) -> Result<Option<Vec<u8>>, BackendError>;
@@ -66,8 +67,126 @@ impl Drop for VaultDocument {
 struct Vault {
     storage: Arc<dyn VaultStorage>,
     document: Mutex<VaultDocument>,
+    sync_gate: OnceLock<Arc<SyncWriteGate>>,
 }
+fn sync_error(reason: impl ToString) -> BackendError {
+    error(BackendErrorCode::InvalidState, &reason.to_string())
+}
+
+fn credential_namespace(namespace: SyncNamespace) -> CredentialNamespace {
+    match namespace {
+        SyncNamespace::Asr => CredentialNamespace::Asr,
+        SyncNamespace::Llm => CredentialNamespace::Llm,
+        SyncNamespace::Omni => CredentialNamespace::Omni,
+        SyncNamespace::Decision => CredentialNamespace::Application,
+    }
+}
+
+impl VaultDocument {
+    fn sync_credentials(&self) -> SyncCredentials {
+        let mut snapshot = SyncCredentials { channels: Vec::new(), credentials: Vec::new() };
+        for (kind, slot, namespace) in [
+            (ChannelKind::Asr, ProviderSlot::Asr, SyncNamespace::Asr),
+            (ChannelKind::Llm, ProviderSlot::Llm, SyncNamespace::Llm),
+        ] {
+            let active = self.metadata.active_provider(slot);
+            for channel in self.metadata.list_channels(kind) {
+                snapshot.channels.push(SyncChannel {
+                    active: channel.enabled && channel.id == active,
+                    id: channel.id.clone(),
+                    namespace,
+                    provider_type: channel.provider_type,
+                    name: channel.name,
+                    enabled: channel.enabled,
+                    order: channel.order,
+                    configuration: BTreeMap::new(),
+                });
+                snapshot.credentials.push(self.sync_accounts(namespace, channel.id));
+            }
+        }
+        let active_omni = self.metadata.active_provider(ProviderSlot::Omni);
+        let mut omni_ids: BTreeSet<_> = self.values.iter()
+            .filter(|(key, _)| key.namespace == CredentialNamespace::Omni)
+            .filter_map(|(key, _)| key.provider_id.clone()).collect();
+        if !active_omni.is_empty() { omni_ids.insert(active_omni.clone()); }
+        for (order, id) in omni_ids.into_iter().enumerate() {
+            snapshot.channels.push(SyncChannel {
+                id: id.clone(), namespace: SyncNamespace::Omni, provider_type: id.clone(),
+                name: id.clone(), enabled: true, active: id == active_omni,
+                order: order as u32, configuration: BTreeMap::new(),
+            });
+            snapshot.credentials.push(self.sync_accounts(SyncNamespace::Omni, id));
+        }
+        let key = self.values.iter().find(|(key, _)| {
+            key.namespace == CredentialNamespace::Application && key.provider_id.is_none()
+                && key.account == DECISION_API_KEY_ACCOUNT
+        }).map(|(_, value)| value.as_str());
+        snapshot.include_decision_key(key);
+        snapshot
+    }
+
+    fn sync_accounts(&self, namespace: SyncNamespace, id: String) -> SyncCredentialRecord {
+        let allowed = openless_core::cloud_sync_e2ee_documents::registry::credential_accounts(namespace);
+        let accounts = self.values.iter().filter(|(key, _)| {
+            key.namespace == credential_namespace(namespace)
+                && key.provider_id.as_deref() == Some(id.as_str()) && allowed.contains(&key.account.as_str())
+        }).map(|(key, value)| (key.account.clone(), value.clone())).collect();
+        SyncCredentialRecord { channel_id: id, namespace, accounts }
+    }
+
+    fn restore_sync_credentials(&mut self, snapshot: SyncCredentials) -> Result<(), BackendError> {
+        snapshot.validate()?;
+        let has_decision = snapshot.channels.iter().any(|channel| channel.namespace == SyncNamespace::Decision);
+        self.values.retain_mut(|(key, value)| {
+            let namespace = match key.namespace {
+                CredentialNamespace::Asr => Some(SyncNamespace::Asr),
+                CredentialNamespace::Llm => Some(SyncNamespace::Llm),
+                CredentialNamespace::Omni => Some(SyncNamespace::Omni),
+                CredentialNamespace::Application if has_decision && key.provider_id.is_none() => Some(SyncNamespace::Decision),
+                _ => None,
+            };
+            let replaced = namespace.is_some_and(|namespace| {
+                openless_core::cloud_sync_e2ee_documents::registry::credential_accounts(namespace)
+                    .contains(&key.account.as_str())
+            });
+            if replaced { zeroize::Zeroize::zeroize(value); }
+            !replaced
+        });
+        for record in &snapshot.credentials {
+            for (account, value) in &record.accounts {
+                let provider = (record.namespace != SyncNamespace::Decision).then(|| record.channel_id.clone());
+                self.values.push((CredentialKey::new(credential_namespace(record.namespace), provider, account)?, value.clone()));
+            }
+        }
+        let channels = |namespace: SyncNamespace| snapshot.channels.iter().filter(move |channel| channel.namespace == namespace);
+        let active = |namespace| channels(namespace).find(|channel| channel.active)
+            .map(|channel| channel.id.clone()).unwrap_or_default();
+        let summaries = |namespace| {
+            let mut rows: Vec<_> = channels(namespace).map(|channel| ChannelSummary {
+                id: channel.id.clone(), name: channel.name.clone(), enabled: channel.enabled,
+                provider_type: channel.provider_type.clone(), order: channel.order, last_test: None,
+            }).collect();
+            rows.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
+            rows
+        };
+        self.metadata = CredentialMetadata::from_parts(
+            summaries(SyncNamespace::Asr), summaries(SyncNamespace::Llm),
+            active(SyncNamespace::Asr), active(SyncNamespace::Llm), active(SyncNamespace::Omni),
+            self.metadata.revision().saturating_add(1),
+        );
+        Ok(())
+    }
+}
+
 impl Vault {
+    fn mutation(&self) -> Result<Option<MutationPermit>, BackendError> {
+        self.sync_gate.get().map(|gate| gate.begin_mutation().map_err(sync_error)).transpose()
+    }
+
+    fn user_update<T>(&self, change: impl FnOnce(&mut VaultDocument) -> Result<T, BackendError>) -> Result<T, BackendError> {
+        let permit = self.mutation()?;
+        finish_mutation(permit, self.update(change))
+    }
     fn update<T>(
         &self,
         change: impl FnOnce(&mut VaultDocument) -> Result<T, BackendError>,
@@ -83,6 +202,17 @@ impl Vault {
         *document = next;
         Ok(result)
     }
+}
+
+fn finish_mutation<T>(permit: Option<MutationPermit>, result: Result<T, BackendError>) -> Result<T, BackendError> {
+    if let Some(permit) = permit {
+        if result.is_ok() {
+            permit.commit(ChangeOrigin::User).map_err(sync_error)?;
+        } else {
+            permit.abort_unmodified().map_err(sync_error)?;
+        }
+    }
+    result
 }
 impl CredentialMetadataStore for Vault {
     fn load_metadata(&self) -> BoxFuture<'static, Result<CredentialMetadata, BackendError>> {
@@ -138,6 +268,7 @@ impl IosCredentialStore {
         let vault = Arc::new(Vault {
             storage,
             document: Mutex::new(document),
+            sync_gate: OnceLock::new(),
         });
         Ok(Self {
             directory: CredentialDirectory::new(vault.clone()),
@@ -146,39 +277,39 @@ impl IosCredentialStore {
     }
 }
 impl CredentialStore for IosCredentialStore {
+    fn bind_sync_gate(&self, gate: Arc<SyncWriteGate>) -> Result<(), BackendError> {
+        self.vault.sync_gate.set(gate).or_else(|gate| {
+            if self.vault.sync_gate.get().is_some_and(|current| Arc::ptr_eq(current, &gate)) { Ok(()) }
+            else { Err(error(BackendErrorCode::InvalidState, "credential sync gate already bound")) }
+        })
+    }
+
     fn export_sync_credentials_readonly(
         &self,
     ) -> BoxFuture<'static, Result<SyncCredentials, BackendError>> {
-        // The iOS restore transaction never captures provider credentials.
-        Box::pin(async {
-            Ok(SyncCredentials {
-                channels: Vec::new(),
-                credentials: Vec::new(),
-            })
-        })
+        let snapshot = self.vault.document.lock().unwrap().sync_credentials();
+        Box::pin(async { snapshot.validate()?; Ok(snapshot) })
     }
 
     fn export_sync_credentials(
         &self,
-        _: &ExclusivePermit,
+        permit: &ExclusivePermit,
     ) -> BoxFuture<'static, Result<SyncCredentials, BackendError>> {
+        if !self.vault.sync_gate.get().is_some_and(|gate| permit.belongs_to(gate)) {
+            return Box::pin(async { Err(error(BackendErrorCode::InvalidState, "credential capture requires the sync gate")) });
+        }
         self.export_sync_credentials_readonly()
     }
 
     fn replace_sync_credentials(
         &self,
         snapshot: SyncCredentials,
-        _: &ExclusivePermit,
+        permit: &ExclusivePermit,
     ) -> BoxFuture<'static, Result<(), BackendError>> {
-        Box::pin(async move {
-            if !snapshot.channels.is_empty() || !snapshot.credentials.is_empty() {
-                return Err(error(
-                    BackendErrorCode::Unsupported,
-                    "sync_scope_unavailable",
-                ));
-            }
-            Ok(())
-        })
+        let result = if self.vault.sync_gate.get().is_some_and(|gate| permit.belongs_to(gate)) {
+            self.vault.update(|document| document.restore_sync_credentials(snapshot))
+        } else { Err(error(BackendErrorCode::InvalidState, "credential restore requires the sync gate")) };
+        Box::pin(async move { result })
     }
 
     fn read_sync_secret(
@@ -337,7 +468,7 @@ impl CredentialStore for IosCredentialStore {
         key: CredentialKey,
         value: SecretValue,
     ) -> BoxFuture<'static, Result<(), BackendError>> {
-        let result = self.vault.update(|doc| {
+        let result = self.vault.user_update(|doc| {
             doc.values.retain(|(k, _)| *k != key);
             doc.values.push((key, value.into_exposed()));
             Ok(())
@@ -345,7 +476,7 @@ impl CredentialStore for IosCredentialStore {
         Box::pin(async move { result })
     }
     fn remove(&self, key: CredentialKey) -> BoxFuture<'static, Result<(), BackendError>> {
-        let result = self.vault.update(|doc| {
+        let result = self.vault.user_update(|doc| {
             doc.values.retain(|(k, _)| *k != key);
             Ok(())
         });
@@ -363,7 +494,11 @@ impl CredentialStore for IosCredentialStore {
         mutation: ChannelMutation,
     ) -> BoxFuture<'static, Result<ChannelMutationResult, BackendError>> {
         let directory = self.directory.clone();
-        Box::pin(async move { directory.mutate_channel(mutation).await })
+        let vault = Arc::clone(&self.vault);
+        Box::pin(async move {
+            let permit = vault.mutation()?;
+            finish_mutation(permit, directory.mutate_channel(mutation).await)
+        })
     }
     fn active_provider(
         &self,
@@ -378,7 +513,11 @@ impl CredentialStore for IosCredentialStore {
         id: String,
     ) -> BoxFuture<'static, Result<(), BackendError>> {
         let directory = self.directory.clone();
-        Box::pin(async move { directory.set_active_provider(slot, id).await })
+        let vault = Arc::clone(&self.vault);
+        Box::pin(async move {
+            let permit = vault.mutation()?;
+            finish_mutation(permit, directory.set_active_provider(slot, id).await)
+        })
     }
 }
 
@@ -398,7 +537,7 @@ impl VaultStorage for MemoryVault {
 
 #[cfg(test)]
 #[tokio::test]
-async fn stores_local_sync_keys_without_exporting_provider_credentials() {
+async fn sync_unlock_material_stays_separate_from_provider_credentials() {
     let storage = Arc::new(MemoryVault::default());
     let store = IosCredentialStore::open(storage.clone()).unwrap();
     let provider = CredentialKey::new(
@@ -426,7 +565,9 @@ async fn stores_local_sync_keys_without_exporting_provider_credentials() {
 
     let reopened = IosCredentialStore::open(storage).unwrap();
     let snapshot = reopened.export_sync_credentials_readonly().await.unwrap();
-    assert!(snapshot.channels.is_empty() && snapshot.credentials.is_empty());
+    assert_eq!(snapshot.channels.len(), 1);
+    assert_eq!(snapshot.channels[0].namespace, SyncNamespace::Decision);
+    assert!(snapshot.credentials[0].accounts.is_empty());
     assert_eq!(
         reopened
             .read_sync_secret(account.clone())
@@ -447,4 +588,37 @@ async fn stores_local_sync_keys_without_exporting_provider_credentials() {
             .expose_secret(),
         "fixture-provider-secret"
     );
+}
+
+#[tokio::test]
+async fn restores_channel_selection_and_decision_key_atomically() {
+    let storage = Arc::new(MemoryVault::default());
+    let store = IosCredentialStore::open(storage.clone()).unwrap();
+    let path = std::env::temp_dir().join(format!("ios-sync-gate-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&path).unwrap();
+    let gate = SyncWriteGate::open(path.join("generation.json")).unwrap();
+    store.bind_sync_gate(gate.clone()).unwrap();
+    let mut snapshot = SyncCredentials { channels: Vec::new(), credentials: Vec::new() };
+    snapshot.include_decision_key(Some("decision-fixture"));
+    for (namespace, provider, account) in [
+        (SyncNamespace::Asr, "whisper", ASR_API_KEY_ACCOUNT),
+        (SyncNamespace::Llm, "openai", LLM_API_KEY_ACCOUNT),
+    ] {
+        snapshot.channels.push(SyncChannel {
+            id: "fixture".into(), namespace, provider_type: provider.into(), name: provider.into(),
+            enabled: true, order: 0, active: true, configuration: BTreeMap::new(),
+        });
+        snapshot.credentials.push(SyncCredentialRecord {
+            channel_id: "fixture".into(), namespace, accounts: BTreeMap::from([(account.into(), "fixture".into())]),
+        });
+    }
+    let permit = gate.try_exclusive().unwrap();
+    store.replace_sync_credentials(snapshot, &permit).await.unwrap();
+    drop(permit);
+    let reopened = IosCredentialStore::open(storage).unwrap();
+    assert_eq!(reopened.active_provider(ProviderSlot::Asr).await.unwrap(), "fixture");
+    assert_eq!(reopened.active_provider(ProviderSlot::Llm).await.unwrap(), "fixture");
+    let key = CredentialKey::new(CredentialNamespace::Application, None, DECISION_API_KEY_ACCOUNT).unwrap();
+    assert_eq!(reopened.read(key).await.unwrap().unwrap().expose_secret(), "decision-fixture");
+    std::fs::remove_dir_all(path).unwrap();
 }

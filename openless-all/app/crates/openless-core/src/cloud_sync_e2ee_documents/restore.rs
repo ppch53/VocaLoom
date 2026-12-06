@@ -262,7 +262,10 @@ fn materialize_receiver_fields(
         let required = matches!(
             old.kind,
             DocumentKind::Preferences | DocumentKind::UiPreferences
-        ) || old.kind == DocumentKind::VocabularyPresets
+        ) || old.kind == DocumentKind::ClipboardHistory
+            || matches!(old.kind, DocumentKind::Channels | DocumentKind::ProviderCredentials)
+                && old.id == "decision:default"
+            || old.kind == DocumentKind::VocabularyPresets
             && old.id.starts_with("builtin:")
             || old.kind == DocumentKind::StylePacks && old.value["pack"]["kind"] == "builtin";
         if !required

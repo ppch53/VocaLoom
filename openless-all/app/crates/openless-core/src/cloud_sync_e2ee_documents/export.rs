@@ -216,7 +216,7 @@ pub fn export_snapshot(mut snapshot: ExportSnapshot) -> DocumentResult<ExportedD
             // Explicit native V2 settings supersede an extension retained by an older client.
             continue;
         }
-        let permitted = retained.kind == DocumentKind::DeviceProfile
+        let permitted = matches!(retained.kind, DocumentKind::DeviceProfile | DocumentKind::ClipboardHistory)
             || capsule_v2
             || retained.kind == DocumentKind::Preferences
                 && preference_field(&retained.id).is_none()
@@ -265,10 +265,12 @@ pub async fn export_provider_credentials_for_sync(
             SyncNamespace::Asr => CredentialNamespace::Asr,
             SyncNamespace::Llm => CredentialNamespace::Llm,
             SyncNamespace::Omni => CredentialNamespace::Omni,
+            SyncNamespace::Decision => CredentialNamespace::Application,
         };
         let mut accounts = BTreeMap::new();
         for account in credential_accounts(channel.namespace) {
-            let key = CredentialKey::new(namespace, Some(channel.id.clone()), *account)
+            let provider = (channel.namespace != SyncNamespace::Decision).then(|| channel.id.clone());
+            let key = CredentialKey::new(namespace, provider, *account)
                 .map_err(|_| DocumentError::InvalidDocument)?;
             if let Some(secret) = store
                 .read(key)

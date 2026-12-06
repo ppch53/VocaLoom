@@ -710,6 +710,26 @@ pub mod android {
             .map_err(|error| format!("read SDK_INT: {error}"))
     }
 
+    pub(crate) fn clipboard_history_exchange(
+        capture_current: bool,
+        records: Option<&[openless_core::cloud_sync_e2ee_documents::ClipboardText]>,
+    ) -> Result<Vec<openless_core::cloud_sync_e2ee_documents::ClipboardText>, String> {
+        use jni::objects::JString;
+        let payload = records.map(serde_json::to_string).transpose()
+            .map_err(|_| "invalid clipboard entries")?;
+        with_android_env(|env, context| {
+            let class = load_context_class(env, context, "com.openless.app.OpenLessClipboardHistory")?;
+            let payload = jobject_str(env, payload.as_deref().unwrap_or(""))?;
+            let value = env.call_static_method(class, "exchangeEncryptedHistory",
+                "(Landroid/content/Context;ZLjava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(context), JValue::Bool(u8::from(capture_current)), JValue::Object(&payload)])
+                .and_then(|value| value.l()).map_err(|_| "clipboard bridge failed")?;
+            let value = JString::from(value);
+            let json: String = env.get_string(&value).map_err(|_| "clipboard bridge response failed")?.into();
+            serde_json::from_str(&json).map_err(|_| "invalid clipboard bridge response".into())
+        })
+    }
+
     /// Reads the first plain-text entry currently in the clipboard, used to restore after paste.
     /// Returns None on failure or an empty clipboard (no error, to avoid blocking the main flow).
     pub fn get_primary_clip_text(env: &mut JNIEnv, context: &JObject) -> Option<String> {

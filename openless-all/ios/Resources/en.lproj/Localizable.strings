@@ -1151,3 +1151,6 @@
 "你选中的剪贴板文本仅用于下一次听写。发送给所选模型前，验证码、密钥等片段会替换为类型标签。" = "Selected clipboard text is used for your next dictation. Verification codes, keys, and similar fragments are replaced with labels before the text is sent to the selected model.";
 "自动收录剪贴板？" = "Capture Clipboard Automatically?";
 "确认已在系统设置中允许 VocaLoom 从其他 App 粘贴。开启后，打开键盘会把当前文本或图片保存到本机历史。" = "Confirm VocaLoom is allowed to paste from other apps in iOS Settings. When enabled, opening the keyboard adds the current text or photo to local history.";
+"端到端加密同步文本" = "Sync Text with End-to-End Encryption";
+"同步剪贴板历史？" = "Sync Clipboard History?";
+"剪贴板原文可能包含密钥和验证码。开启后，会使用同步口令加密文本并同步至已连接的设备。" = "Your clipboard may contain keys and verification codes. When enabled, text is encrypted with your sync password and shared across connected devices.";

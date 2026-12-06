@@ -2,6 +2,7 @@
 //! Complete logical restoration is protected by an encrypted crash journal.
 
 mod capture;
+mod clipboard;
 pub mod extensions;
 pub mod gate;
 mod journal;

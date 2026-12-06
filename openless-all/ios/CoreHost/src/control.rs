@@ -24,6 +24,7 @@ pub(crate) enum VocabularySourceFilter {
 )]
 pub(crate) enum ControlAction {
     AccountSync { request: Value },
+    ClipboardSync { entries: Vec<openless_core::cloud_sync_e2ee_documents::ClipboardText> },
     VocabularyBridge { request: Value },
     Snapshot,
     AudioSettings,
@@ -211,7 +212,8 @@ impl Host {
         }
         let product_action = matches!(action,
             ControlAction::AudioSettings | ControlAction::UpdateAudioSettings { .. } |
-            ControlAction::AccountSync { .. } | ControlAction::VocabularyBridge { .. } | ControlAction::Library | ControlAction::SearchHistory { .. } | ControlAction::HistoryDetail { .. }
+            ControlAction::AccountSync { .. } | ControlAction::ClipboardSync { .. }
+            | ControlAction::VocabularyBridge { .. } | ControlAction::Library | ControlAction::SearchHistory { .. } | ControlAction::HistoryDetail { .. }
             | ControlAction::DeleteHistory { .. } | ControlAction::ClearLibraryHistory
             | ControlAction::AudioAsset { .. } | ControlAction::RepolishHistory { .. } | ControlAction::Vocabulary { .. }
             | ControlAction::AddVocabulary { .. } | ControlAction::RemoveVocabulary { .. }
@@ -391,6 +393,9 @@ impl Host {
                 Ok(json!({"enabled":prefs.audio_enhancement_enabled,"dsp":prefs.audio_dsp}))
             }
             ControlAction::AccountSync { request } => self.account_sync.execute(request).await,
+            ControlAction::ClipboardSync { entries } => serde_json::to_value(
+                self.backend.cloud_sync_e2ee_exchange_clipboard(entries).await?
+            ).map_err(|_| invalid("invalid clipboard history")),
             ControlAction::VocabularyBridge { request } => vocabulary_bridge::execute(&self.backend, self.vocabulary_metadata_directory()?, request),
             ControlAction::Snapshot => self.control_snapshot().await,
             ControlAction::StyleLibrary => self.style_library(),
@@ -760,6 +765,10 @@ pub(crate) fn forward_previews(
                 Err(_) => break,
             };
             if broker.closed.load(Ordering::Acquire) { break; }
+            if matches!(&event.kind, BackendEventKind::CloudSyncRestoreCompleted(_)) {
+                broker.emit(json!({"kind":"cloudSyncRestoreCompleted"}));
+                continue;
+            }
             let Some(session) = event.session_id else { continue; };
             let (stage, delta) = match event.kind {
                 BackendEventKind::TranscriptDelta(delta) => ("asr", delta),

@@ -48,6 +48,12 @@ export const zhCN = {
     },
   },
   cloudSyncE2ee: {
+    clipboardTitle: '剪贴板历史',
+    clipboardDetail: '剪贴板文字可能包含密钥、验证码等私密信息。VocaLoom 会使用同步口令加密这些文字。',
+    clipboardExchange: '同步剪贴板历史',
+    clipboardAdd: '收录当前剪贴板文字',
+    clipboardEmpty: '暂无已同步的剪贴板文字',
+    clipboardError: '无法更新剪贴板历史。',
     customServerTitle: '自建同步服务器（高级）',
     customServerOrigin: '服务器地址（https://...）',
     customServerToken: '登录 Token',

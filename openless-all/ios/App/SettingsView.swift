@@ -7,7 +7,7 @@ struct SettingsView: View {
   var onOpenStyles: (() -> Void)? = nil
   var onOpenRecording: (() -> Void)? = nil
   private enum ContextPermission: String, Identifiable {
-    case cursor, clipboard, returnEdit, automaticClipboard
+    case cursor, clipboard, returnEdit, automaticClipboard, syncClipboard
     var id: String { rawValue }
   }
   @State private var contextPermission: ContextPermission?
@@ -106,6 +106,13 @@ struct SettingsView: View {
           ))
           Text("先在系统设置的 VocaLoom 页面将“从其他 App 粘贴”设为“允许”。也可在键盘剪贴板历史中手动点按粘贴。")
             .font(.caption).foregroundStyle(.secondary)
+          Toggle("端到端加密同步文本", isOn: Binding(
+            get: { controller.clipboardSyncEnabled },
+            set: { enabled in
+              if enabled { contextPermission = .syncClipboard }
+              else { controller.clipboardSyncEnabled = false }
+            }
+          ))
         }
       }
       if matches("账户 账号 登录 GitHub 同步 account profile") {
@@ -194,6 +201,9 @@ struct SettingsView: View {
       case .automaticClipboard:
         title = "自动收录剪贴板？"
         message = "确认已在系统设置中允许 VocaLoom 从其他 App 粘贴。开启后，打开键盘会把当前文本或图片保存到本机历史。"
+      case .syncClipboard:
+        title = "同步剪贴板历史？"
+        message = "剪贴板原文可能包含密钥和验证码。开启后，会使用同步口令加密文本并同步至已连接的设备。"
       }
       return Alert(title: Text(title), message: Text(message), primaryButton: .default(Text("允许")) {
         switch permission {
@@ -201,6 +211,7 @@ struct SettingsView: View {
         case .clipboard: controller.clipboardContextEnabled = true
         case .returnEdit: controller.preferences.returnEditLearning = true
         case .automaticClipboard: controller.clipboardHistorySettings.automaticallyCapture = true
+        case .syncClipboard: controller.clipboardSyncEnabled = true
         }
       }, secondaryButton: .cancel(Text("取消")))
     }

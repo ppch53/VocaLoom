@@ -48,6 +48,48 @@ fn test_key(v: &Value) -> DerivedKey {
 }
 
 #[test]
+fn portable_credentials_and_clipboard_round_trip_through_v1_carrier() {
+    let vector = vectors().remove(0);
+    let original: SnapshotUpload = serde_json::from_value(vector["snapshot"].clone()).unwrap();
+    let key = test_key(&vector);
+    let mut expected = decrypt_snapshot(&original, &metadata(&original), &original.owner_github_id, &key).unwrap();
+    let text = "fixture clipboard: sk-example";
+    for (id, kind, value) in [
+        ("decisionSettings", DocumentKind::Preferences, serde_json::json!({"model":"test"})),
+        ("decision:default", DocumentKind::Channels, serde_json::json!({
+            "id": "default", "namespace": "decision", "providerType":"decision", "name":"Decision",
+            "enabled":true, "active":false, "order":0, "configuration":{}
+        })),
+        ("decision:default", DocumentKind::ProviderCredentials, serde_json::json!({
+            "channelId":"default","namespace":"decision","accounts":{"decision.api_key":"fixture-decision-key"}
+        })),
+        ("text", DocumentKind::ClipboardHistory, serde_json::json!([{
+            "id": uuid::Uuid::new_v4(), "text":text,"copiedAtMs":1234567,"sourceDevice":"test-device"
+        }])),
+    ] {
+        expected.documents.push(LogicalDocument { id: id.into(), kind, schema_version: 1, value });
+    }
+    let uploaded = encrypt_snapshot(&expected, &context(&original), &key).unwrap();
+    assert!(!uploaded.ciphertext.contains("fixture"));
+    assert_eq!(decrypt_snapshot(&uploaded, &metadata(&uploaded), &uploaded.owner_github_id, &key).unwrap(), expected);
+
+    // A released v1 client sees only its original document kinds and validates
+    // the foreign device profile without applying it to local settings.
+    let mut frame = Zeroizing::new(uploaded.decoded_ciphertext().unwrap());
+    XChaCha20Poly1305::new(key.expose_bytes().into())
+        .decrypt_in_place(uploaded.nonce.bytes().into(), &aad(&uploaded).unwrap(), &mut *frame)
+        .unwrap();
+    let legacy_snapshot = decode_frame(&frame).unwrap();
+    assert!(!legacy_snapshot.documents.iter().any(|doc| doc.kind == DocumentKind::ClipboardHistory
+        || doc.id == "decision:default" || doc.id == "decisionSettings"));
+    assert!(legacy_snapshot.documents.iter().any(|doc| doc.kind == DocumentKind::DeviceProfile
+        && doc.id == "openless:portable:v1"));
+    let preserved = legacy_snapshot.to_secret_json().unwrap();
+    let restored = super::super::portable::unpack(DocumentSet::from_json_bytes(&preserved).unwrap()).unwrap();
+    assert_eq!(restored, expected);
+}
+
+#[test]
 fn independent_reference_argon2_libsodium_vectors_match_every_byte() {
     for vector in vectors() {
         let snapshot: SnapshotUpload = serde_json::from_value(vector["snapshot"].clone()).unwrap();

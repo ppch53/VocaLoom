@@ -238,7 +238,8 @@ pub(crate) fn encrypt_snapshot(
     context: &EncryptContext,
     key: &DerivedKey,
 ) -> Result<SnapshotUpload> {
-    let json = documents.to_secret_json()?;
+    documents.validate()?;
+    let json = super::portable::pack(documents)?.to_secret_json()?;
     context.validate()?;
     let nonce = Nonce::random()?;
     let length = padded_length(json.len())?;
@@ -282,7 +283,7 @@ pub(crate) fn decrypt_snapshot(
     cipher
         .decrypt_in_place(snapshot.nonce.bytes().into(), &aad(snapshot)?, &mut *frame)
         .map_err(|_| Error::InvalidPasswordOrCiphertext)?;
-    decode_frame(&frame)
+    super::portable::unpack(decode_frame(&frame)?)
 }
 
 pub(crate) fn decrypt_snapshot_with_password(

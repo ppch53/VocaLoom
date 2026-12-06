@@ -272,3 +272,41 @@ pub async fn cloud_sync_e2ee_set_ui_preferences_checked(
     core.cloud_sync_e2ee_set_ui_preferences_checked(locale, font_scale, expected_revision)
         .await
 }
+
+#[tauri::command]
+pub async fn cloud_sync_e2ee_clipboard(
+    window: tauri::WebviewWindow,
+    core: CoreState<'_>,
+    capture_current: bool,
+) -> Result<Vec<openless_core::cloud_sync_e2ee_documents::ClipboardText>, BackendError> {
+    require_settings_window(&window)?;
+    #[cfg(any(target_os = "macos", target_os = "android"))]
+    {
+        use openless_core::cloud_sync_e2ee_documents::ClipboardText;
+        let unavailable = || BackendError::new(BackendErrorCode::Platform, "clipboard_history_unavailable");
+        #[cfg(target_os = "android")]
+        let entries = crate::android::jni::android::clipboard_history_exchange(capture_current, None)
+            .map_err(|_| unavailable())?;
+        #[cfg(target_os = "macos")]
+        let entries = if capture_current {
+            let text = tauri::async_runtime::spawn_blocking(|| {
+                arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text())
+            }).await.map_err(|_| unavailable())?.map_err(|_| unavailable())?;
+            if text.is_empty() || text.len() > 256 * 1024 { return Err(unavailable()); }
+            let copied_at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| unavailable())?.as_millis() as i64;
+            vec![ClipboardText { id: uuid::Uuid::new_v4(), text, copied_at_ms,
+                source_device: core.cloud_sync_e2ee_clipboard_device()? }]
+        } else { Vec::new() };
+        let records: Vec<ClipboardText> = core.cloud_sync_e2ee_exchange_clipboard(entries).await?;
+        #[cfg(target_os = "android")]
+        crate::android::jni::android::clipboard_history_exchange(false, Some(&records))
+            .map_err(|_| unavailable())?;
+        Ok(records)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "android")))]
+    {
+        let _ = (core, capture_current);
+        Err(BackendError::new(BackendErrorCode::Unsupported, "clipboard_history_unavailable"))
+    }
+}

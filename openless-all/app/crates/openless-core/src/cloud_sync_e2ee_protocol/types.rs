@@ -797,6 +797,7 @@ pub enum DocumentKind {
     History,
     Activity,
     DeviceProfile,
+    ClipboardHistory,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

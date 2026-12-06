@@ -71,6 +71,15 @@ final class AppController: ObservableObject {
     }
   }
   private var clipboardContext: String?
+  @Published var clipboardSyncEnabled = UserDefaults.standard.bool(forKey: "ol.ios.clipboardSyncEnabled") {
+    didSet {
+      UserDefaults.standard.set(clipboardSyncEnabled, forKey: "ol.ios.clipboardSyncEnabled")
+      if clipboardSyncEnabled { scheduleClipboardSync() }
+    }
+  }
+  private var clipboardHistoryObserver: MailboxObserver?
+  private var clipboardSyncTask: Task<Void, Never>?
+  private var clipboardSyncPending = false
   private var contextReceiver: VolatileKeyboardContext.Receiver<VolatileKeyboardContext.Packet>?
   private struct LearningRoute {
     let session: UUID
@@ -235,6 +244,9 @@ final class AppController: ObservableObject {
     keyboardHistoryObserver = MailboxObserver(name: SharedContainer.keyboardHistoryNotification) { [weak self] in
       self?.scheduleKeyboardHistoryImport()
     }
+    clipboardHistoryObserver = MailboxObserver(name: SharedContainer.clipboardHistoryNotification) { [weak self] in
+      self?.scheduleClipboardSync()
+    }
     keyboardAudio.isBackgroundCaptureAvailable = { [weak self] in
       self?.preferences.backgroundKeepAlive == true && self?.keepAlive.isReady == true
     }
@@ -312,6 +324,7 @@ final class AppController: ObservableObject {
       recoverInterruptedHostActivation()
       await refreshKeyboardCapabilities()
       scheduleKeyboardHistoryImport()
+      scheduleClipboardSync()
       snapshot.message = cloudVoiceConfigured ? "可以开始了" : "请先配置云端语音服务。"
       refreshHistory()
       drainCommands()
@@ -463,6 +476,7 @@ final class AppController: ObservableObject {
       foreground, UIApplication.shared.applicationState.rawValue,
       automaticReturnID?.uuidString ?? "nil", keyboardAudio.diagnosticReport)
     inForeground = foreground
+    if foreground { scheduleClipboardSync() }
     if !foreground {
       clearClipboardContext()
       if active?.hasClipboardContext == true { cancel() }
@@ -1138,6 +1152,13 @@ final class AppController: ObservableObject {
     switch event.kind {
     case "accountIdentityChanged":
       NotificationCenter.default.post(name: .coreAccountIdentityChanged, object: core)
+      scheduleClipboardSync()
+    case "cloudSyncRestoreCompleted":
+      invalidateKeyboardCapabilities()
+      vocabularyBridge?.clearPublishedState()
+      refreshVocabularyBridge()
+      SharedContainer.post(SharedContainer.stateNotification)
+      scheduleClipboardSync()
     case "returnLearning":
       if let session = event.clientSessionID.flatMap(UUID.init(uuidString:)), let words = event.learnedWords {
         publishLearnedWords(words, for: session)
@@ -1617,6 +1638,31 @@ final class AppController: ObservableObject {
     } catch is CancellationError {} catch {
       guard self.core === core, capabilityRevision == revision else { return }
       invalidateKeyboardDictationConfiguration()
+    }
+  }
+
+  private func scheduleClipboardSync() {
+    guard clipboardSyncEnabled, inForeground, !developerMode, coreReady, let core, let mailbox else { return }
+    if clipboardSyncTask != nil { clipboardSyncPending = true; return }
+    clipboardSyncTask = Task { [weak self] in
+      guard let self else { return }
+      defer {
+        self.clipboardSyncTask = nil
+        if self.clipboardSyncPending {
+          self.clipboardSyncPending = false
+          self.scheduleClipboardSync()
+        }
+      }
+      do {
+        let entries = try mailbox.localClipboardTextsForSync()
+        let payload = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entries))
+        let data = try await core.control(["action": "clipboardSync", "entries": payload])
+        guard self.core === core, self.clipboardSyncEnabled, self.inForeground else { return }
+        try mailbox.mergeClipboardTexts(JSONDecoder().decode([ClipboardHistoryText].self, from: data))
+        SharedContainer.post(SharedContainer.stateNotification)
+      } catch {
+        // A locked or disconnected vault leaves local history ready for the next exchange.
+      }
     }
   }
 

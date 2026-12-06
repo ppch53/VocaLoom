@@ -39,6 +39,8 @@ public final class Mailbox: @unchecked Sendable {
         CREATE TABLE IF NOT EXISTS clipboard_history (
             id TEXT PRIMARY KEY, copied_ms INTEGER NOT NULL, device TEXT NOT NULL,
             text BLOB, image_type TEXT, image_bytes INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS clipboard_history_dismissed (
+            id TEXT PRIMARY KEY, deleted_ms INTEGER NOT NULL);
         """)
     } catch {
       sqlite3_close(db)
@@ -88,6 +90,52 @@ public final class Mailbox: @unchecked Sendable {
 
   public func clipboardImageURL(id: UUID) -> URL {
     clipboardImages.appendingPathComponent(id.uuidString)
+  }
+
+  /// Imported entries are never re-uploaded under another account or device ID.
+  public func localClipboardTextsForSync() throws -> [ClipboardHistoryText] {
+    try locked {
+      guard let device = try value(String.self, for: "clipboard-history.device.v1") else { return [] }
+      let stmt = try prepare("""
+        SELECT id, text, copied_ms FROM clipboard_history WHERE device=? AND text IS NOT NULL
+        ORDER BY copied_ms DESC, id DESC
+        """)
+      defer { sqlite3_finalize(stmt) }
+      bind(device, to: stmt, at: 1)
+      let encoder = JSONEncoder()
+      var records: [ClipboardHistoryText] = []
+      var bytes = 2
+      while true {
+        let result = sqlite3_step(stmt)
+        if result == SQLITE_DONE { return records }
+        guard result == SQLITE_ROW, let id = UUID(uuidString: string(stmt, column: 0)) else {
+          throw ContractError.database("clipboard-sync")
+        }
+        let entry = ClipboardHistoryText(id: id, text: String(decoding: blob(stmt, column: 1), as: UTF8.self),
+          copiedAtMs: sqlite3_column_int64(stmt, 2), sourceDevice: device)
+        let size = try encoder.encode(entry).count + 1
+        if bytes + size <= 512 * 1024 {
+          records.append(entry)
+          bytes += size
+        }
+      }
+    }
+  }
+
+  public func mergeClipboardTexts(_ entries: [ClipboardHistoryText]) throws {
+    try transaction {
+      for entry in entries where !entry.text.isEmpty && entry.text.utf8.count <= ClipboardHistoryEntry.maximumTextBytes {
+        let stmt = try prepare("SELECT 1 FROM clipboard_history_dismissed WHERE id=?")
+        defer { sqlite3_finalize(stmt) }
+        bind(entry.id.uuidString, to: stmt, at: 1)
+        switch sqlite3_step(stmt) {
+        case SQLITE_DONE: try putClipboardText(entry)
+        case SQLITE_ROW: continue
+        default: throw ContractError.database("clipboard-dismissed")
+        }
+      }
+      try pruneClipboardTexts()
+    }
   }
 
   public func recordClipboardText(_ text: String, at date: Date = Date()) throws -> Bool {
@@ -147,6 +195,19 @@ public final class Mailbox: @unchecked Sendable {
   public func deleteClipboardEntry(_ id: UUID?) throws {
     let removed = try transaction {
       let images = try clipboardHistory().filter { $0.isImage && (id == nil || $0.id == id) }.map(\.id)
+      let now = Int64(Date().timeIntervalSince1970 * 1_000)
+      let dismiss = try prepare("""
+        INSERT OR REPLACE INTO clipboard_history_dismissed(id, deleted_ms)
+          SELECT id, ? FROM clipboard_history WHERE text IS NOT NULL AND (? IS NULL OR id=?)
+        """)
+      defer { sqlite3_finalize(dismiss) }
+      sqlite3_bind_int64(dismiss, 1, now)
+      if let id { bind(id.uuidString, to: dismiss, at: 2); bind(id.uuidString, to: dismiss, at: 3) }
+      try done(dismiss)
+      try execute("""
+        DELETE FROM clipboard_history_dismissed WHERE id IN (
+          SELECT id FROM clipboard_history_dismissed ORDER BY deleted_ms DESC, id DESC LIMIT -1 OFFSET 400)
+        """)
       if let id {
         let stmt = try prepare("DELETE FROM clipboard_history WHERE id=?")
         defer { sqlite3_finalize(stmt) }
@@ -170,10 +231,16 @@ public final class Mailbox: @unchecked Sendable {
 
   private func putClipboardText(_ entry: ClipboardHistoryText) throws {
     let data = Data(entry.text.utf8)
-    let discard = try prepare("DELETE FROM clipboard_history WHERE text=? AND copied_ms<=?")
+    let discard = try prepare("""
+      DELETE FROM clipboard_history WHERE text=? AND
+         (copied_ms < ? OR (copied_ms = ? AND (device, id) < (?, ?)))
+      """)
     defer { sqlite3_finalize(discard) }
     bind(data, to: discard, at: 1)
     sqlite3_bind_int64(discard, 2, entry.copiedAtMs)
+    sqlite3_bind_int64(discard, 3, entry.copiedAtMs)
+    bind(entry.sourceDevice, to: discard, at: 4)
+    bind(entry.id.uuidString, to: discard, at: 5)
     try done(discard)
     let stmt = try prepare("""
       INSERT OR IGNORE INTO clipboard_history(id, copied_ms, device, text)

@@ -632,6 +632,7 @@ final class KeyboardViewController: UIInputViewController {
     interfacePreferences = mailbox?.interfacePreferences(hasFullAccess: hasFullAccess) ?? SharedInterfacePreferences()
     clipboardPreferences = mailbox?.clipboardHistorySettings() ?? ClipboardHistorySettings()
     if !clipboardPreferences.contextEnabled { attachedClipboard = nil }
+    if !clipboardPanel.isHidden { clipboardPanel.reload() }
     speak.interfaceLanguage = interfacePreferences.language
     switch interfacePreferences.theme {
     case .system: overrideUserInterfaceStyle = .unspecified

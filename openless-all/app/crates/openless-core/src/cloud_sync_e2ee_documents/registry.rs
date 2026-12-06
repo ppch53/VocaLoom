@@ -819,23 +819,23 @@ pub const PREFERENCE_FIELDS: &[PreferenceField] = &[
     PreferenceField {
         rust_name: "vocabulary_learning_enabled",
         key: "vocabularyLearningEnabled",
-        class: PreferenceClass::Excluded,
+        class: PreferenceClass::Portable,
         shape: PreferenceShape::Boolean,
-        reason: "local_consent_or_secret",
+        reason: "portable_setting",
     },
     PreferenceField {
         rust_name: "vocabulary_learning_settings",
         key: "vocabularyLearningSettings",
-        class: PreferenceClass::Excluded,
+        class: PreferenceClass::Portable,
         shape: PreferenceShape::Object,
-        reason: "local_consent_or_secret",
+        reason: "portable_setting",
     },
     PreferenceField {
         rust_name: "decision_settings",
         key: "decisionSettings",
-        class: PreferenceClass::Excluded,
+        class: PreferenceClass::Portable,
         shape: PreferenceShape::Object,
-        reason: "local_consent_or_secret",
+        reason: "portable_setting",
     },
     PreferenceField {
         rust_name: "show_overview_activity_heatmap",
@@ -1076,6 +1076,16 @@ pub fn validate_preference_value(field: &PreferenceField, value: &Value) -> Docu
     {
         return Err(DocumentError::InvalidDocument);
     }
+    if field.key == "decisionSettings" {
+        let settings = value.as_object().ok_or(DocumentError::InvalidDocument)?;
+        if settings.keys().any(|key| !matches!(key.as_str(), "protocol" | "baseUrl" | "model" | "supportsAudio")) {
+            return Err(DocumentError::ExcludedField);
+        }
+        let settings: crate::decision::DecisionSettings = super::validate::deserialize(value)?;
+        if !settings.base_url.is_empty() && !public_credential_value_safe("decision.endpoint", &settings.base_url) {
+            return Err(DocumentError::ExcludedField);
+        }
+    }
     Ok(())
 }
 
@@ -1121,6 +1131,7 @@ pub fn credential_accounts(namespace: SyncNamespace) -> &'static [&'static str] 
         SyncNamespace::Asr => ASR_ACCOUNTS,
         SyncNamespace::Llm => LLM_ACCOUNTS,
         SyncNamespace::Omni => OMNI_ACCOUNTS,
+        SyncNamespace::Decision => &[crate::credentials::DECISION_API_KEY_ACCOUNT],
     }
 }
 

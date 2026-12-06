@@ -74,7 +74,8 @@ const FIXTURE_ASR: &str = "fixture-asr";
 
 type EventCallback = extern "C" fn(u64, *const u8, usize);
 type PCMCallback = extern "C" fn(u64, *const c_char, *const u8, usize);
-const MAX_JSON: usize = 256 * 1024;
+// Clipboard exchange can carry up to 512 KiB of JSON plus the control envelope.
+const MAX_JSON: usize = 544 * 1024;
 const MAX_PCM: usize = 64 * 1024;
 
 fn error(code: BackendErrorCode, message: &str) -> BackendError {

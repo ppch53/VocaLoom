@@ -1,5 +1,6 @@
 //! Client-side logical documents for encrypted sync. No network or UI effects live here.
 
+mod clipboard;
 mod export;
 mod merge;
 pub mod registry;
@@ -8,6 +9,8 @@ mod types;
 mod validate;
 
 pub use crate::cloud_sync_e2ee_protocol::types::{DocumentKind, Revision};
+pub use clipboard::{merge_clipboard, ClipboardText, MAX_CLIPBOARD_RECORDS};
+pub(crate) use clipboard::{clipboard_document, read_clipboard};
 pub use export::{
     activity_record, export_provider_credentials_for_sync, export_snapshot, export_style_packs,
     export_sync_documents, secret_rows, ui_preferences, vocabulary_records,

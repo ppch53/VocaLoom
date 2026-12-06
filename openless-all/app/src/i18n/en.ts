@@ -52,6 +52,12 @@ export const en: typeof zhCN = {
     },
   },
   cloudSyncE2ee: {
+    clipboardTitle: 'Clipboard history',
+    clipboardDetail: 'Clipboard text can contain private information such as keys and verification codes. VocaLoom encrypts it with your sync password.',
+    clipboardExchange: 'Exchange clipboard history',
+    clipboardAdd: 'Add current clipboard text',
+    clipboardEmpty: 'No synced clipboard text',
+    clipboardError: 'Clipboard history could not be updated.',
     customServerTitle: 'Self-hosted sync server (advanced)',
     customServerOrigin: 'Server address (https://...)',
     customServerToken: 'Sign-in token',

@@ -211,6 +211,20 @@ pub fn diff_sync_documents(
         let ancestor = base.as_ref().and_then(|map| map.get(&key));
         let local_unit = left.get(&key);
         let remote_unit = right.get(&key);
+        if key.kind == DocumentKind::ClipboardHistory {
+            let live: Vec<_> = [local_unit, remote_unit].into_iter().flatten()
+                .filter_map(|unit| match unit.get(&key) {
+                    Some(Entry::Live(document)) => Some(document),
+                    _ => None,
+                }).collect();
+            if !live.is_empty() {
+                let mut records = Vec::new();
+                for document in live { records.extend(super::read_clipboard(document)?); }
+                let document = super::clipboard_document(&super::merge_clipboard(records, super::MAX_CLIPBOARD_RECORDS))?;
+                preview.accepted.insert(key.clone(), BTreeMap::from([(key, Entry::Live(document))]));
+                continue;
+            }
+        }
         // v1 never garbage-collects tombstones. A missing baseline identity is not a delete.
         if ancestor.is_some() && (local_unit.is_none() || remote_unit.is_none()) {
             return Err(DocumentError::MissingTombstone);
@@ -285,14 +299,7 @@ pub fn diff_sync_documents(
         if let Some(chosen) = chosen {
             preview.active_choices.insert(namespace, chosen);
         } else {
-            let id = format!(
-                "active-selection-{}",
-                match namespace {
-                    SyncNamespace::Asr => "asr",
-                    SyncNamespace::Llm => "llm",
-                    SyncNamespace::Omni => "omni",
-                }
-            );
+            let id = format!("active-selection-{}", namespace.as_str());
             let conflict_id = conflict_id(&DocumentKey {
                 kind: DocumentKind::Channels,
                 id: id.clone(),
@@ -457,6 +464,9 @@ fn agreed_collection_order(
 }
 
 fn unit_key(key: &DocumentKey) -> DocumentKey {
+    if key.kind == DocumentKind::Preferences && key.id == "decisionSettings" {
+        return DocumentKey { kind: DocumentKind::Channels, id: "decision:default".into() };
+    }
     DocumentKey {
         kind: if key.kind == DocumentKind::ProviderCredentials {
             DocumentKind::Channels

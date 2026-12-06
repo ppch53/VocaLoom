@@ -305,6 +305,7 @@ impl CoreSyncStore {
                 DocumentKind::UiPreferences => retained.push(doc.clone()),
                 DocumentKind::Channels => channels.push(typed(&doc.value)?),
                 DocumentKind::ProviderCredentials => credentials.push(typed(&doc.value)?),
+                DocumentKind::ClipboardHistory => retained.push(doc.clone()),
                 DocumentKind::DeviceProfile if doc.id == self.inner.device.id => {
                     let profile: DeviceProfileRecord = typed(&doc.value)?;
                     if profile.device.os != self.inner.device.os

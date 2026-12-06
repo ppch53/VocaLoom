@@ -3165,6 +3165,7 @@ fn export_sync_credentials_root(
         channels: Vec::new(),
         credentials: Vec::new(),
     };
+    snapshot.include_decision_key(root.decision_api_key.as_ref().map(|key| key.0.as_str()));
     macro_rules! accounts {
         ($entry:expr, $( $name:literal => $field:ident ),+ $(,)?) => {{
             let mut values = BTreeMap::new();
@@ -3432,6 +3433,10 @@ fn apply_sync_credentials_root(
         let value = |name: &str| values.get(name).cloned();
         let name = (!channel.name.is_empty()).then(|| channel.name.clone());
         match channel.namespace {
+            SyncNamespace::Decision => {
+                next.decision_api_key = value(openless_core::credentials::DECISION_API_KEY_ACCOUNT)
+                    .filter(|key| !key.is_empty()).map(DecisionApiKey);
+            }
             SyncNamespace::Asr => {
                 next.providers.asr.insert(
                     channel.id.clone(),
