@@ -123,6 +123,7 @@ def make_source(ipa, variant, download_url, icon_url, release_date, notes, versi
         size = os.fstat(stream.fileno()).st_size
         digest = ipa_sha256(stream, size)
     label = "Full" if variant == "full" else "SideStore"
+    iso_date = date.fromisoformat(release_date).isoformat()
     return {
         "name": f"VocaLoom {label}",
         "identifier": f"{BUNDLE_ID}.source.{variant}",
@@ -130,12 +131,18 @@ def make_source(ipa, variant, download_url, icon_url, release_date, notes, versi
             "name": "VocaLoom",
             "bundleIdentifier": BUNDLE_ID,
             "developerName": "VocaLoom",
+            "version": actual_version,
+            "versionDate": iso_date,
+            "versionDescription": notes,
+            "downloadURL": download_url,
             "localizedDescription": "VocaLoom cloud voice keyboard for iPhone and iPad.",
             "iconURL": icon_url,
+            "size": size,
+            "minOSVersion": MIN_OS,
             "versions": [{
                 "version": actual_version,
                 "buildVersion": actual_build,
-                "date": date.fromisoformat(release_date).isoformat(),
+                "date": iso_date,
                 "localizedDescription": notes,
                 "downloadURL": download_url,
                 "size": size,

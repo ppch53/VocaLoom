@@ -1,0 +1,32 @@
+{
+  "name": "VocaLoom Full",
+  "identifier": "com.vocaloom.ios.source.full",
+  "apps": [
+    {
+      "name": "VocaLoom",
+      "bundleIdentifier": "com.vocaloom.ios",
+      "developerName": "VocaLoom",
+      "version": "0.1.0",
+      "versionDate": "2026-12-06",
+      "versionDescription": "VocaLoom v0.1.0 (build 18) — iOS 初始订阅版本，v0.1.1（含键盘内直采、双门槛剪贴板、脱敏标签与本地诊断日志）构建完成后将自动推送更新。",
+      "downloadURL": "https://github.com/ppch53/VocaLoom/releases/download/v0.1.0/VocaLoom_0.1.0_build18_ios-full-unsigned.ipa",
+      "localizedDescription": "VocaLoom cloud voice keyboard for iPhone and iPad.",
+      "iconURL": "https://raw.githubusercontent.com/ppch53/VocaLoom/main/openless-all/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "size": 21537312,
+      "minOSVersion": "18.0",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "buildVersion": "18",
+          "date": "2026-12-06",
+          "localizedDescription": "VocaLoom v0.1.0 (build 18) — iOS 初始订阅版本，v0.1.1（含键盘内直采、双门槛剪贴板、脱敏标签与本地诊断日志）构建完成后将自动推送更新。",
+          "downloadURL": "https://github.com/ppch53/VocaLoom/releases/download/v0.1.0/VocaLoom_0.1.0_build18_ios-full-unsigned.ipa",
+          "size": 21537312,
+          "sha256": "a2458d165a483498e6f2dfeb013381bf9309134ae566c109771beaa52c5d6ab3",
+          "minOSVersion": "18.0"
+        }
+      ]
+    }
+  ],
+  "news": []
+}

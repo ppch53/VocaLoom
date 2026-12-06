@@ -41,6 +41,10 @@ class SourceTests(unittest.TestCase):
                 app, = source["apps"]
                 entry, = app["versions"]
                 self.assertEqual(app["bundleIdentifier"], "com.vocaloom.ios")
+                self.assertEqual(app["version"], "2.0.3")
+                self.assertEqual(app["versionDate"], "2026-12-04")
+                self.assertEqual(app["downloadURL"], "https://updates.example.test/VocaLoom.ipa")
+                self.assertEqual(app["size"], ipa.stat().st_size)
                 self.assertEqual(entry["version"], "2.0.3")
                 self.assertEqual(entry["buildVersion"], "14")
                 self.assertEqual(entry["size"], ipa.stat().st_size)
