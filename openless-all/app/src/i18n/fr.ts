@@ -49,6 +49,12 @@ export const fr: typeof zhCN = {
     },
   },
   cloudSyncE2ee: {
+    clipboardTitle: 'Historique du presse-papiers',
+    clipboardDetail: 'Le presse-papiers peut contenir des clés, des codes de vérification et d’autres données privées. VocaLoom chiffre le texte avec votre mot de passe de synchronisation.',
+    clipboardExchange: 'Synchroniser l’historique',
+    clipboardAdd: 'Ajouter le texte actuel du presse-papiers',
+    clipboardEmpty: 'Aucun texte synchronisé',
+    clipboardError: 'Impossible de mettre à jour l’historique du presse-papiers.',
     customServerTitle: 'Serveur de synchronisation auto-hébergé (avancé)',
     customServerOrigin: 'Adresse du serveur (https://...)',
     customServerToken: 'Jeton de connexion',

@@ -149,12 +149,14 @@ public final class Mailbox: @unchecked Sendable {
   }
 
   public func recordClipboardImage(from source: URL, type: String, at date: Date = Date()) throws -> Bool {
-    let bytes = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+    let attributes = try FileManager.default.attributesOfItem(atPath: source.path)
+    let bytes = (attributes[.size] as? NSNumber)?.intValue ?? 0
     guard bytes > 0, bytes <= clipboardHistorySettings().maximumPhotoBytes else { return false }
     let id = UUID()
     let destination = clipboardImageURL(id: id)
     do {
       let removed = try transaction {
+        guard bytes <= clipboardHistorySettings().maximumPhotoBytes else { return [id] }
         let device = try clipboardSourceDevice()
         let stmt = try prepare("""
           INSERT INTO clipboard_history(id, copied_ms, device, image_type, image_bytes) VALUES(?,?,?,?,?)

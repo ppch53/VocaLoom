@@ -22,7 +22,7 @@ struct ClipboardContextFilterTests {
     #expect(ClipboardContextFilter.text(from: ["   "]) == nil)
     let long = String(repeating: "字", count: 3_001)
     #expect(ClipboardContextFilter.text(from: [long])?.count == 2_400)
-    let prefix = String(repeating: "字", count: 2_395)
+    let prefix = String(repeating: "字", count: 2_396)
     #expect(ClipboardContextFilter.text(from: [prefix + " sk-validSensitiveKey"]) == prefix + " ")
   }
 

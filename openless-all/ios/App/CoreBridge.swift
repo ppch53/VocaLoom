@@ -141,7 +141,7 @@ final class CoreBridge {
         let nested = (action["request"] as? [String: Any])?["command"] as? String
         let localRead = (name == "vocabularyBridge" && ["snapshot", "proposals"].contains(nested ?? ""))
           || (name == "accountSync" && nested == "status")
-          || ["rewrite", "keyboardDictationSnapshot", "archiveKeyboardHistory"].contains(name)
+          || ["rewrite", "keyboardDictationSnapshot", "archiveKeyboardHistory", "clipboardSync"].contains(name)
         if !reads.contains(name), !localRead { mutationRequests.insert(id) }
       }
       var command = action

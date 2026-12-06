@@ -106,7 +106,9 @@ fn captured(state: &State) -> ExportSnapshot {
                     .extend(profile.provider_credentials);
                 snapshot.window_positions = profile.window_positions;
             }
-            DocumentKind::DeviceProfile => snapshot.retained_documents.push(doc.clone()),
+            DocumentKind::DeviceProfile | DocumentKind::ClipboardHistory => {
+                snapshot.retained_documents.push(doc.clone());
+            }
         }
     }
     snapshot.tombstones = state.data.documents().tombstones.clone();

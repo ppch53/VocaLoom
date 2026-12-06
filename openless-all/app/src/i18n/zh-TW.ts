@@ -48,6 +48,12 @@ export const zhTW: typeof zhCN = {
     },
   },
   cloudSyncE2ee: {
+    clipboardTitle: '剪貼簿歷史',
+    clipboardDetail: '剪貼簿文字可能包含金鑰、驗證碼等私密資訊。VocaLoom 會使用同步密碼加密這些文字。',
+    clipboardExchange: '同步剪貼簿歷史',
+    clipboardAdd: '收錄目前剪貼簿文字',
+    clipboardEmpty: '沒有已同步的剪貼簿文字',
+    clipboardError: '無法更新剪貼簿歷史。',
     customServerTitle: '自建同步伺服器（進階）',
     customServerOrigin: '伺服器位址（https://...）',
     customServerToken: '登入 Token',

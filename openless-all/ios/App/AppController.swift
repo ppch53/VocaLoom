@@ -297,6 +297,7 @@ final class AppController: ObservableObject {
         self?.vocabularyBridge?.clearPublishedState()
         SharedContainer.post(SharedContainer.stateNotification)
         self?.refreshVocabularyBridge()
+        self?.scheduleClipboardSync()
       }
       core?.onTransportFailure = { [weak self] message in
         guard self?.active != nil else { return }

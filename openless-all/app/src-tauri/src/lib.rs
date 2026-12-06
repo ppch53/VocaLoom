@@ -674,6 +674,7 @@ macro_rules! app_invoke_handler_mobile {
             $crate::commands::cloud_sync_e2ee_get_ui_preferences_snapshot,
             $crate::commands::cloud_sync_e2ee_set_ui_preferences_checked,
             $crate::commands::cloud_sync_e2ee_clipboard,
+            $crate::commands::copy_text_to_clipboard,
             $crate::commands::marketplace_logout,
             $crate::commands::preview_decision_endpoint,
             $crate::commands::list_decision_models,

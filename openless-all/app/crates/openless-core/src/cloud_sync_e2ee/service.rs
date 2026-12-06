@@ -1665,7 +1665,7 @@ impl EncryptedSyncService {
         )
     }
 
-    pub(super) async fn exchange_clipboard(
+    pub(crate) async fn exchange_clipboard(
         &self,
         store: &crate::cloud_sync_e2ee_store::CoreSyncStore,
         entries: Vec<crate::cloud_sync_e2ee_documents::ClipboardText>,

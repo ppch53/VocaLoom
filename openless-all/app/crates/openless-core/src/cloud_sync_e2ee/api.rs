@@ -305,7 +305,7 @@ impl OpenLessBackend {
     }
 
     pub fn cloud_sync_e2ee_clipboard_device(&self) -> Result<String, BackendError> {
-        self.encrypted_sync_store.as_ref().map(|store| store.device().id)
+        self.encrypted_sync_store.as_ref().map(|store| store.device().id.clone())
             .ok_or_else(|| error("service_unavailable"))
     }
 
