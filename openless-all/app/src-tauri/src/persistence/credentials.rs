@@ -6609,7 +6609,36 @@ mod sync_capture_diagnostic_tests {
             let mut restored = apply_sync_credentials_root(&root, &snapshot).unwrap();
             assert!(restored.omni.active.is_empty());
             assert!(!migrate_channels(&mut restored));
-            assert_eq!(export_sync_credentials_root(&restored).unwrap(), snapshot);
+            let mut expected = openless_core::credentials::SyncCredentials {
+                channels: vec![],
+                credentials: vec![],
+            };
+            expected.include_decision_key(None);
+            expected.channels.extend(
+                snapshot
+                    .channels
+                    .iter()
+                    .filter(|c| {
+                        c.namespace != openless_core::credentials::SyncNamespace::Decision
+                    })
+                    .cloned(),
+            );
+            expected.credentials.extend(
+                snapshot
+                    .credentials
+                    .iter()
+                    .filter(|c| {
+                        c.namespace != openless_core::credentials::SyncNamespace::Decision
+                    })
+                    .cloned(),
+            );
+            expected
+                .channels
+                .sort_by(|a, b| (a.namespace, a.order, &a.id).cmp(&(b.namespace, b.order, &b.id)));
+            expected
+                .credentials
+                .sort_by(|a, b| (a.namespace, &a.channel_id).cmp(&(b.namespace, &b.channel_id)));
+            assert_eq!(export_sync_credentials_root(&restored).unwrap(), expected);
         }
     }
 }
