@@ -6,23 +6,23 @@
       "name": "VocaLoom",
       "bundleIdentifier": "com.vocaloom.ios",
       "developerName": "VocaLoom",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "versionDate": "2026-12-06",
-      "versionDescription": "VocaLoom v0.1.1 (build 19)：键盘内 WKWebView 免保活直采录音 + 停止后台异常耗电；优化键盘高度/防点击跳动/60fps丝滑波纹；修复 GitHub 登录退后台掉落；新增双门槛剪贴板历史（文本/图片）与 ⟪...⟫ 脱敏标签；跨端 E2EE 云同步扩展（模型配置/Key/文本剪贴板）；新增优化期本地诊断日志。",
-      "downloadURL": "https://github.com/ppch53/VocaLoom/releases/download/v0.1.1-tauri/VocaLoom_0.1.1_build19_ios-full-unsigned.ipa",
+      "versionDescription": "VocaLoom v0.1.2 (build 20)：修复 Full 未签名包经轻松签/P12重签后 Keychain 组缺失 Team ID 报错 -34018、导致键盘误弹“请先在 VocaLoom 中完成设置 / 前往主 App 授权”的问题。",
+      "downloadURL": "https://github.com/ppch53/VocaLoom/releases/download/v0.1.1-tauri/VocaLoom_0.1.2_build20_ios-full-unsigned.ipa",
       "localizedDescription": "VocaLoom cloud voice keyboard for iPhone and iPad.",
       "iconURL": "https://raw.githubusercontent.com/ppch53/VocaLoom/main/openless-all/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
-      "size": 22444196,
+      "size": 22453121,
       "minOSVersion": "18.0",
       "versions": [
         {
-          "version": "0.1.1",
-          "buildVersion": "19",
+          "version": "0.1.2",
+          "buildVersion": "20",
           "date": "2026-12-06",
-          "localizedDescription": "VocaLoom v0.1.1 (build 19)：键盘内 WKWebView 免保活直采录音 + 停止后台异常耗电；优化键盘高度/防点击跳动/60fps丝滑波纹；修复 GitHub 登录退后台掉落；新增双门槛剪贴板历史（文本/图片）与 ⟪...⟫ 脱敏标签；跨端 E2EE 云同步扩展（模型配置/Key/文本剪贴板）；新增优化期本地诊断日志。",
-          "downloadURL": "https://github.com/ppch53/VocaLoom/releases/download/v0.1.1-tauri/VocaLoom_0.1.1_build19_ios-full-unsigned.ipa",
-          "size": 22444196,
-          "sha256": "8dba209b047389c80cd9eef44d31bf0693b38b039425136117c317711b8299a4",
+          "localizedDescription": "VocaLoom v0.1.2 (build 20)：修复 Full 未签名包经轻松签/P12重签后 Keychain 组缺失 Team ID 报错 -34018、导致键盘误弹“请先在 VocaLoom 中完成设置 / 前往主 App 授权”的问题。",
+          "downloadURL": "https://github.com/ppch53/VocaLoom/releases/download/v0.1.1-tauri/VocaLoom_0.1.2_build20_ios-full-unsigned.ipa",
+          "size": 22453121,
+          "sha256": "3123aedbfb2e80f18793857368c78f862c01237ebdaa19e0e75c27ba8cf620d0",
           "minOSVersion": "18.0"
         }
       ]
