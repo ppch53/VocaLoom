@@ -640,7 +640,8 @@
         "App/VocabularyView.swift:54",
         "App/VocabularyView.swift:59",
         "App/VocabularyView.swift:342",
-        "PlatformShared/SpaceVoiceOverlay.swift:149"
+        "PlatformShared/SpaceVoiceOverlay.swift:149",
+        "App/DiagnosticLogView.swift:105"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:common.cancel"
     },
@@ -1346,7 +1347,8 @@
     },
     "提供商": {
       "callsites": [
-        "App/DeveloperSettingsView.swift:114"
+        "App/DeveloperSettingsView.swift:114",
+        "App/DiagnosticLogView.swift:202"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -1509,7 +1511,8 @@
     },
     "时长": {
       "callsites": [
-        "App/OverviewMetricsView.swift:10"
+        "App/OverviewMetricsView.swift:10",
+        "App/DiagnosticLogView.swift:200"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:overview.metricName.duration"
     },
@@ -1675,7 +1678,8 @@
     },
     "模型": {
       "callsites": [
-        "App/StyleLibraryView.swift:29"
+        "App/StyleLibraryView.swift:29",
+        "App/DiagnosticLogView.swift:203"
       ],
       "translationSource": "app/src/i18n/{zh-CN,en}.ts:settings.codingAgent.model"
     },
@@ -2317,7 +2321,8 @@
     },
     "记录详情": {
       "callsites": [
-        "App/HistoryView.swift:205"
+        "App/HistoryView.swift:205",
+        "App/DiagnosticLogView.swift:248"
       ],
       "translationSource": "Native iOS translation"
     },
@@ -3607,10 +3612,11 @@
     "风格": {
       "callsites": [
         "App/OpenLessApp.swift:55",
-        "App/ProductDock.swift:23"
+        "App/ProductDock.swift:23",
+        "App/DiagnosticLogView.swift:199"
       ],
-      "translationSource": "Native iOS translation",
-      "sourceSnapshot": "Codex independent Style tab UI patch"
+      "sourceSnapshot": "Codex independent Style tab UI patch",
+      "translationSource": "Native iOS translation"
     },
     "我的风格": {
       "callsites": [
@@ -7496,6 +7502,266 @@
     "默认不自动读取剪贴板，可在设置中按需开启": {
       "callsites": [
         "App/SettingsView.swift:593"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "ASR 原文": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:228"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "上下文": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:211"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "仅保存在本机，不参与云同步；最多保留最近 200 条（≤ 2 MB）。剪贴板仅记录脱敏后的文本。": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:95"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "光标前": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:212"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "光标后": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:213"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "光标跳过": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:214"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "决策": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:140"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "决策输出": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:239"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "剪贴板": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:217"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "剪贴板条数": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:218"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "听写": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:138"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "基本信息": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:191"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "导出分享（.jsonl）": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:88"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "峰值": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:225"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "差异": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:235"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "帮助 关于 版本说明 隐私 数据 开源许可 开发者模式 诊断日志 help privacy license developer diagnostic log": {
+      "callsites": [
+        "App/SettingsView.swift:147"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "平台": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:193"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "平均": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:224"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "延迟": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:204"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "手改": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:139"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "手改对比": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:232"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "拒绝原因": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:242"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "改前": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:233"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "改后": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:234"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "时间": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:192"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "暂无记录": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:83"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "来源": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:196"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "润色结果": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:229"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "清空": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:104"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "清空全部诊断日志？": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:103"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "清空日志": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:92"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "窗口字符": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:215"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "窗口文本": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:216"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "记录诊断日志": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:73"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "诊断日志不可用": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:67"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "诊断日志（优化期）": {
+      "callsites": [
+        "App/SettingsView.swift:159",
+        "App/DiagnosticLogView.swift:101"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "词典条数": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:219"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "跳过原因": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:236"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "输入摘要": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:240"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "采纳": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:241"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "错误": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:230",
+        "App/DiagnosticLogView.swift:243"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "需要 App Group 共享容器；当前构建未授权该容器。": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:69"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "音量": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:223"
       ],
       "translationSource": "Native iOS translation"
     }

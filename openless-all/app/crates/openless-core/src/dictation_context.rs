@@ -321,6 +321,10 @@ pub struct DictationContext {
     pub omni: ProviderInvocation,
     pub polish: DictationPolishContext,
     pub insertion: DictationInsertionContext,
+    /// Diagnostic-log source hint set by the host that started the session
+    /// (iOS: "compatibility" for keyboard commands, "mainApp" otherwise).
+    /// `None` falls back to the platform default at persist time.
+    pub diagnostic_source: Option<&'static str>,
 }
 
 impl Default for DictationContext {
@@ -433,6 +437,7 @@ impl DictationContext {
         Self {
             audio_source: options.audio_source,
             output_target: options.output_target,
+            diagnostic_source: None,
             normal_archive_successful_recording: preferences.record_audio_for_debug,
             external_insertion_requested: options.external_insertion,
             recording: RecordingPlan {

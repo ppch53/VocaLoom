@@ -79,6 +79,7 @@ fn open_at_with_fixture_asr(directory: &std::path::Path, developer: bool, storag
     let handle = create_with_store(
         Config {
             data_dir: directory.into(),
+            diagnostic_log_directory: None,
             developer_mode: developer,
             fixture_asr,
         },
@@ -544,7 +545,7 @@ fn multi_field_save_can_commit_endpoint_before_later_field_failure() {
     let directory = tempfile::tempdir().unwrap();
     let context = 890_123;
     let vault = Arc::new(PartialVault(Mutex::new(None)));
-    let handle = create_with_store(Config { data_dir: directory.path().into(), developer_mode:true, fixture_asr:true },
+    let handle = create_with_store(Config { data_dir: directory.path().into(), diagnostic_log_directory: None, developer_mode:true, fixture_asr:true },
         Callbacks { event, audio, context }, Arc::new(IosCredentialStore::open(vault).unwrap())).unwrap();
     let id = save(handle, context, "llm", "custom", "fixture-key");
     let response = control(handle,context,json!({"action":"saveChannel","kind":"llm","channelID":id,

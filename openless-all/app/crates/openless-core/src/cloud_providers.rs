@@ -2674,6 +2674,8 @@ impl DictationEngine for SharedOmniDictationEngine {
                 polish_source: None,
                 asr_call_label: None,
                 llm_call_label: None,
+                avg_rms_db: None,
+                peak_rms_db: None,
                 duration_ms,
                 polish_failed: false,
                 asr_ms: None,

@@ -33,6 +33,9 @@ enum SharedContainer {
   }
 
   static var identifier: String { location()?.identifier ?? configuredIdentifier }
+  /// App Group shared container root; `nil` when the group is not authorized
+  /// (the diagnostic log and shared stores are then disabled).
+  static var directory: URL? { location()?.directory }
   static var diagnosticSummary: String {
     let bundle = Bundle.main.bundleIdentifier ?? "—"
     let group = location()?.identifier

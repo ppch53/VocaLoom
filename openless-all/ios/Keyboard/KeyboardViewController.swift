@@ -127,9 +127,11 @@ final class KeyboardViewController: UIInputViewController {
     let configuration: KeyboardDictationConfiguration
     let credentials: KeyboardDictationCredentials
     let cursor: KeyboardCursorContext?
+    let cursorSkippedReason: String?
     let clipboard: String?
     let startedAt: Date
   }
+  private let diagnosticLog = DiagnosticLogStore(directory: SharedContainer.directory)
   private let directCapture = KeyboardWebAudioCapture()
   private var directConfiguration: KeyboardDictationConfiguration?
   private var directMicrophoneGranted = false
@@ -813,6 +815,8 @@ final class KeyboardViewController: UIInputViewController {
         after: textDocumentProxy.documentContextAfterInput, uptime: ProcessInfo.processInfo.systemUptime) : nil
     let session = DirectSession(id: UUID(), target: target, intent: intent, configuration: config,
       credentials: credentials, cursor: cursor,
+      cursorSkippedReason: cursor == nil
+        ? (preferences.cursorContextEnabled ? "secureField" : "disabled") : nil,
       clipboard: canUseClipboard ? attachedClipboard : nil, startedAt: Date())
     directSession = session
     directFallback = nil
@@ -855,15 +859,19 @@ final class KeyboardViewController: UIInputViewController {
     voiceFeedback(starting: false)
     localPhase = .processing
     refreshVoice()
+    let trace = KeyboardCloudDictationTrace()
     directTask = Task { [weak self] in
       do {
         let record = try await KeyboardCloudDictation().process(pcm, configuration: session.configuration,
           credentials: session.credentials, intent: session.intent, cursor: session.cursor,
-          id: session.id, createdAt: session.startedAt, clipboard: session.clipboard.map { [$0] } ?? [])
+          id: session.id, createdAt: session.startedAt, clipboard: session.clipboard.map { [$0] } ?? [],
+          trace: trace)
         try Task.checkCancellation()
-        self?.deliverDirect(record, session: session)
+        self?.deliverDirect(record, session: session, pcm: pcm, trace: trace)
       } catch is CancellationError {} catch {
         guard let self, self.directSession?.id == session.id else { return }
+        self.logDirect(session, pcm: pcm, trace: trace, polished: nil,
+          failure: Self.directFailureReason(error))
         let message: String
         switch error as? KeyboardCloudFailure {
         case .emptyTranscript: message = "未识别到语音，请重试。"
@@ -876,10 +884,54 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  private func deliverDirect(_ result: KeyboardDictationHistory, session: DirectSession) {
+  private static func directFailureReason(_ error: Error) -> String {
+    switch error as? KeyboardCloudFailure {
+    case .configuration: "configuration"
+    case .noAudio: "noAudio"
+    case .emptyTranscript: "emptyTranscript"
+    case .emptyResult: "emptyResult"
+    case .rejected(let code): "rejected\(code)"
+    case .network: "network"
+    case nil: "error"
+    }
+  }
+
+  /// Optimization-phase diagnostic record for a keyboard-direct dictation. The
+  /// clipboard field only carries the redacted ⟪...⟫ text that was sent to the
+  /// LLM (or the already-filtered attachedClipboard); file IO runs on the
+  /// store's utility queue.
+  private func logDirect(_ session: DirectSession, pcm: Data, trace: KeyboardCloudDictationTrace,
+    polished: String?, failure: String?
+  ) {
+    let configuration = session.configuration
+    let style = configuration.style(for: session.intent)
+    let llm = style?.mode != "raw" || session.intent.kind == .translation ? configuration.llm : nil
+    let signal = DiagnosticSignal.measure(pcm: pcm)
+    let clipboard = trace.clipboardContext ?? session.clipboard
+    let record = DiagnosticRecord.Dictation(
+      id: session.id.uuidString, timestamp: DiagnosticLogStore.timestamp(), platform: "ios",
+      source: "keyboardDirect",
+      asrProvider: configuration.asr?.provider, asrModel: configuration.asr?.model,
+      llmProvider: llm?.provider, llmModel: llm?.model,
+      style: style?.id, durationMs: pcm.count / 32,
+      avgRmsDb: signal?.avgRmsDb, peakRmsDb: signal?.peakRmsDb,
+      context: DiagnosticRecord.Context(
+        cursorBefore: session.cursor?.before, cursorAfter: session.cursor?.after,
+        cursorSkippedReason: session.cursorSkippedReason,
+        clipboard: clipboard, clipboardItemCount: clipboard == nil ? nil : 1,
+        dictionaryCount: configuration.dictionary.count),
+      asrRaw: trace.asrRaw, polished: polished, fallbackOrError: failure)
+    diagnosticLog.append(.dictation(record))
+  }
+
+  private func deliverDirect(_ result: KeyboardDictationHistory, session: DirectSession,
+    pcm: Data, trace: KeyboardCloudDictationTrace
+  ) {
     guard directSession?.id == session.id else { return }
     guard keyboardIsVisible, view.window != nil, hasFullAccess, target == session.target, !isSensitiveInput,
       let mailbox else {
+      logDirect(session, pcm: pcm, trace: trace, polished: result.finalText,
+        failure: "fieldDisconnected")
       failDirect("输入框已断开，请重新选择输入框。", intent: session.intent)
       return
     }
@@ -890,6 +942,8 @@ final class KeyboardViewController: UIInputViewController {
     var inserted = false
     edit { textDocumentProxy.insertText(result.finalText); inserted = true }
     guard inserted else {
+      logDirect(session, pcm: pcm, trace: trace, polished: result.finalText,
+        failure: "fieldDisconnected")
       failDirect("输入框已断开，请重新选择输入框。", intent: session.intent)
       return
     }
@@ -912,6 +966,7 @@ final class KeyboardViewController: UIInputViewController {
       } else { contextContinuity.reset() }
     }
     localPhase = .done
+    logDirect(session, pcm: pcm, trace: trace, polished: result.finalText, failure: nil)
     do {
       try mailbox.enqueueKeyboardHistory(history)
       SharedContainer.post(SharedContainer.keyboardHistoryNotification)

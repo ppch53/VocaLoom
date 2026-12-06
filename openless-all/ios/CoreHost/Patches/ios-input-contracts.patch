@@ -1,8 +1,8 @@
 diff --git a/crates/openless-core/src/api.rs b/crates/openless-core/src/api.rs
-index 9a0f2f6..24aa3c1 100644
+index 187e301..74a6286 100644
 --- a/crates/openless-core/src/api.rs
 +++ b/crates/openless-core/src/api.rs
-@@ -138,7 +138,15 @@ enum DictationContextPurpose {
+@@ -138,7 +138,17 @@ enum DictationContextPurpose {
      QaVoice,
  }
  
@@ -11,6 +11,8 @@ index 9a0f2f6..24aa3c1 100644
 +    pub cursor_context: Option<String>,
 +    pub prior_turns: Vec<crate::dictation_context::PolishHistoryTurn>,
 +    pub recent_session_terms: Vec<String>,
++    /// "compatibility" for keyboard voice commands, "mainApp" for in-app starts.
++    pub diagnostic_source: Option<&'static str>,
 +}
 +
  struct DictationReservation {
@@ -18,7 +20,7 @@ index 9a0f2f6..24aa3c1 100644
      session_id: SessionId,
      resources: Arc<crate::voice_session::VoiceResourceHold>,
      inserter: Arc<dyn TextInserter>,
-@@ -1762,15 +1770,33 @@ pub struct BackendRepositories {
+@@ -1762,15 +1772,33 @@ pub struct BackendRepositories {
  
  impl BackendRepositories {
      pub fn open(data_dir: &std::path::Path) -> Result<Self, BackendError> {
@@ -56,7 +58,7 @@ index 9a0f2f6..24aa3c1 100644
          {
              preferences.set(preference_snapshot)?;
          }
-@@ -3447,6 +3473,7 @@ impl OpenLessBackend {
+@@ -3556,6 +3584,7 @@ impl OpenLessBackend {
                      Arc::clone(&deps.credential_store),
                      Arc::clone(&marketplace),
                      github_client_id,
@@ -64,7 +66,7 @@ index 9a0f2f6..24aa3c1 100644
                      BackendEventPublisher::new(Arc::clone(&events)),
                      Arc::clone(&deps.task_spawner),
                  )?;
-@@ -8031,6 +8058,59 @@ impl OpenLessBackend {
+@@ -8146,6 +8175,118 @@ impl OpenLessBackend {
          pending.clone()
      }
  
@@ -75,8 +77,9 @@ index 9a0f2f6..24aa3c1 100644
 +        edit: &crate::host_document::EditPair,
 +        rules: Vec<crate::host_document::LearnedRule>,
 +    ) -> Vec<String> {
++        use crate::diagnostic_log as diag;
 +        let settings = self.get_preferences().decision_settings;
-+        let Ok(Some(secret)) = self
++        let Ok(secret) = self
 +            .deps
 +            .credential_store
 +            .read(crate::credentials::decision_api_key())
@@ -84,19 +87,77 @@ index 9a0f2f6..24aa3c1 100644
 +        else {
 +            return Vec::new();
 +        };
++        let provider = serde_json::to_value(settings.protocol)
++            .ok()
++            .and_then(|value| value.as_str().map(str::to_string));
++        let base = || diag::DiagnosticBase {
++            kind: diag::DiagnosticKind::Decision,
++            id: uuid::Uuid::new_v4().to_string(),
++            timestamp: diag::timestamp_now(),
++            platform: "ios".to_string(),
++        };
++        let log_decision = |rule: &crate::host_document::LearnedRule,
++                            trace: Option<&crate::decision::DecisionTrace>,
++                            accepted: Option<Vec<String>>,
++                            rejected: Option<&str>,
++                            error: Option<String>| {
++            self.diagnostic_log
++                .append(&diag::DiagnosticRecord::Decision(diag::DecisionRecord {
++                    base: base(),
++                    provider: provider.clone(),
++                    model: Some(settings.protocol.model(&settings.model).to_string()),
++                    input_summary: Some(diag::truncate_field(
++                        &format!(
++                            "{} → {} [{} ⇒ {}]",
++                            rule.pattern, rule.replacement, edit.source, edit.target
++                        ),
++                        diag::MAX_TEXT_CHARS,
++                    )),
++                    raw_output: trace
++                        .and_then(|trace| trace.raw_output.as_deref())
++                        .map(|raw| diag::truncate_field(raw, diag::MAX_RAW_OUTPUT_CHARS)),
++                    accepted_terms: accepted,
++                    rejected_reason: rejected.map(str::to_string),
++                    latency_ms: trace.map(|trace| trace.latency_ms),
++                    error,
++                }));
++        };
 +        let known = self.list_vocabulary().unwrap_or_default();
 +        let mut proposals = Vec::new();
 +        for rule in rules.into_iter().take(2) {
 +            if known.iter().any(|entry| entry.phrase == rule.replacement)
 +                || proposals.contains(&rule.replacement)
 +            {
++                log_decision(&rule, None, None, Some("alreadyKnown"), None);
 +                continue;
 +            }
-+            if matches!(
-+                crate::decision::judge(&settings, Some(&secret), &edit.source, &edit.target, &rule, None).await,
-+                Ok(crate::decision::LearningRoute::Permanent)
-+            ) {
-+                proposals.push(rule.replacement);
++            if secret.is_none() {
++                log_decision(&rule, None, None, Some("noApiKey"), None);
++                continue;
++            }
++            let trace = crate::decision::judge_traced(
++                &settings,
++                secret.as_ref(),
++                &edit.source,
++                &edit.target,
++                &rule,
++                None,
++            )
++            .await;
++            match trace.route.as_ref() {
++                Ok(crate::decision::LearningRoute::Permanent) => {
++                    proposals.push(rule.replacement.clone());
++                    log_decision(&rule, Some(&trace), Some(vec![rule.replacement.clone()]), None, None);
++                }
++                Ok(crate::decision::LearningRoute::Temporary) => {
++                    log_decision(&rule, Some(&trace), None, Some("temporary"), None);
++                }
++                Ok(crate::decision::LearningRoute::Ignore) => {
++                    log_decision(&rule, Some(&trace), None, Some("ignore"), None);
++                }
++                Err(error) => {
++                    log_decision(&rule, Some(&trace), None, Some("error"), Some(error.to_string()));
++                }
 +            }
 +        }
 +        proposals
@@ -124,7 +185,7 @@ index 9a0f2f6..24aa3c1 100644
      /// Undo removes only the dictionary entry created by this observation.
      pub fn undo_auto_learned(&self, id: &str) -> Result<bool, BackendError> {
          let snapshot = {
-@@ -8309,6 +8389,7 @@ impl OpenLessBackend {
+@@ -8424,6 +8565,7 @@ impl OpenLessBackend {
              .expect("dictation host context lock poisoned") =
              Some((session_id, Arc::clone(&host_context)));
          Ok(DictationReservation {
@@ -132,7 +193,7 @@ index 9a0f2f6..24aa3c1 100644
              session_id,
              resources: starting_resources,
              inserter,
-@@ -8350,12 +8431,31 @@ impl OpenLessBackend {
+@@ -8465,12 +8607,31 @@ impl OpenLessBackend {
          self.start_reserved_dictation(reservation, options).await
      }
  
@@ -164,7 +225,7 @@ index 9a0f2f6..24aa3c1 100644
              session_id,
              resources: starting_resources,
              inserter,
-@@ -8378,7 +8478,14 @@ impl OpenLessBackend {
+@@ -8493,7 +8654,15 @@ impl OpenLessBackend {
              )
              .await
          {
@@ -174,13 +235,14 @@ index 9a0f2f6..24aa3c1 100644
 +                    context.polish.cursor_context = ios.cursor_context;
 +                    context.polish.prior_turns = ios.prior_turns;
 +                    context.polish.recent_session_terms = ios.recent_session_terms;
++                    context.diagnostic_source = ios.diagnostic_source;
 +                }
 +                Arc::new(context)
 +            }
              Err(error) => {
                  self.schedule_pending_audio_capture_discard(pending_capture.take());
                  self.mark_dictation_failed(session_id, &error);
-@@ -9980,7 +10087,19 @@ impl OpenLessBackend {
+@@ -10233,7 +10402,19 @@ impl OpenLessBackend {
          purpose: DictationContextPurpose,
          host_context: &dyn HostContextAdapter,
      ) -> Result<DictationContext, BackendError> {
@@ -201,7 +263,7 @@ index 9a0f2f6..24aa3c1 100644
          let capture_learning_key = preferences.vocabulary_learning_enabled
              && purpose == DictationContextPurpose::Dictation
              && (options.insert_text || options.external_insertion)
-@@ -13454,6 +13573,48 @@ mod tests {
+@@ -13717,6 +13898,48 @@ mod tests {
          let _ = std::fs::remove_dir_all(data_dir);
      }
  
@@ -476,7 +538,7 @@ index 75c9c3c..55a7de2 100644
      async fn untouched_builtin_raw_repolish_is_a_true_passthrough() {
          let (service, path) = service(
 diff --git a/crates/openless-core/src/cloud_providers.rs b/crates/openless-core/src/cloud_providers.rs
-index 73e1f3f..88a485c 100644
+index 125f357..d4d6662 100644
 --- a/crates/openless-core/src/cloud_providers.rs
 +++ b/crates/openless-core/src/cloud_providers.rs
 @@ -1092,7 +1092,89 @@ enum CloudPolisherProvider {
@@ -2706,7 +2768,7 @@ index bb82d7a..2730c0d 100644
          .store
          .restore_scope(desired.clone(), fixture.context(&before))
 diff --git a/crates/openless-core/src/dictation_context.rs b/crates/openless-core/src/dictation_context.rs
-index 8b6e428..93ddd64 100644
+index 22208ac..7128486 100644
 --- a/crates/openless-core/src/dictation_context.rs
 +++ b/crates/openless-core/src/dictation_context.rs
 @@ -68,6 +68,9 @@ pub enum DictationOutputTarget {
@@ -2736,7 +2798,7 @@ index 8b6e428..93ddd64 100644
      pub translation_active: bool,
      pub edit_plan_input: bool,
      /// Selected text uses its own prompt envelope, separate from voice transcripts.
-@@ -357,8 +363,12 @@ impl DictationContext {
+@@ -361,8 +367,12 @@ impl DictationContext {
              omni,
          } = providers;
          let hotwords = normalize_hotwords(hotwords);
@@ -2751,7 +2813,7 @@ index 8b6e428..93ddd64 100644
          let translation_active = translation_effective(
              options.translation_requested,
              &translation_target_language,
-@@ -493,6 +503,7 @@ impl DictationContext {
+@@ -498,6 +508,7 @@ impl DictationContext {
                  hotwords,
                  working_languages: preferences.working_languages.clone(),
                  translation_target_language,
@@ -2759,7 +2821,7 @@ index 8b6e428..93ddd64 100644
                  translation_active,
                  edit_plan_input: false,
                  selection_input: false,
-@@ -1225,6 +1236,56 @@ mod tests {
+@@ -1230,6 +1241,56 @@ mod tests {
          assert_eq!(local_asr_fallback(&no_model, &cloud_asr(), true), None);
      }
  
@@ -2817,10 +2879,10 @@ index 8b6e428..93ddd64 100644
      fn selection_polish_uses_the_selected_text_envelope() {
          let mut context = DictationContext::default();
 diff --git a/crates/openless-core/src/dictation_engine.rs b/crates/openless-core/src/dictation_engine.rs
-index 38241fb..ed862b8 100644
+index 206a8f4..8f333b0 100644
 --- a/crates/openless-core/src/dictation_engine.rs
 +++ b/crates/openless-core/src/dictation_engine.rs
-@@ -1069,6 +1069,7 @@ impl DictationEngine for PipelineDictationEngine {
+@@ -1091,6 +1091,7 @@ impl DictationEngine for PipelineDictationEngine {
              let skips_polish_for_short_text = context.skips_polish_for_short_text(&transcript.text);
              // Optional polish may be skipped after fallback; an explicit translation is still required.
              let translation_active = context.polish.translation_active;
@@ -2828,7 +2890,7 @@ index 38241fb..ed862b8 100644
              let uses_polisher = context.uses_llm_polisher()
                  && !transcript.text.trim().is_empty()
                  && !skips_polish_for_short_text
-@@ -1149,6 +1150,12 @@ impl DictationEngine for PipelineDictationEngine {
+@@ -1171,6 +1172,12 @@ impl DictationEngine for PipelineDictationEngine {
                  // A second boundary also protects hosts using a different
                  // TextPolisher implementation or a non-streaming transport.
                  let output = output.and_then(|candidate| {
@@ -2841,7 +2903,7 @@ index 38241fb..ed862b8 100644
                      if guarded_output {
                          crate::polish_guard::OutputGuard::validate(
                              &transcript.text,
-@@ -1161,7 +1168,7 @@ impl DictationEngine for PipelineDictationEngine {
+@@ -1183,7 +1190,7 @@ impl DictationEngine for PipelineDictationEngine {
                  });
                  let result = match output {
                      Ok(text) => (text, false),
@@ -2850,7 +2912,7 @@ index 38241fb..ed862b8 100644
                          log::warn!(
                              "[polish-guard] fallback=asr input_chars={} details={:?}",
                              transcript.text.chars().count(),
-@@ -1174,7 +1181,7 @@ impl DictationEngine for PipelineDictationEngine {
+@@ -1196,7 +1203,7 @@ impl DictationEngine for PipelineDictationEngine {
                      }
                      // Offline after local recognition: the raw transcript is the
                      // expected output. A rejected key or quota is still reported.
@@ -2859,7 +2921,7 @@ index 38241fb..ed862b8 100644
                          crate::ports::PolishOutput::text(transcript.text.clone()),
                          !(local_asr_used && error.retryable && !translation_active),
                      ),
-@@ -4114,6 +4121,37 @@ mod tests {
+@@ -4141,6 +4148,37 @@ mod tests {
          assert_eq!(result.polished_text, "raw text");
      }
  
@@ -2898,10 +2960,10 @@ index 38241fb..ed862b8 100644
      async fn voice_activation_commands_are_cleaned_before_correction_and_polishing() {
          use crate::testing::{
 diff --git a/crates/openless-core/src/ports.rs b/crates/openless-core/src/ports.rs
-index 543219c..0522d1b 100644
+index 0ad5ba2..b03f428 100644
 --- a/crates/openless-core/src/ports.rs
 +++ b/crates/openless-core/src/ports.rs
-@@ -822,6 +822,15 @@ impl<T: DictationEngine + ?Sized> PreparedTranscription for DeferredDictationPre
+@@ -826,6 +826,15 @@ impl<T: DictationEngine + ?Sized> PreparedTranscription for DeferredDictationPre
  }
  
  pub trait TextPolisher: Send + Sync {
@@ -2988,7 +3050,7 @@ index a76f075..3c64c6a 100644
  
          let backups = fs::read_dir(&directory)
 diff --git a/crates/openless-core/src/provider_registry.rs b/crates/openless-core/src/provider_registry.rs
-index 48e90d8..a2436a7 100644
+index 38d7195..debea88 100644
 --- a/crates/openless-core/src/provider_registry.rs
 +++ b/crates/openless-core/src/provider_registry.rs
 @@ -136,6 +136,17 @@ impl TextPolisherRouter {

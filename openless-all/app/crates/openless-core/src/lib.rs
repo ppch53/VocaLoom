@@ -32,6 +32,7 @@ pub mod correction;
 pub mod credentials;
 pub mod credentials_legacy;
 pub mod decision;
+pub mod diagnostic_log;
 pub mod dictation_context;
 pub mod dictation_engine;
 pub mod domains;

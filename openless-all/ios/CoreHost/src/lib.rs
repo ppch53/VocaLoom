@@ -316,6 +316,8 @@ impl openless_core::TaskSpawner for Spawner {
 struct Config {
     data_dir: PathBuf,
     #[serde(default)]
+    diagnostic_log_directory: Option<PathBuf>,
+    #[serde(default)]
     developer_mode: bool,
     #[cfg(test)]
     #[serde(default)]
@@ -338,6 +340,10 @@ enum Command {
         client: Uuid,
         #[serde(default)]
         insert: bool,
+        /// "compatibility" for keyboard voice commands, "mainApp" for in-app
+        /// starts; feeds the diagnostic-log `source` field.
+        #[serde(default)]
+        source: Option<String>,
         #[serde(default)]
         intent: Option<voice_intent::VoiceIntent>,
         #[serde(default)]
@@ -449,7 +455,7 @@ impl Host {
     }
     fn dispatch(self: &Arc<Self>, command: Command) -> Result<(), BackendError> {
         match command {
-            Command::Start { client, insert, intent, context } => self.start_voice(client, insert, intent, context)?,
+            Command::Start { client, insert, source, intent, context } => self.start_voice(client, insert, source, intent, context)?,
             Command::ClearReturnLearning => self.return_learning.lock().unwrap().begin(None),
             Command::ClearSceneContext => self.scene_history.lock().unwrap().clear(),
             Command::RefreshAccountIdentity => {
@@ -658,6 +664,7 @@ fn create_with_marketplace(
     deps.host_actions = Arc::new(selection::SelectionPreviewActions);
     deps.text_inserter = Arc::new(KeyboardInserter(broker.clone()));
     let developer_mode = config.developer_mode;
+    let diagnostic_log_directory = config.diagnostic_log_directory.take();
     let translation_directory = config.data_dir.clone();
     let config = BackendConfig {
         cache_dir: config.data_dir.join("cache"),
@@ -673,6 +680,9 @@ fn create_with_marketplace(
         ..Default::default()
     };
     let backend = Arc::new(OpenLessBackend::new_with_repositories(config, deps, repos)?);
+    // The App Group directory is supplied by the Swift bridge; without it the
+    // optimization-phase diagnostic log stays disabled on iOS.
+    backend.set_diagnostic_log_dir(diagnostic_log_directory);
     let initial_raw_style = Arc::new(AtomicBool::new(!has_saved_preferences));
     backend.bind_restore_runtime_effects(Arc::new(ScopedSyncRuntimeEffects {
         backend: Arc::downgrade(&backend),

@@ -241,7 +241,7 @@ impl ResourceResolver for DirectoryResourceResolver {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EngineResult {
     pub raw_text: String,
     pub asr_transcript: Option<String>,
@@ -256,6 +256,10 @@ pub struct EngineResult {
     pub has_audio_recording: Option<bool>,
     pub asr_call_label: Option<crate::auxiliary::AsrCallLabel>,
     pub llm_call_label: Option<crate::polish::LlmCallLabel>,
+    /// Session signal level from the diagnostic meter: average and peak 20 ms
+    /// frame RMS in dBFS. `None` when no complete frame was captured.
+    pub avg_rms_db: Option<f64>,
+    pub peak_rms_db: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

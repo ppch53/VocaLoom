@@ -825,7 +825,8 @@ final class AppController: ObservableObject {
     lastPreview = ""
     errorMessage = nil
     publish(force: true)
-    var request: [String: Any] = ["operation": "start", "clientSessionID": client.uuidString, "insert": target != nil && !deferredSpace]
+    var request: [String: Any] = ["operation": "start", "clientSessionID": client.uuidString, "insert": target != nil && !deferredSpace,
+      "source": target != nil ? "compatibility" : "mainApp"]
     if let intent = frozenStart?.intent,
       let data = try? JSONEncoder().encode(intent),
       let value = try? JSONSerialization.jsonObject(with: data) { request["intent"] = value }

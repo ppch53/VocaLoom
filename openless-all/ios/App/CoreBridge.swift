@@ -83,7 +83,12 @@ final class CoreBridge {
   static func open(directory: URL, developerMode: Bool) async throws -> CoreBridge {
     let token = nextToken
     nextToken += 1
-    let config = try JSONSerialization.data(withJSONObject: ["dataDir": directory.path, "developerMode": developerMode])
+    var fields: [String: Any] = ["dataDir": directory.path, "developerMode": developerMode]
+    // Core's diagnostic writer shares the App Group file with the keyboard.
+    if let shared = SharedContainer.directory {
+      fields["diagnosticLogDirectory"] = shared.path
+    }
+    let config = try JSONSerialization.data(withJSONObject: fields)
     let handle = await Task.detached {
       config.withUnsafeBytes { bytes in
         ol_ios_create(

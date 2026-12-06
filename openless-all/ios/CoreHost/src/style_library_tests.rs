@@ -454,6 +454,7 @@ fn marketplace_host(dir: &Path, url: &str) -> (u64, u64) {
     let h = create_with_marketplace(
         Config {
             data_dir: dir.into(),
+            diagnostic_log_directory: None,
             developer_mode: false,
             fixture_asr: true,
         },

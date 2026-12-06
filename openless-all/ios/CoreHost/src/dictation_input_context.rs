@@ -199,6 +199,7 @@ impl InputContext {
                 cursor_context,
                 prior_turns,
                 recent_session_terms,
+                diagnostic_source: None,
             },
             Arc::new(clipboard),
             scene,

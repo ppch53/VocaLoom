@@ -144,7 +144,7 @@ struct SettingsView: View {
         } label: { SettingsLabel("识别方式", symbol: "cpu") }
       }
       }
-      if matches("帮助 关于 版本说明 隐私 数据 开源许可 开发者模式 help privacy license developer") {
+      if matches("帮助 关于 版本说明 隐私 数据 开源许可 开发者模式 诊断日志 help privacy license developer diagnostic log") {
       Section("帮助与关于") {
         NavigationLink { HelpView() } label: {
           SettingsLabel("帮助中心", symbol: "questionmark.circle")
@@ -155,6 +155,9 @@ struct SettingsView: View {
         NavigationLink { PrivacyView() } label: {
           SettingsLabel("隐私与数据", symbol: "lock.shield")
         }.accessibilityIdentifier("openPrivacy")
+        NavigationLink { DiagnosticLogView() } label: {
+          SettingsLabel("诊断日志（优化期）", symbol: "stethoscope")
+        }.accessibilityIdentifier("openDiagnosticLog")
         NavigationLink { LicenseView() } label: {
           SettingsLabel("开源许可", symbol: "doc.text")
         }.accessibilityIdentifier("openLicenses")

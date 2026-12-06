@@ -7,6 +7,25 @@ public enum KeyboardCloudFailure: Error, Equatable, Sendable {
   case configuration, noAudio, emptyTranscript, emptyResult, rejected(Int), network
 }
 
+/// Diagnostic breadcrumbs recorded while `process` runs, so a dictation record
+/// can still carry the ASR transcript and the redacted clipboard context when a
+/// later step throws. Lock-protected, safe to share with the off-UI writer.
+public final class KeyboardCloudDictationTrace: @unchecked Sendable {
+  private let lock = NSLock()
+  private var raw: String?
+  private var clipboardSent: String?
+
+  public init() {}
+
+  public var asrRaw: String? { lock.lock(); defer { lock.unlock() }; return raw }
+  public var clipboardContext: String? { lock.lock(); defer { lock.unlock() }; return clipboardSent }
+
+  func record(asrRaw: String) { lock.lock(); raw = asrRaw; lock.unlock() }
+  func record(clipboardContext: String?) {
+    lock.lock(); clipboardSent = clipboardContext; lock.unlock()
+  }
+}
+
 public struct KeyboardCloudDictation: Sendable {
   typealias SendRequest = @Sendable (URLRequest) async throws -> Data
   private let send: SendRequest
@@ -19,7 +38,8 @@ public struct KeyboardCloudDictation: Sendable {
 
   public func process(_ pcm: Data, configuration: KeyboardDictationConfiguration,
     credentials: KeyboardDictationCredentials, intent: KeyboardVoiceIntent,
-    cursor: KeyboardCursorContext?, id: UUID, createdAt: Date, clipboard: [String] = []
+    cursor: KeyboardCursorContext?, id: UUID, createdAt: Date, clipboard: [String] = [],
+    trace: KeyboardCloudDictationTrace? = nil
   ) async throws -> KeyboardDictationHistory {
     guard configuration.revision == credentials.revision, configuration.allows(intent),
       let asr = configuration.asr, let style = configuration.style(for: intent) else {
@@ -45,13 +65,16 @@ public struct KeyboardCloudDictation: Sendable {
 
     try Task.checkCancellation()
     let transcript = try Self.checkedText(raw, onEmpty: .emptyTranscript)
+    trace?.record(asrRaw: transcript)
     let llm = style.mode != "raw" || intent.kind == .translation ? configuration.llm : nil
+    let clipboardContext = ClipboardContextFilter.text(from: clipboard)
+    trace?.record(clipboardContext: clipboardContext)
     var text = transcript
     if let llm {
       do {
         let request = try Self.polishRequest(transcript, channel: llm, credentials: credentials,
           style: style, translation: intent.targetLanguage, dictionary: configuration.dictionary, cursor: cursor,
-          clipboard: ClipboardContextFilter.text(from: clipboard))
+          clipboard: clipboardContext)
         text = try Self.checkedText(try Self.completion(from: await send(request), format: llm.format),
           onEmpty: .emptyResult)
       } catch is CancellationError { throw CancellationError() }

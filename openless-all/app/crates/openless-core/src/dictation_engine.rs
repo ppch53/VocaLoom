@@ -143,11 +143,27 @@ struct PipelineResources {
     buffered: Option<Arc<BufferedTranscriptionSession>>,
     prepared: Option<Arc<dyn PreparedTranscription>>,
     learning_audio: Option<Arc<LearningAudioTap>>,
+    signal_meter: Option<Arc<Mutex<crate::diagnostic_log::SignalMeter>>>,
 }
 
 struct LearningAudioTap {
     downstream: Arc<BufferedTranscriptionSession>,
     pcm: Mutex<LearningPcm>,
+}
+
+struct SignalAudioTap {
+    downstream: Arc<dyn AudioConsumer>,
+    meter: Arc<Mutex<crate::diagnostic_log::SignalMeter>>,
+}
+
+impl AudioConsumer for SignalAudioTap {
+    fn consume_pcm_chunk(&self, pcm: &[u8]) {
+        self.meter
+            .lock()
+            .expect("signal meter lock poisoned")
+            .feed(pcm);
+        self.downstream.consume_pcm_chunk(pcm);
+    }
 }
 
 #[derive(Default)]
@@ -375,6 +391,7 @@ impl DictationEngine for PipelineDictationEngine {
                         pcm: Mutex::new(LearningPcm::default()),
                     })
                 });
+            let signal_meter = Arc::new(Mutex::new(crate::diagnostic_log::SignalMeter::default()));
             let registered = {
                 let mut resources = session
                     .resources
@@ -388,6 +405,7 @@ impl DictationEngine for PipelineDictationEngine {
                     resources.buffered = Some(Arc::clone(&buffered));
                     resources.prepared = Some(buffered.prepared());
                     resources.learning_audio = learning_audio.clone();
+                    resources.signal_meter = Some(Arc::clone(&signal_meter));
                     true
                 }
             };
@@ -399,10 +417,13 @@ impl DictationEngine for PipelineDictationEngine {
                 ));
             }
 
-            let audio_consumer: Arc<dyn AudioConsumer> = match learning_audio {
-                Some(tap) => tap,
-                None => buffered.clone(),
-            };
+            let audio_consumer: Arc<dyn AudioConsumer> = Arc::new(SignalAudioTap {
+                downstream: match learning_audio {
+                    Some(tap) => tap,
+                    None => buffered.clone(),
+                },
+                meter: Arc::clone(&signal_meter),
+            });
             let pending = context.recording.capture_generation.and_then(|generation| {
                 pending_captures
                     .lock()
@@ -748,7 +769,7 @@ impl DictationEngine for PipelineDictationEngine {
             }
             let context = session.context();
 
-            let (recording, transcription, prepared, learning_audio) = {
+            let (recording, transcription, prepared, learning_audio, signal_meter) = {
                 let mut resources = session
                     .resources
                     .lock()
@@ -758,6 +779,7 @@ impl DictationEngine for PipelineDictationEngine {
                     resources.transcription.clone(),
                     resources.prepared.clone(),
                     resources.learning_audio.take(),
+                    resources.signal_meter.take(),
                 )
             };
             let recording = recording.ok_or_else(|| {
@@ -1274,6 +1296,9 @@ impl DictationEngine for PipelineDictationEngine {
                 }
             }
 
+            let signal_stats = signal_meter
+                .as_ref()
+                .and_then(|meter| meter.lock().expect("signal meter lock poisoned").stats());
             remove_session(&sessions, session_id, &session);
             Ok(EngineResult {
                 raw_text: transcript.text,
@@ -1294,6 +1319,8 @@ impl DictationEngine for PipelineDictationEngine {
                 has_audio_recording,
                 asr_call_label,
                 llm_call_label: polish_output.llm_call_label,
+                avg_rms_db: signal_stats.map(|stats| stats.0),
+                peak_rms_db: signal_stats.map(|stats| stats.1),
             })
         })
     }
