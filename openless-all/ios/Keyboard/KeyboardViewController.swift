@@ -450,7 +450,9 @@ final class KeyboardViewController: UIInputViewController {
     let canStart = hasFullAccess && mailbox != nil && !isSensitiveInput && target != nil
       && snapshot.isFresh() && snapshot.canStart && (snapshot.inForeground || snapshot.backgroundReady)
       && !selectedStyleRequiresSetup
-    let phase: VoicePhase = localPhase.isBusy ? localPhase : (canStart ? .ready : .inactive)
+    // The capsule needs the real terminal phase to finish only successful work.
+    let phase: VoicePhase = localPhase == .inactive || localPhase == .ready
+      ? (canStart ? .ready : .inactive) : localPhase
     let level = snapshot.isFresh() && snapshot.sessionID == activeClient && snapshot.captureReady ? snapshot.level : 0
     speak.configure(phase: phase, level: level, available: canStart,
       idleLabel: selectedStyleRequiresSetup ? "设置文字模型" : "点击说话")
@@ -1424,7 +1426,7 @@ final class KeyboardViewController: UIInputViewController {
     activeStart = nil
     activeHostEpoch = nil
     pendingGeneratedPreview = nil; confirmedPreviewID = nil
-    localPhase = .inactive
+    localPhase = localPhase.isBusy ? .cancelled : .inactive
     heartbeat?.invalidate()
     requestTimeout?.invalidate()
   }
