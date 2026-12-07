@@ -24,11 +24,8 @@ struct Route {
     temperature: Option<f32>,
 }
 
-fn encode_route(route: Option<Route>) -> (Value, BTreeMap<String, String>, Option<String>) {
-    let Some(route) = route else {
-        return (Value::Null, BTreeMap::new(), None);
-    };
-    let scheme = if route.format == "volcengine" {
+fn encode_route(route: Route) -> Option<(Value, BTreeMap<String, String>, Option<String>)> {
+    let scheme = if matches!(route.format, "volcengine" | "openAIRealtime") {
         "wss://"
     } else {
         "https://"
@@ -43,19 +40,52 @@ fn encode_route(route: Option<Route>) -> (Value, BTreeMap<String, String>, Optio
         .strip_prefix(scheme)
         .and_then(|url| url.split('/').next())
     else {
-        return (Value::Null, BTreeMap::new(), None);
+        return None;
     };
     if authority.is_empty() || authority.contains('@') || route.endpoint.contains('#') {
-        return (Value::Null, BTreeMap::new(), None);
+        return None;
     }
-    (
+    Some((
         json!({
             "endpoint": endpoint, "provider": route.provider, "model": route.model,
             "format": route.format, "maxTokens": route.max_tokens, "temperature": route.temperature
         }),
         route.headers,
         query,
-    )
+    ))
+}
+
+fn pack_route(
+    route: Result<Route, &'static str>,
+) -> (Value, Value, BTreeMap<String, String>, Option<String>) {
+    match route {
+        Ok(route) => match encode_route(route) {
+            Some((value, headers, query)) => (value, Value::Null, headers, query),
+            None => (
+                Value::Null,
+                json!("invalidEndpoint"),
+                BTreeMap::new(),
+                None,
+            ),
+        },
+        Err(reason) => (
+            Value::Null,
+            json!(reason),
+            BTreeMap::new(),
+            None,
+        ),
+    }
+}
+
+/// OpenAI Realtime endpoints are TLS-only for the keyboard; `http`/`ws` is
+/// never upgraded silently.
+fn openai_realtime_endpoint(endpoint: &str) -> Option<String> {
+    let mut url = openless_core::asr::openai_realtime::endpoint(endpoint).ok()?;
+    if url.scheme() != "https" {
+        return None;
+    }
+    url.set_scheme("wss").ok()?;
+    Some(url.to_string())
 }
 
 fn nonblank(value: Option<String>) -> Option<String> {
@@ -108,12 +138,12 @@ impl Host {
             .find(|channel| channel.id == active && channel.enabled))
     }
 
-    async fn keyboard_asr(&self) -> Result<Option<Route>, BackendError> {
+    async fn keyboard_asr(&self) -> Result<Result<Route, &'static str>, BackendError> {
         let Some(channel) = self
             .keyboard_channel(ProviderSlot::Asr, ChannelKind::Asr)
             .await?
         else {
-            return Ok(None);
+            return Ok(Err("noActiveChannel"));
         };
         let provider = channel.provider_type;
         let setting = |account| self.read_field(ProviderKind::Asr, &channel.id, account);
@@ -122,10 +152,10 @@ impl Host {
             .unwrap_or_default();
         let advanced = setting(ASR_ADVANCED_CONFIG_ACCOUNT).await?;
         let Ok(bailian) = BailianProtocol::from_config(&provider, advanced.as_deref()) else {
-            return Ok(None);
+            return Ok(Err("invalidConfiguration"));
         };
         let Ok(effective) = bailian.resolve_provider(&provider, &model) else {
-            return Ok(None);
+            return Ok(Err("invalidConfiguration"));
         };
         if effective == "volcengine" {
             use VolcengineAuthMode::{ApiKey, AppIdToken};
@@ -133,7 +163,7 @@ impl Host {
                 .await?
                 .unwrap_or_default();
             let Ok(service) = VolcengineService::parse(&service) else {
-                return Ok(None);
+                return Ok(Err("invalidConfiguration"));
             };
             let auth = setting(VOLCENGINE_AUTH_MODE_ACCOUNT)
                 .await?
@@ -147,7 +177,7 @@ impl Host {
             };
             let token = nonblank(setting(token_account).await?).unwrap_or_default();
             if !auth.auth_ok(&app_id, &token) {
-                return Ok(None);
+                return Ok(Err("invalidCredentials"));
             }
             let resource = VolcengineCredentials::resolve_resource_id(
                 setting(VOLCENGINE_RESOURCE_ID_ACCOUNT).await?,
@@ -168,7 +198,7 @@ impl Host {
                     "wss://openspeech.bytedance.com/api/v3/plan/sauc/bigmodel_async"
                 }
             };
-            return Ok(Some(Route {
+            return Ok(Ok(Route {
                 endpoint: endpoint.into(),
                 provider,
                 model: "bigmodel".into(),
@@ -182,86 +212,137 @@ impl Host {
         let endpoint = nonblank(setting(ASR_ENDPOINT_ACCOUNT).await?)
             .or_else(|| provider_rules::default_asr_endpoint(&effective).map(str::to_owned));
         let Some(endpoint) = endpoint else {
-            return Ok(None);
+            return Ok(Err("missingEndpoint"));
         };
         let key = nonblank(setting(ASR_API_KEY_ACCOUNT).await?).unwrap_or_default();
-        if model.is_empty()
-            || key.is_empty()
-                && provider_rules::api_key_required(ProviderKind::Asr, &provider, Some(&endpoint))
+        if model.is_empty() {
+            return Ok(Err("missingModel"));
+        }
+        if key.is_empty()
+            && provider_rules::api_key_required(ProviderKind::Asr, &provider, Some(&endpoint))
         {
-            return Ok(None);
+            return Ok(Err("missingAPIKey"));
         }
         let mut headers = bearer(&key);
-        let (format, endpoint) = match provider_rules::active_asr_provider_kind(&effective) {
-            ActiveAsrProviderKind::WhisperCompatible
-                if model == "gpt-live-transcribe"
-                    || endpoint.contains("/realtime?intent=transcription") =>
-            {
-                return Ok(None)
-            }
+        let route = match provider_rules::active_asr_provider_kind(&effective) {
             ActiveAsrProviderKind::WhisperCompatible => {
-                let format = match provider_rules::whisper_request_format(&effective) {
-                    AsrRequestFormat::Multipart => "whisper",
-                    AsrRequestFormat::OpenRouterJson | AsrRequestFormat::ZenMuxJson => {
-                        "whisperJSON"
-                    }
+                let (model, realtime) = match provider_rules::whisper_asr_route(
+                    &effective, &model, &endpoint,
+                ) {
+                    Ok(route) => route,
+                    Err(_) => return Ok(Err("invalidConfiguration")),
                 };
-                (format, Some(endpoint))
+                if realtime {
+                    match openai_realtime_endpoint(&endpoint) {
+                        Some(endpoint) => Route {
+                            endpoint,
+                            provider,
+                            model: model.to_owned(),
+                            format: "openAIRealtime",
+                            headers,
+                            max_tokens: None,
+                            temperature: None,
+                        },
+                        None => return Ok(Err("invalidEndpoint")),
+                    }
+                } else {
+                    let format = match provider_rules::whisper_request_format(&effective) {
+                        AsrRequestFormat::Multipart => "whisper",
+                        AsrRequestFormat::OpenRouterJson | AsrRequestFormat::ZenMuxJson => {
+                            "whisperJSON"
+                        }
+                    };
+                    Route {
+                        endpoint,
+                        provider,
+                        model: model.to_owned(),
+                        format,
+                        headers,
+                        max_tokens: None,
+                        temperature: None,
+                    }
+                }
             }
             ActiveAsrProviderKind::ElevenLabs => {
                 headers = BTreeMap::from([("xi-api-key".into(), key)]);
-                (
-                    "elevenLabs",
-                    openless_core::asr::elevenlabs::speech_to_text_url(&endpoint).ok(),
-                )
+                match openless_core::asr::elevenlabs::speech_to_text_url(&endpoint) {
+                    Ok(endpoint) => Route {
+                        endpoint,
+                        provider,
+                        model,
+                        format: "elevenLabs",
+                        headers,
+                        max_tokens: None,
+                        temperature: None,
+                    },
+                    Err(_) => return Ok(Err("invalidEndpoint")),
+                }
             }
-            ActiveAsrProviderKind::Mimo => (
-                "audioChat",
-                openless_core::asr::mimo::mimo_chat_completions_url(&endpoint).ok(),
-            ),
+            ActiveAsrProviderKind::Mimo => {
+                match openless_core::asr::mimo::mimo_chat_completions_url(&endpoint) {
+                    Ok(endpoint) => Route {
+                        endpoint,
+                        provider,
+                        model,
+                        format: "audioChat",
+                        headers,
+                        max_tokens: None,
+                        temperature: None,
+                    },
+                    Err(_) => return Ok(Err("invalidEndpoint")),
+                }
+            }
             ActiveAsrProviderKind::DashScopeMultimodal => {
                 let format = if bailian.uses_qwen_envelope(&model) {
                     "dashScopeQwen"
                 } else {
                     "dashScope"
                 };
-                (
-                    format,
-                    openless_core::asr::dashscope_multimodal::generation_url(&endpoint).ok(),
-                )
+                match openless_core::asr::dashscope_multimodal::generation_url(&endpoint) {
+                    Ok(endpoint) => Route {
+                        endpoint,
+                        provider,
+                        model,
+                        format,
+                        headers,
+                        max_tokens: None,
+                        temperature: None,
+                    },
+                    Err(_) => return Ok(Err("invalidEndpoint")),
+                }
             }
             ActiveAsrProviderKind::Gemini if !model.contains("-live") => {
                 headers = BTreeMap::from([("x-goog-api-key".into(), key)]);
-                (
-                    "geminiAudio",
-                    openless_core::asr::gemini::interactions_url(&endpoint).ok(),
-                )
+                match openless_core::asr::gemini::interactions_url(&endpoint) {
+                    Ok(endpoint) => Route {
+                        endpoint,
+                        provider,
+                        model,
+                        format: "geminiAudio",
+                        headers,
+                        max_tokens: None,
+                        temperature: None,
+                    },
+                    Err(_) => return Ok(Err("invalidEndpoint")),
+                }
             }
             // The host remains available for streaming-only protocols.
-            _ => return Ok(None),
+            _ => return Ok(Err("streamingOnly")),
         };
-        Ok(endpoint.map(|endpoint| Route {
-            endpoint,
-            provider,
-            model,
-            format,
-            headers,
-            max_tokens: None,
-            temperature: None,
-        }))
+        Ok(Ok(route))
     }
 
-    async fn keyboard_llm(&self) -> Result<Option<Route>, BackendError> {
+    async fn keyboard_llm(&self) -> Result<Result<Route, &'static str>, BackendError> {
         let Some(channel) = self
             .keyboard_channel(ProviderSlot::Llm, ChannelKind::Llm)
             .await?
         else {
-            return Ok(None);
+            return Ok(Err("noActiveChannel"));
         };
         let provider = channel.provider_type;
         let kind = ProviderKind::Llm;
         if !control::supported(kind, &provider) || provider == openless_core::siwc::PROVIDER_ID {
-            return Ok(None);
+            return Ok(Err("unsupportedProvider"));
         }
         let setting = |account| self.read_field(kind, &channel.id, account);
         let key = nonblank(setting(LLM_API_KEY_ACCOUNT).await?).unwrap_or_default();
@@ -269,14 +350,17 @@ impl Host {
             .or_else(|| provider_rules::default_llm_endpoint(&provider).map(str::to_owned));
         let model = nonblank(setting(LLM_MODEL_ACCOUNT).await?)
             .or_else(|| provider_rules::default_llm_model(&provider).map(str::to_owned));
-        let (Some(endpoint), Some(model)) = (endpoint, model) else {
-            return Ok(None);
+        let Some(endpoint) = endpoint else {
+            return Ok(Err("missingEndpoint"));
+        };
+        let Some(model) = model else {
+            return Ok(Err("missingModel"));
         };
         if key.is_empty() && provider_rules::api_key_required(kind, &provider, Some(&endpoint)) {
-            return Ok(None);
+            return Ok(Err("missingAPIKey"));
         }
         if provider == "gemini" {
-            return Ok(Some(Route {
+            return Ok(Ok(Route {
                 endpoint,
                 model,
                 provider,
@@ -295,21 +379,29 @@ impl Host {
         if LlmRequestFormat::selectable(&provider) {
             for account in CONFIG_ACCOUNTS {
                 if let Some(value) = setting(account).await? {
-                    protocol.apply(account, &value)?;
+                    if protocol.apply(account, &value).is_err() {
+                        return Ok(Err("invalidConfiguration"));
+                    }
                 }
             }
-            protocol.validate()?;
+            if protocol.validate().is_err() {
+                return Ok(Err("invalidConfiguration"));
+            }
         }
         let Ok(endpoint) = protocol.format.url(&endpoint) else {
-            return Ok(None);
+            return Ok(Err("invalidConfiguration"));
         };
         let mut headers: BTreeMap<_, _> = protocol.format.headers(&key).into_iter().collect();
         let extra = setting(LLM_EXTRA_HEADERS_ACCOUNT)
             .await?
             .unwrap_or_default();
         // The entire header map belongs in Keychain; custom headers can be credentials.
-        let extra = provider_rules::parse_extra_headers(&extra)?;
-        protocol.validate_headers(&extra)?;
+        let Ok(extra) = provider_rules::parse_extra_headers(&extra) else {
+            return Ok(Err("invalidConfiguration"));
+        };
+        if protocol.validate_headers(&extra).is_err() {
+            return Ok(Err("invalidConfiguration"));
+        }
         for (name, value) in extra {
             headers.retain(|existing, _| !existing.eq_ignore_ascii_case(&name));
             headers.insert(name, value);
@@ -320,13 +412,16 @@ impl Host {
             Responses => "responses",
             Messages => "messages",
         };
-        let temperature = setting(LLM_TEMPERATURE_ACCOUNT)
+        let temperature = match setting(LLM_TEMPERATURE_ACCOUNT)
             .await?
             .as_deref()
             .map(openless_core::parse_temperature)
-            .transpose()?
-            .flatten();
-        Ok(Some(Route {
+            .transpose()
+        {
+            Ok(temperature) => temperature.flatten(),
+            Err(_) => return Ok(Err("invalidConfiguration")),
+        };
+        Ok(Ok(Route {
             endpoint,
             model,
             provider,
@@ -346,10 +441,13 @@ impl Host {
         let (asr, llm) = if traditional {
             (self.keyboard_asr().await?, self.keyboard_llm().await?)
         } else {
-            (None, None)
+            (
+                Err("pipelineNotTraditional"),
+                Err("pipelineNotTraditional"),
+            )
         };
-        let (asr, asr_headers, asr_query) = encode_route(asr);
-        let (llm, llm_headers, llm_query) = encode_route(llm);
+        let (asr, asr_reason, asr_headers, asr_query) = pack_route(asr);
+        let (llm, llm_reason, llm_headers, llm_query) = pack_route(llm);
 
         let active_style = self.runtime_style_id();
         let mut catalog = self.backend.list_style_packs(&active_style)?;
@@ -361,7 +459,10 @@ impl Host {
         let mut budget = 128 * 1024;
         let mut styles = Vec::new();
         for style in catalog.into_iter().filter(|style| style.enabled).take(128) {
-            let pack = self.backend.get_style_pack(&style.id)?;
+            // A single unreadable pack must not take down the whole snapshot.
+            let Ok(pack) = self.backend.get_style_pack(&style.id) else {
+                continue;
+            };
             let prompt = style_pack_prompt(&pack, StylePromptKind::DictationAsr);
             let size = serde_json::to_string(&prompt).map_or(budget, |encoded| encoded.len()) + 256;
             if size > budget {
@@ -386,6 +487,7 @@ impl Host {
         Ok(json!({
             "configuration": { "version": 1, "revision": revision,
                 "asr": asr, "llm": llm, "activeStyleID": active_style, "styles": styles,
+                "asrUnavailableReason": asr_reason, "llmUnavailableReason": llm_reason,
                 "dictionary": dictionary, "sourceLanguage": language, "translationTarget":translation["targetLanguage"],
                 "developerMode": self.developer_mode },
             "credentials": { "revision": revision, "asrHeaders": asr_headers, "llmHeaders": llm_headers,

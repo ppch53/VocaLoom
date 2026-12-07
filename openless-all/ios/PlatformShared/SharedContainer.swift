@@ -20,6 +20,10 @@ enum SharedContainer {
   static let provisionedTeamPrefix: String? = mobileProvisionData.flatMap {
     AppGroupResolution.provisionedTeamPrefix(fromMobileProvisionData: $0)
   }
+  static var provisionedAppGroupIdentifiers: [String] { provisionedIdentifiers }
+  static let provisionedKeychainAccessGroups: [String] = mobileProvisionData.map {
+    AppGroupResolution.provisionedKeychainAccessGroups(fromMobileProvisionData: $0)
+  } ?? []
 
   private static func location() -> AppGroupResolution.Location? {
     locationCache.resolve {

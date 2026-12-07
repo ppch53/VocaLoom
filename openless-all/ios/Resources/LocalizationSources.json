@@ -7764,6 +7764,222 @@
         "App/DiagnosticLogView.swift:223"
       ],
       "translationSource": "Native iOS translation"
+    },
+    "VocaLoom 正在准备键盘直采，请打开 VocaLoom 稍候再试。": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationReadiness.swift:24"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘无法读取直采配置，请在 VocaLoom 中刷新配置。": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationReadiness.swift:37"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "请先在 VocaLoom 中配置语音识别模型。": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationReadiness.swift:44"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "当前为多模态（Omni）模式，键盘直采仅支持传统 ASR + 文字模型，可使用兼容模式。": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationReadiness.swift:45"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "当前语音识别模型暂不支持键盘直采，可使用兼容模式。": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationReadiness.swift:46"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "语音识别配置无效，请在 VocaLoom 中检查。": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationReadiness.swift:47"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "翻译需要文字模型，请在 VocaLoom 中配置。": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationReadiness.swift:50"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "读取能力失败": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationDiagnostics.swift:68"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "导出模型配置失败": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationDiagnostics.swift:69"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "配置解码失败": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationDiagnostics.swift:70"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "保存凭据失败": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationDiagnostics.swift:71"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "写入共享配置失败": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationDiagnostics.swift:72"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "刷新中": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationDiagnostics.swift:75"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "App Group 加密文件": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationDiagnostics.swift:29"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "interface.keyboardDictation.publishFailure.format": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/KeyboardDictationReadiness.swift:35"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "interface.keyboardDictation.credentials.format": {
+      "callsites": [
+        "Packages/OpenLessShared/Sources/OpenLessShared/InterfaceLocalizer.swift:61"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘直采就绪状态": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:57"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "配置状态": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:80"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "已发布": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:83"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "更新时间": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:85"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "凭据存储": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:88"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "Keychain 尝试": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:91"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "麦克风": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:99"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "已授权": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:99"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "未授权": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:99"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "描述文件 App Groups": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:101"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "描述文件 Keychain 组": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:104"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "键盘端读取": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:107"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "配置为空": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:110"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "刷新键盘直采配置": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:114"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "就绪": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:70"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "不可用": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:52"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "未配置或配置不完整": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:44"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "多模态（Omni）模式不支持": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:46"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "该模型不支持键盘直采": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:48"
+      ],
+      "translationSource": "Native iOS translation"
+    },
+    "配置无效": {
+      "callsites": [
+        "App/DiagnosticLogView.swift:50"
+      ],
+      "translationSource": "Native iOS translation"
     }
   },
   "infoPlistEntries": {

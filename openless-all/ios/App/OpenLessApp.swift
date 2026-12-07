@@ -50,10 +50,13 @@ struct VocaLoomApp: App {
 
 enum HomeRoute: Hashable { case keyboard, installation }
 
+enum SettingsRoute: Hashable { case keyboardDiagnostics }
+
 struct RootView: View {
   @ObservedObject var controller: AppController
   @Binding var tab: Int
   @State private var homePath: [HomeRoute] = []
+  @State private var settingsPath: [SettingsRoute] = []
   @State private var styleSection = StyleLibrarySection.library
   @State private var keyboardVisible = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -113,6 +116,7 @@ struct RootView: View {
       guard url.scheme == "vocaloom-ios" else { return }
       if url.host == "settings" { tab = 2 }
       else if url.host == "keyboard-installation" { homePath = [.installation]; tab = 0 }
+      else if url.host == "keyboard-diagnostics" { settingsPath = [.keyboardDiagnostics]; tab = 2 }
       else if url.host == "styles" { tab = 4 }
       else if url.host == "home" { homePath.removeAll(); tab = 0 }
       // Voice activation is handled by KeyboardVoiceSceneDelegate so the
@@ -174,11 +178,16 @@ struct RootView: View {
     case 1:
       NavigationStack { HistoryView(controller: controller, library: controller.library) }
     case 2:
-      NavigationStack {
+      NavigationStack(path: $settingsPath) {
         SettingsView(controller: controller, onOpenStyles: { tab = 4 }, onOpenRecording: {
           homePath.removeAll()
           tab = 0
         })
+        .navigationDestination(for: SettingsRoute.self) { route in
+          switch route {
+          case .keyboardDiagnostics: DiagnosticLogView()
+          }
+        }
       }
     case 3:
       NavigationStack { VocabularyView(library: controller.library, controller: controller) }

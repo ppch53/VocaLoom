@@ -40,6 +40,12 @@ public struct InterfaceLocalizer {
   public func capabilityStatus(_ status: String) -> String { format("interface.capability.format", status) }
   public func sharedStorageError(_ detail: String) -> String { format("interface.storage.error.format", detail) }
   public func repolishStyle(_ style: String) -> String { format("interface.repolish.format", style) }
+  public func keyboardDictationPublishFailure(_ stage: String) -> String {
+    format("interface.keyboardDictation.publishFailure.format", text(stage))
+  }
+  public func keyboardCredentialReadFailure(_ detail: String) -> String {
+    format("interface.keyboardDictation.credentials.format", detail)
+  }
   public func copyTitle(_ title: String) -> String { format("interface.copy.format", title) }
   public func temporaryArchiveCleanupError(_ detail: String) -> String {
     format("interface.archive.cleanup.format", detail)

@@ -20,6 +20,13 @@ public enum AppGroupResolution {
     return entitlements["com.apple.security.application-groups"] as? [String] ?? []
   }
 
+  public static func provisionedKeychainAccessGroups(fromMobileProvisionData data: Data) -> [String] {
+    guard let dictionary = mobileProvisionDictionary(from: data),
+      let entitlements = dictionary["Entitlements"] as? [String: Any]
+    else { return [] }
+    return entitlements["keychain-access-groups"] as? [String] ?? []
+  }
+
   public static func provisionedTeamPrefix(fromMobileProvisionData data: Data) -> String? {
     guard let dictionary = mobileProvisionDictionary(from: data) else { return nil }
     if let prefixes = dictionary["ApplicationIdentifierPrefix"] as? [String],
@@ -42,24 +49,29 @@ public enum AppGroupResolution {
   /// provisioning profile's Team ID prefix and falling back to the authorized
   /// App Group avoids `-34018` (`errSecMissingEntitlement`) after re-signing.
   public static func keychainAccessGroupCandidates(configured: String?, appGroup: String,
-    teamPrefix: String?) -> [String] {
+    teamPrefix: String?, provisioned: [String] = []) -> [String] {
     var raw: [String] = []
-    if let configured = configured?.trimmingCharacters(in: .whitespacesAndNewlines),
-      !configured.isEmpty, !configured.contains("$"), !configured.contains("*"),
-      !configured.hasPrefix("group.") {
+    let configured = configured?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let usable = !configured.isEmpty && !configured.contains("$") && !configured.contains("*")
+      && !configured.hasPrefix("group.")
+    if usable {
       if hasTeamPrefix(configured) {
         raw.append(configured)
-      } else {
-        if let teamPrefix, isTeamPrefix(teamPrefix) {
-          raw.append("\(teamPrefix).\(configured)")
-        }
-        raw.append(configured)
+      } else if let teamPrefix, isTeamPrefix(teamPrefix) {
+        raw.append("\(teamPrefix).\(configured)")
       }
     }
     let normalizedAppGroup = appGroup.trimmingCharacters(in: .whitespacesAndNewlines)
     if !normalizedAppGroup.isEmpty, !normalizedAppGroup.contains("$"), !normalizedAppGroup.contains("*") {
       raw.append(normalizedAppGroup)
     }
+    // Entitled literal groups (including wildcard entries like "TEAMID.*") are
+    // exact string matches for securityd; only the token pseudo-group is skipped.
+    for group in provisioned {
+      let literal = group.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !literal.isEmpty, literal != "com.apple.token" { raw.append(literal) }
+    }
+    if usable { raw.append(configured) }
     var seen = Set<String>()
     return raw.filter { seen.insert($0).inserted }
   }

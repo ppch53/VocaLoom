@@ -7,7 +7,7 @@ mod frame;
 pub mod gemini;
 pub mod gemini_live;
 pub mod mimo;
-pub(crate) mod openai_realtime;
+pub mod openai_realtime;
 pub mod pcm;
 pub mod qwen_realtime;
 pub mod stepfun_realtime;

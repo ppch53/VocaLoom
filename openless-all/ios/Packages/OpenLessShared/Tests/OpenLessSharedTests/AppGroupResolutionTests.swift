@@ -98,7 +98,7 @@ struct AppGroupResolutionTests {
       configured: "com.vocaloom.ios.dictation",
       appGroup: "group.com.resigned.app",
       teamPrefix: prefix
-    ) == ["ABCDE12345.com.vocaloom.ios.dictation", "com.vocaloom.ios.dictation", "group.com.resigned.app"])
+    ) == ["ABCDE12345.com.vocaloom.ios.dictation", "group.com.resigned.app", "com.vocaloom.ios.dictation"])
 
     // Xcode / App Store signed Full IPA already carries its Team ID: never double-prefixes.
     #expect(AppGroupResolution.keychainAccessGroupCandidates(
@@ -113,5 +113,28 @@ struct AppGroupResolutionTests {
       appGroup: "group.com.sidestore.app",
       teamPrefix: prefix
     ) == ["group.com.sidestore.app"])
+  }
+
+  @Test func esignEntitlementSetOffersWildcardLiteralAndAppGroupFallback() throws {
+    // Real device entitlements: keychain-access-groups ["RE96XPS7GZ.*", "com.apple.token"],
+    // app groups group.4585de141b4f6bbf.1...5, bundle RE96XPS7GZ.app.lion7543.sunset456.
+    let plist = try PropertyListSerialization.data(fromPropertyList: [
+      "ApplicationIdentifierPrefix": ["RE96XPS7GZ"],
+      "Entitlements": [
+        "application-identifier": "RE96XPS7GZ.app.lion7543.sunset456",
+        "keychain-access-groups": ["RE96XPS7GZ.*", "com.apple.token"],
+      ],
+    ], format: .xml, options: 0)
+    let profile = Data([0x30, 0x82]) + plist + Data([0x00])
+    let provisioned = AppGroupResolution.provisionedKeychainAccessGroups(
+      fromMobileProvisionData: profile)
+    #expect(provisioned == ["RE96XPS7GZ.*", "com.apple.token"])
+    #expect(AppGroupResolution.keychainAccessGroupCandidates(
+      configured: "com.vocaloom.ios.dictation",
+      appGroup: "group.4585de141b4f6bbf.1",
+      teamPrefix: "RE96XPS7GZ",
+      provisioned: provisioned
+    ) == ["RE96XPS7GZ.com.vocaloom.ios.dictation", "group.4585de141b4f6bbf.1",
+      "RE96XPS7GZ.*", "com.vocaloom.ios.dictation"])
   }
 }
