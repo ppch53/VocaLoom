@@ -330,11 +330,11 @@
 			children = (
 				72A840FB5FCFFFAC0EC3D6C7 /* Assets.xcassets */,
 				67BA77A24B43F0609AEFC144 /* Brand.xcassets */,
+				90D8B4E4976277E6DA31970C /* InfoPlist.strings */,
 				7F9EE397593C478EF9100405 /* KeepAliveCompatibility.json */,
 				CA9EC984FFE777FDAC360B22 /* Licenses */,
-				21F1DF67701283C8F859156D /* PrivacyInfo.xcprivacy */,
-				90D8B4E4976277E6DA31970C /* InfoPlist.strings */,
 				9EFE9089052EB65B055680FC /* Localizable.strings */,
+				21F1DF67701283C8F859156D /* PrivacyInfo.xcprivacy */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -662,6 +662,7 @@
 				};
 			};
 			buildConfigurationList = 70C8316BCEF844D36A5025AA /* Build configuration list for PBXProject "VocaLoom" */;
+			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -675,15 +676,14 @@
 				56341C262197431D0EA55F0E /* XCLocalSwiftPackageReference "Packages/OpenLessShared" */,
 			);
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 61BD6B77394300053E1F2291 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				A112FCB828869A368142F959 /* VocaLoom */,
-				62A557CE869193A04C8D265C /* VocaLoomKeyboard */,
 				91346E6E0EA20C9DFEDE74E3 /* VocaLoomAppTests */,
-				092DC09041AA1CA58A39D082 /* VocaLoomUITests */,
+				62A557CE869193A04C8D265C /* VocaLoomKeyboard */,
 				889FD099A96923146001E977 /* VocaLoomRecordingWidget */,
+				092DC09041AA1CA58A39D082 /* VocaLoomUITests */,
 			);
 		};
 /* End PBXProject section */
