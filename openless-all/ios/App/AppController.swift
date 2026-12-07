@@ -165,6 +165,9 @@ final class AppController: ObservableObject {
   private var previewExpiryTask: Task<Void, Never>?
   private var capabilityTask: Task<Void, Never>?
   private var capabilityRevision = UUID()
+  private var lastKeyboardDictationStatus: KeyboardDictationPublishStatus?
+  private var lastWrittenReaderSignature: String?
+  private var keyboardDictationBackgroundTask: UIBackgroundTaskIdentifier = .invalid
   private var speechPreparationRevision = UUID()
   private var keyboardPreparationPending = false
   private var keyboardPreparationTask: Task<Void, Never>?
@@ -224,6 +227,8 @@ final class AppController: ObservableObject {
       try mailbox?.set(preferences, for: SharedContract.preferencesKey)
       try mailbox?.recoverUncertainInsertions()
       pending = try mailbox?.pendingInsertions() ?? []
+      lastKeyboardDictationStatus = try mailbox?.value(
+        KeyboardDictationPublishStatus.self, for: KeyboardDictationPublishStatus.mailboxKey)
     } catch {
       groupAvailable = false
     }
@@ -234,9 +239,16 @@ final class AppController: ObservableObject {
       self?.drainCommands()
     }
     settingsObserver = MailboxObserver(name: SharedContainer.stateNotification) { [weak self] in
-      guard let self,
-        let saved = try? self.mailbox?.value(
-          KeyboardPreferences.self, for: SharedContract.preferencesKey),
+      guard let self else { return }
+      // The app itself posts state notifications on every publish; only
+      // rewrite the diagnostics file when the keyboard's reader status changed.
+      let reader = (try? self.mailbox?.value(KeyboardDictationReaderStatus.self,
+        for: KeyboardDictationReaderStatus.mailboxKey)) ?? nil
+      if reader?.signature != self.lastWrittenReaderSignature {
+        self.writeKeyboardDictationDiagnostics()
+      }
+      guard let saved = try? self.mailbox?.value(
+        KeyboardPreferences.self, for: SharedContract.preferencesKey),
         saved.version == 1, saved != self.preferences
       else { return }
       self.preferences = saved
@@ -492,7 +504,12 @@ final class AppController: ObservableObject {
     if foreground {
       core?.command(["operation": "refreshAccountIdentity"])
       refreshKeyboardDictationPermission()
+      writeKeyboardDictationDiagnostics()
       scheduleKeyboardHistoryImport()
+      if active == nil, keyboardDictationPublishNeedsRetry {
+        capabilityTask?.cancel()
+        capabilityTask = Task { [weak self] in await self?.refreshKeyboardCapabilities() }
+      }
       presentPendingHostActivation()
       scheduleAutomaticHostActivation()
       // The first PCM callback can arrive during scene activation. Recheck on
@@ -1020,7 +1037,7 @@ final class AppController: ObservableObject {
             _ = keyboardLease?.observe(command)
             try detachPreviousKeyboardDelivery(for: command, mailbox: mailbox)
             scheduleKeyboardPreparation()
-            if active == nil, snapshot.capabilities == nil {
+            if active == nil, keyboardDictationPublishNeedsRetry {
               capabilityTask?.cancel()
               capabilityTask = Task { [weak self] in await self?.refreshKeyboardCapabilities() }
             }
@@ -1595,21 +1612,156 @@ final class AppController: ObservableObject {
   }
 
   private func refreshKeyboardCapabilities() async {
-    guard let core, coreReady, active == nil else { return }
     let revision = capabilityRevision
+    guard let core, coreReady, active == nil else {
+      recordKeyboardDictationStatus(
+        core == nil || !coreReady ? .coreUnavailable : .sessionActive, revision: revision)
+      return
+    }
+    beginKeyboardDictationBackgroundTime()
+    defer { endKeyboardDictationBackgroundTime() }
     do {
       let data = try await core.control(["action": "capabilitySnapshot"])
       let styles = try await core.control(["action": "styleLibrary"])
       try Task.checkCancellation()
-      guard self.core === core, revision == capabilityRevision, active == nil else { return }
+      guard self.core === core, revision == capabilityRevision, active == nil else {
+        recordKeyboardDictationStatus(.revisionMismatch, revision: revision)
+        return
+      }
       let value = try JSONDecoder().decode(KeyboardCapabilityProjection.self, from: data)
       let library = try JSONDecoder().decode(KeyboardCapabilityProjection.Library.self, from: styles)
       snapshot.capabilities = value.project(styles: library, revision: revision)
       publish(force: true)
       await publishKeyboardDictationConfiguration(core: core, revision: revision)
-    } catch is CancellationError {} catch {
+    } catch is CancellationError {
+      recordKeyboardDictationStatus(.revisionMismatch, revision: revision, detail: "cancelled")
+    } catch let error as DecodingError {
+      recordKeyboardDictationStatus(.decodeFailed, revision: revision,
+        detail: String(describing: error))
+      if self.core === core, revision == capabilityRevision { snapshot.capabilities = nil }
+    } catch {
+      recordKeyboardDictationStatus(.capabilityFailed, revision: revision,
+        detail: String(describing: error))
       if self.core === core, revision == capabilityRevision { snapshot.capabilities = nil }
     }
+  }
+
+  private func beginKeyboardDictationBackgroundTime() {
+    guard keyboardDictationBackgroundTask == .invalid else { return }
+    keyboardDictationBackgroundTask = UIApplication.shared.beginBackgroundTask(
+      withName: "KeyboardDictationPublish"
+    ) { [weak self] in
+      Task { @MainActor in self?.endKeyboardDictationBackgroundTime() }
+    }
+  }
+  private func endKeyboardDictationBackgroundTime() {
+    let task = keyboardDictationBackgroundTask
+    keyboardDictationBackgroundTask = .invalid
+    if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+  }
+
+  /// Freshness check for keyboard-triggered republish. Non-failure stages for
+  /// the live revision retry immediately; failures back off for 30 seconds so
+  /// a persistent failure does not re-run the whole publish on every ping.
+  static func keyboardDictationPublishNeedsRetry(capabilitiesReady: Bool,
+    status: KeyboardDictationPublishStatus?, revision: UUID, now: Date = Date()
+  ) -> Bool {
+    guard capabilitiesReady, let status, status.revision == revision else { return true }
+    switch status.stage {
+    case .refreshing, .coreUnavailable, .sessionActive:
+      return true
+    case .published:
+      return false
+    case .capabilityFailed, .snapshotFailed, .decodeFailed, .revisionMismatch,
+      .credentialStoreFailed, .mailboxWriteFailed:
+      return now.timeIntervalSince(status.updatedAt) >= 30
+    }
+  }
+
+  private var keyboardDictationPublishNeedsRetry: Bool {
+    Self.keyboardDictationPublishNeedsRetry(capabilitiesReady: snapshot.capabilities != nil,
+      status: lastKeyboardDictationStatus, revision: capabilityRevision)
+  }
+
+  /// A diagnostic snapshot mirrored into the app's own container so a signed
+  /// device can pull it with `devicectl` even without App Group access.
+  private func writeKeyboardDictationDiagnostics() {
+    do {
+      let support = try FileManager.default.url(for: .applicationSupportDirectory,
+        in: .userDomainMask, appropriateFor: nil, create: true)
+      let directory = support.appendingPathComponent("Diagnostics", isDirectory: true)
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      var object: [String: Any] = [
+        "appGroup": SharedContainer.identifier,
+        "provisionedAppGroups": SharedContainer.provisionedAppGroupIdentifiers,
+        "provisionedKeychainGroups": SharedContainer.provisionedKeychainAccessGroups,
+        "bundleID": Bundle.main.bundleIdentifier ?? "",
+        "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+        "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+      ]
+      if let status = lastKeyboardDictationStatus
+        ?? (try? mailbox?.value(KeyboardDictationPublishStatus.self,
+          for: KeyboardDictationPublishStatus.mailboxKey)) ?? nil,
+        let json = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(status)) {
+        object["publish"] = json
+      }
+      let reader = (try? mailbox?.value(KeyboardDictationReaderStatus.self,
+        for: KeyboardDictationReaderStatus.mailboxKey)) ?? nil
+      lastWrittenReaderSignature = reader?.signature
+      if let reader,
+        let json = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(reader)) {
+        object["reader"] = json
+      } else {
+        object["reader"] = NSNull()
+      }
+      try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+        .write(to: directory.appendingPathComponent("keyboard-dictation.json"), options: .atomic)
+    } catch {
+      NSLog("OPENLESS_KEYBOARD_DICTATION_DIAGNOSTICS_ERROR error=%@", String(describing: error))
+    }
+  }
+
+  private func recordKeyboardDictationStatus(
+    _ stage: KeyboardDictationPublishStatus.Stage, revision: UUID?, detail: String? = nil,
+    configuration: KeyboardDictationConfiguration? = nil,
+    credentialLocation: KeyboardCredentialLocation? = nil,
+    keychainAttempts: [KeyboardCredentialAttempt] = []
+  ) {
+    // A stale publish task must not overwrite the live revision's status.
+    if let revision, revision != capabilityRevision { return }
+    let status = KeyboardDictationPublishStatus(stage: stage, revision: revision, detail: detail,
+      asrReady: configuration?.asr?.isSecure == true,
+      llmReady: configuration?.llm?.isSecure == true,
+      asrUnavailableReason: configuration?.asrUnavailableReason,
+      llmUnavailableReason: configuration?.llmUnavailableReason,
+      credentialLocation: credentialLocation, keychainAttempts: keychainAttempts,
+      appGroup: SharedContainer.identifier,
+      provisionedAppGroups: SharedContainer.provisionedAppGroupIdentifiers,
+      provisionedKeychainGroups: SharedContainer.provisionedKeychainAccessGroups,
+      microphoneGranted: MicrophoneAccess.isGranted)
+    lastKeyboardDictationStatus = status
+    try? mailbox?.set(status, for: KeyboardDictationPublishStatus.mailboxKey)
+    writeKeyboardDictationDiagnostics()
+    SharedContainer.post(SharedContainer.stateNotification)
+  }
+
+  private func failKeyboardDictationPublish(
+    _ stage: KeyboardDictationPublishStatus.Stage, revision: UUID?, detail: String?,
+    core: CoreBridge, attempts: [KeyboardCredentialAttempt] = []
+  ) {
+    NSLog("OPENLESS_KEYBOARD_DICTATION_PUBLISH_ERROR stage=%@ error=%@ groups=%@",
+      stage.rawValue, detail ?? "", KeyboardDictationKeychain.accessGroups.joined(separator: ","))
+    if self.core === core, revision == capabilityRevision {
+      clearKeyboardDictationStores()
+    }
+    recordKeyboardDictationStatus(stage, revision: revision, detail: detail,
+      keychainAttempts: attempts)
+  }
+
+  private func clearKeyboardDictationStores() {
+    try? mailbox?.set(Optional<KeyboardDictationConfiguration>.none,
+      for: KeyboardDictationConfiguration.mailboxKey)
+    try? KeyboardDictationKeychain().clear()
   }
 
   func refreshKeyboardDictationPermission() {
@@ -1621,28 +1773,66 @@ final class AppController: ObservableObject {
   }
 
   private func invalidateKeyboardDictationConfiguration() {
-    try? mailbox?.set(Optional<KeyboardDictationConfiguration>.none, for: KeyboardDictationConfiguration.mailboxKey)
-    try? KeyboardDictationKeychain().clear()
-    SharedContainer.post(SharedContainer.stateNotification)
+    clearKeyboardDictationStores()
+    recordKeyboardDictationStatus(.refreshing, revision: capabilityRevision)
+  }
+
+  func refreshKeyboardDictation() {
+    invalidateKeyboardCapabilities()
   }
 
   private func publishKeyboardDictationConfiguration(core: CoreBridge, revision: UUID) async {
-    guard let mailbox else { return }
-    do {
-      let data = try await core.control(["action": "keyboardDictationSnapshot"])
-      try Task.checkCancellation()
-      guard self.core === core, capabilityRevision == revision else { return }
-      let exported = try JSONDecoder().decode(KeyboardDictationExport.self, from: data)
-      guard exported.configuration.revision == exported.credentials.revision else { throw ContractError.invalidTransition }
-      try KeyboardDictationKeychain().save(exported.credentials)
-      try mailbox.set(exported.configuration, for: KeyboardDictationConfiguration.mailboxKey)
-      SharedContainer.post(SharedContainer.stateNotification)
-    } catch is CancellationError {} catch {
-      NSLog("OPENLESS_KEYBOARD_DICTATION_PUBLISH_ERROR error=%@ groups=%@",
-        String(describing: error), KeyboardDictationKeychain.accessGroups.joined(separator: ","))
-      guard self.core === core, capabilityRevision == revision else { return }
-      invalidateKeyboardDictationConfiguration()
+    guard let mailbox else {
+      failKeyboardDictationPublish(.mailboxWriteFailed, revision: revision,
+        detail: "shared mailbox unavailable", core: core)
+      return
     }
+    let data: Data
+    do {
+      data = try await core.control(["action": "keyboardDictationSnapshot"])
+    } catch is CancellationError {
+      recordKeyboardDictationStatus(.revisionMismatch, revision: revision, detail: "cancelled")
+      return
+    } catch {
+      failKeyboardDictationPublish(.snapshotFailed, revision: revision,
+        detail: String(describing: error), core: core)
+      return
+    }
+    guard !Task.isCancelled, self.core === core, capabilityRevision == revision else {
+      recordKeyboardDictationStatus(.revisionMismatch, revision: revision)
+      return
+    }
+    let exported: KeyboardDictationExport
+    do {
+      exported = try JSONDecoder().decode(KeyboardDictationExport.self, from: data)
+      guard exported.configuration.revision == exported.credentials.revision else {
+        throw ContractError.invalidTransition
+      }
+    } catch {
+      failKeyboardDictationPublish(.decodeFailed, revision: revision,
+        detail: String(describing: error), core: core)
+      return
+    }
+    let stored: (location: KeyboardCredentialLocation, attempts: [KeyboardCredentialAttempt])
+    do {
+      stored = try KeyboardDictationKeychain().save(exported.credentials)
+    } catch {
+      failKeyboardDictationPublish(.credentialStoreFailed, revision: revision,
+        detail: String(describing: error), core: core,
+        attempts: (error as? KeyboardCredentialVault.Failure)?.attempts ?? [])
+      return
+    }
+    do {
+      try mailbox.set(exported.configuration, for: KeyboardDictationConfiguration.mailboxKey)
+    } catch {
+      failKeyboardDictationPublish(.mailboxWriteFailed, revision: revision,
+        detail: String(describing: error), core: core)
+      return
+    }
+    SharedContainer.post(SharedContainer.stateNotification)
+    recordKeyboardDictationStatus(.published, revision: revision,
+      configuration: exported.configuration, credentialLocation: stored.location,
+      keychainAttempts: stored.attempts)
   }
 
   private func scheduleClipboardSync() {

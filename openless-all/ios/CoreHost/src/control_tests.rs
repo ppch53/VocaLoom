@@ -208,6 +208,110 @@ fn keyboard_snapshot_separates_credentials_and_history_import_survives_host_rest
     ol_ios_destroy(handle);
 }
 
+fn sorted_json(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, value)| (key.clone(), sorted_json(value)))
+                .collect::<std::collections::BTreeMap<_, _>>()
+                .into_iter()
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(sorted_json).collect()),
+        _ => value.clone(),
+    }
+}
+
+fn keyboard_snapshot(configure: impl FnOnce(u64, u64)) -> Value {
+    let directory = tempfile::tempdir().unwrap();
+    let (handle, context) =
+        open_at_with_fixture_asr(directory.path(), false, Arc::new(MemoryVault::default()), false);
+    configure(handle, context);
+    let mut exported = result(control(handle, context, json!({"action":"keyboardDictationSnapshot"})));
+    exported["configuration"]["revision"] = json!("00000000-0000-4000-8000-000000000000");
+    exported["credentials"]["revision"] = json!("00000000-0000-4000-8000-000000000000");
+    ol_ios_destroy(handle);
+    sorted_json(&exported)
+}
+
+#[test]
+fn keyboard_dictation_snapshot_fixtures_match_swift_contract() {
+    fn activate(handle: u64, context: u64, kind: &str, provider: &str, key: &str) {
+        let channel = save(handle, context, kind, provider, key);
+        result(control(handle, context, json!({"action":"setActive","kind":kind,"channelID":channel})));
+    }
+    let scenarios: Vec<(&str, Box<dyn Fn(u64, u64)>)> = vec![
+        ("openai-compatible-asr", Box::new(|handle, context| {
+            result(control(handle, context, json!({
+                "action":"saveChannel", "kind":"asr", "providerType":"openai-compatible",
+                "name":"Keyboard ASR", "endpoint":"https://asr.example/v1?token=asr-query-fixture",
+                "model":"whisper-1", "apiKey":"asr-key-fixture", "activate":true
+            })));
+            activate(handle, context, "llm", "custom_responses", "llm-key-fixture");
+        })),
+        ("asr-only", Box::new(|handle, context| {
+            activate(handle, context, "asr", "openai-compatible", "asr-key-fixture");
+        })),
+        ("no-channels", Box::new(|_, _| {})),
+        ("multimodal-pipeline", Box::new(|handle, context| {
+            activate(handle, context, "asr", "openai-compatible", "asr-key-fixture");
+            activate(handle, context, "llm", "custom_responses", "llm-key-fixture");
+            result(control(handle, context, json!({
+                "action":"updateSettings", "pipelineMode":"multimodal", "polishEnabled":true
+            })));
+        })),
+        ("chatcompletions-llm", Box::new(|handle, context| {
+            activate(handle, context, "asr", "openai-compatible", "asr-key-fixture");
+            let llm = result(control(handle, context, json!({
+                "action":"saveChannel", "kind":"llm", "providerType":"custom", "name":"Chat LLM",
+                "endpoint":"https://invalid.example/v1", "model":"chat-fixture", "apiKey":"llm-key-fixture",
+                "credentialFields":{"ark.extra_headers":"{\"X-Fixture\":\"fixture-value\"}", "ark.temperature":"0.35"}
+            })))["channelID"].clone();
+            result(control(handle, context, json!({"action":"setActive","kind":"llm","channelID":llm})));
+        })),
+        ("volcengine-asr", Box::new(|handle, context| {
+            let asr = result(control(handle, context, json!({
+                "action":"saveChannel", "kind":"asr", "providerType":"volcengine", "name":"Volcengine ASR",
+                "endpoint":"wss://openspeech.bytedance.com", "model":"bigmodel",
+                "credentialFields":{"volcengine.auth_mode":"api_key", "volcengine.api_key":"volc-key-fixture"}
+            })))["channelID"].clone();
+            result(control(handle, context, json!({"action":"setActive","kind":"asr","channelID":asr})));
+        })),
+        ("invalid-llm-headers", Box::new(|handle, context| {
+            activate(handle, context, "asr", "openai-compatible", "asr-key-fixture");
+            let llm = result(control(handle, context, json!({
+                "action":"saveChannel", "kind":"llm", "providerType":"custom", "name":"Bad headers",
+                "endpoint":"https://invalid.example/v1", "model":"chat-fixture", "apiKey":"llm-key-fixture",
+                "credentialFields":{"ark.extra_headers":"not json"}
+            })))["channelID"].clone();
+            result(control(handle, context, json!({"action":"setActive","kind":"llm","channelID":llm})));
+        })),
+        ("openai-realtime-asr", Box::new(|handle, context| {
+            result(control(handle, context, json!({
+                "action":"saveChannel", "kind":"asr", "providerType":"openai-compatible",
+                "name":"Realtime ASR", "endpoint":"https://relay.example/v1",
+                "model":"gpt-live-transcribe", "apiKey":"asr-key-fixture", "activate":true
+            })));
+            activate(handle, context, "llm", "custom_responses", "llm-key-fixture");
+        })),
+    ];
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../Packages/OpenLessShared/Tests/OpenLessSharedTests/Fixtures/KeyboardDictation");
+    let update = std::env::var_os("VOCALOOM_UPDATE_FIXTURES").is_some();
+    for (name, configure) in scenarios {
+        let actual = serde_json::to_string_pretty(&keyboard_snapshot(configure)).unwrap() + "\n";
+        let path = directory.join(format!("{name}.json"));
+        if update {
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(&path, &actual).unwrap();
+            continue;
+        }
+        let expected = std::fs::read_to_string(&path)
+            .unwrap_or_else(|_| panic!("missing fixture {path:?}; run with VOCALOOM_UPDATE_FIXTURES=1"));
+        assert_eq!(actual, expected, "fixture {name}");
+    }
+}
+
 #[test]
 fn cloud_asr_requires_configuration_and_inserts_one_confirmed_result() {
     use std::io::{BufRead, BufReader, Read, Write};

@@ -3,6 +3,7 @@ import Foundation
 public struct KeyboardDictationChannel: Codable, Equatable, Sendable {
   public enum Format: String, Codable, Sendable {
     case whisper, whisperJSON, elevenLabs, audioChat, dashScope, dashScopeQwen, geminiAudio, volcengine
+    case openAIRealtime
     case chatCompletions, responses, messages, geminiText
   }
 
@@ -25,7 +26,8 @@ public struct KeyboardDictationChannel: Codable, Equatable, Sendable {
   }
 
   public var isSecure: Bool {
-    endpoint.scheme?.lowercased() == (format == .volcengine ? "wss" : "https")
+    let websocket = format == .volcengine || format == .openAIRealtime
+    return endpoint.scheme?.lowercased() == (websocket ? "wss" : "https")
       && endpoint.host?.isEmpty == false && endpoint.user == nil && endpoint.password == nil
       && endpoint.fragment == nil
   }
@@ -61,10 +63,14 @@ public struct KeyboardDictationConfiguration: Codable, Equatable, Sendable {
   public let sourceLanguage: String
   public let translationTarget: String?
   public let developerMode: Bool
+  /// Why `asr`/`llm` is absent; payloads from earlier hosts simply have no key.
+  public let asrUnavailableReason: String?
+  public let llmUnavailableReason: String?
 
   public init(revision: UUID, asr: KeyboardDictationChannel?, llm: KeyboardDictationChannel?,
     activeStyleID: String, styles: [Style], dictionary: [String],
-    sourceLanguage: String, translationTarget: String? = nil, developerMode: Bool = false
+    sourceLanguage: String, translationTarget: String? = nil, developerMode: Bool = false,
+    asrUnavailableReason: String? = nil, llmUnavailableReason: String? = nil
   ) {
     version = 1
     self.revision = revision
@@ -76,6 +82,8 @@ public struct KeyboardDictationConfiguration: Codable, Equatable, Sendable {
     self.sourceLanguage = sourceLanguage
     self.translationTarget = translationTarget
     self.developerMode = developerMode
+    self.asrUnavailableReason = asrUnavailableReason
+    self.llmUnavailableReason = llmUnavailableReason
   }
 
   public func style(for intent: KeyboardVoiceIntent) -> Style? {

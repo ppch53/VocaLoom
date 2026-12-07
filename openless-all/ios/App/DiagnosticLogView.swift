@@ -52,6 +52,98 @@ private struct DiagnosticLogExport: Transferable {
   }
 }
 
+@MainActor final class KeyboardDictationStatusModel: ObservableObject {
+  @Published private(set) var publish: KeyboardDictationPublishStatus?
+  @Published private(set) var reader: KeyboardDictationReaderStatus?
+  private var observer: MailboxObserver?
+  private let mailbox: Mailbox?
+
+  init() {
+    mailbox = try? SharedContainer.openMailbox()
+    reload()
+    observer = MailboxObserver(name: SharedContainer.stateNotification) { [weak self] in
+      self?.reload()
+    }
+  }
+
+  func reload() {
+    guard let mailbox else {
+      publish = nil; reader = nil; return
+    }
+    publish = try? mailbox.value(KeyboardDictationPublishStatus.self,
+      for: KeyboardDictationPublishStatus.mailboxKey)
+    reader = try? mailbox.value(KeyboardDictationReaderStatus.self,
+      for: KeyboardDictationReaderStatus.mailboxKey)
+  }
+}
+
+struct KeyboardDictationStatusSection: View {
+  @StateObject private var model = KeyboardDictationStatusModel()
+
+  private func row(_ label: String, _ value: String) -> some View {
+    LabeledContent(label) { Text(value).multilineTextAlignment(.trailing) }
+  }
+
+  private func channelRow(_ label: String, ready: Bool?, reason: String?) -> some View {
+    row(label, ready == true ? "就绪"
+      : KeyboardDictationStatusSection.reasonText(reason))
+  }
+
+  static func reasonText(_ reason: String?) -> String {
+    switch reason {
+    case "noActiveChannel", "missingModel", "missingAPIKey", "missingEndpoint":
+      "未配置或配置不完整"
+    case "pipelineNotTraditional":
+      "多模态（Omni）模式不支持"
+    case "streamingOnly", "unsupportedProvider":
+      "该模型不支持键盘直采"
+    case "invalidEndpoint", "invalidCredentials", "invalidConfiguration":
+      "配置无效"
+    case nil: "不可用"
+    default: "不可用"
+    }
+  }
+
+  var body: some View {
+    Section("键盘直采就绪状态") {
+      let publish = model.publish
+      row("配置状态", publish.map { publish in
+        publish.isFailure ? "失败：\(publish.stage.failureLabel)\(publish.detail.map { "（\($0)）" } ?? "")"
+          : publish.stage == .published ? "已发布" : publish.stage.failureLabel
+      } ?? "刷新中")
+      row("更新时间", publish.map { $0.updatedAt.formatted(date: .numeric, time: .standard) } ?? "—")
+      channelRow("语音识别", ready: publish?.asrReady, reason: publish?.asrUnavailableReason)
+      channelRow("文字模型", ready: publish?.llmReady, reason: publish?.llmUnavailableReason)
+      row("凭据存储", publish?.credentialLocation?.label ?? "—")
+      if let attempts = publish?.keychainAttempts, !attempts.isEmpty {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Keychain 尝试").foregroundStyle(.secondary)
+          ForEach(attempts, id: \.group) { attempt in
+            Text("\(attempt.group) → \(attempt.status)")
+              .font(.caption).foregroundStyle(.secondary)
+          }
+        }
+      }
+      row("麦克风", publish.map { $0.microphoneGranted ? "已授权" : "未授权" } ?? "—")
+      row("App Group", publish?.appGroup ?? SharedContainer.identifier)
+      row("描述文件 App Groups",
+        (publish?.provisionedAppGroups ?? SharedContainer.provisionedAppGroupIdentifiers)
+          .joined(separator: ", "))
+      row("描述文件 Keychain 组",
+        (publish?.provisionedKeychainGroups ?? SharedContainer.provisionedKeychainAccessGroups)
+          .joined(separator: ", "))
+      row("键盘端读取", model.reader.map { reader in
+        switch reader.configuration {
+        case .present: "已读取配置\(reader.credentialLocation.map { "（\($0.label)）" } ?? "")"
+        case .absent: "配置为空"
+        case .decodeFailed: "配置解码失败"
+        }
+      } ?? "—")
+      Button("刷新键盘直采配置") { AppController.shared.refreshKeyboardDictation() }
+    }
+  }
+}
+
 struct DiagnosticLogView: View {
   @StateObject private var model: DiagnosticLogModel
   @State private var confirmingClear = false
@@ -62,42 +154,43 @@ struct DiagnosticLogView: View {
   }
 
   var body: some View {
-    Group {
+    List {
+      KeyboardDictationStatusSection()
       if model.store.directory == nil {
-        ContentUnavailableView("诊断日志不可用",
-          systemImage: "externaldrive.badge.exclamationmark",
-          description: Text("需要 App Group 共享容器；当前构建未授权该容器。"))
-      } else {
-        List {
-          Section {
-            Toggle("记录诊断日志", isOn: Binding(
-              get: { model.enabled }, set: { model.setEnabled($0) }))
-          }
-          Section {
-            ForEach(model.records, id: \.id) { record in
-              NavigationLink { DiagnosticLogDetail(record: record) } label: {
-                DiagnosticLogRow(record: record)
-              }
-            }
-          } header: {
-            if model.records.isEmpty { Text("暂无记录") }
-          }
-          Section {
-            ShareLink(item: DiagnosticLogExport(store: model.store),
-              preview: SharePreview(Text("VocaLoom-diagnostic-logs.jsonl"))) {
-              Label("导出分享（.jsonl）", systemImage: "square.and.arrow.up")
-            }
-            .disabled(model.records.isEmpty)
-            Button(role: .destructive) { confirmingClear = true } label: {
-              Label("清空日志", systemImage: "trash")
-            }
-          } footer: {
-            Text("仅保存在本机，不参与云同步；最多保留最近 200 条（≤ 2 MB）。剪贴板仅记录脱敏后的文本。")
-          }
+        Section {
+          ContentUnavailableView("诊断日志不可用",
+            systemImage: "externaldrive.badge.exclamationmark",
+            description: Text("需要 App Group 共享容器；当前构建未授权该容器。"))
         }
-        .refreshable { model.reload() }
+      } else {
+        Section {
+          Toggle("记录诊断日志", isOn: Binding(
+            get: { model.enabled }, set: { model.setEnabled($0) }))
+        }
+        Section {
+          ForEach(model.records, id: \.id) { record in
+            NavigationLink { DiagnosticLogDetail(record: record) } label: {
+              DiagnosticLogRow(record: record)
+            }
+          }
+        } header: {
+          if model.records.isEmpty { Text("暂无记录") }
+        }
+        Section {
+          ShareLink(item: DiagnosticLogExport(store: model.store),
+            preview: SharePreview(Text("VocaLoom-diagnostic-logs.jsonl"))) {
+            Label("导出分享（.jsonl）", systemImage: "square.and.arrow.up")
+          }
+          .disabled(model.records.isEmpty)
+          Button(role: .destructive) { confirmingClear = true } label: {
+            Label("清空日志", systemImage: "trash")
+          }
+        } footer: {
+          Text("仅保存在本机，不参与云同步；最多保留最近 200 条（≤ 2 MB）。剪贴板仅记录脱敏后的文本。")
+        }
       }
     }
+    .refreshable { model.reload() }
     .navigationTitle("诊断日志（优化期）")
     .navigationBarTitleDisplayMode(.inline)
     .confirmationDialog("清空全部诊断日志？", isPresented: $confirmingClear, titleVisibility: .visible) {

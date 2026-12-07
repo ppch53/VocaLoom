@@ -818,7 +818,7 @@ pub(crate) fn is_openai_transcription_provider(provider: &str) -> bool {
     matches!(provider, "whisper" | OPENAI_COMPATIBLE_ASR_PROVIDER_ID)
 }
 
-pub(crate) fn whisper_asr_route<'a>(
+pub fn whisper_asr_route<'a>(
     provider: &str,
     model: &'a str,
     endpoint: &str,

@@ -22,7 +22,7 @@ use crate::ports::{TextStreamChunk, TextStreamSink};
 #[cfg(test)]
 mod tests;
 
-pub(crate) const MODEL: &str = "gpt-live-transcribe";
+pub const MODEL: &str = "gpt-live-transcribe";
 pub(crate) const BATCH_MODEL: &str = "gpt-transcribe";
 const NAME: &str = "OpenAI Realtime transcription";
 const SAMPLE_RATE: u32 = 24_000;
@@ -102,7 +102,7 @@ impl AudioConsumer for OpenaiRealtimeASR {
     }
 }
 
-pub(crate) fn endpoint(base_url: &str) -> Result<Url> {
+pub fn endpoint(base_url: &str) -> Result<Url> {
     let base_url = base_url.trim();
     let mut url = Url::parse(if base_url.is_empty() {
         "https://api.openai.com/v1"

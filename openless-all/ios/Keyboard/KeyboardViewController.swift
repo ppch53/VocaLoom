@@ -134,6 +134,9 @@ final class KeyboardViewController: UIInputViewController {
   private let diagnosticLog = DiagnosticLogStore(directory: SharedContainer.directory)
   private let directCapture = KeyboardWebAudioCapture()
   private var directConfiguration: KeyboardDictationConfiguration?
+  private var directPublishStatus: KeyboardDictationPublishStatus?
+  private var readerStatus: KeyboardDictationReaderStatus?
+  private var readerStatusSignature: String?
   private var directMicrophoneGranted = false
   private var directSession: DirectSession?
   private var directTask: Task<Void, Never>?
@@ -782,14 +785,23 @@ final class KeyboardViewController: UIInputViewController {
           return
         }
         do {
-          let credentials = try KeyboardDictationKeychain().load(revision: config.revision)
-          beginDirect(intent: intent, target: target, config: config, credentials: credentials, automatic: automatic)
+          let loaded = try KeyboardDictationKeychain().loadWithLocation(revision: config.revision)
+          recordReaderStatus(configuration: .present, revision: config.revision, detail: nil,
+            credentialLocation: loaded.location, credentialError: nil)
+          beginDirect(intent: intent, target: target, config: config,
+            credentials: loaded.credentials, automatic: automatic)
         } catch {
-          if !automatic { failDirect("键盘无法读取云端凭据，请在 VocaLoom 中刷新配置。", intent: intent) }
+          recordReaderStatus(configuration: .present, revision: config.revision, detail: nil,
+            credentialLocation: nil, credentialError: String(describing: error))
+          if !automatic {
+            failDirect(uiText.keyboardCredentialReadFailure(String(describing: error)), intent: intent)
+          }
         }
       } else if !automatic {
-        failDirect(directConfiguration == nil ? "请先在 VocaLoom 中完成设置。"
-          : "当前云端通道无法在键盘内使用，请检查配置或使用兼容模式。", intent: intent)
+        failDirect(KeyboardDictationReadiness.failureMessage(configuration: directConfiguration,
+          publishStatus: directPublishStatus, readerStatus: readerStatus, intent: intent,
+          microphoneGranted: directMicrophoneGranted, localizer: uiText)
+          ?? "请先在 VocaLoom 中完成设置。", intent: intent)
       }
       return
     }
@@ -1491,13 +1503,45 @@ final class KeyboardViewController: UIInputViewController {
     catch { notice = "无法保存纠正建议，请重试。"; refreshVoice() }
   }
 
+  private func recordReaderStatus(configuration: KeyboardDictationReaderStatus.Configuration,
+    revision: UUID?, detail: String?, credentialLocation: KeyboardCredentialLocation? = nil,
+    credentialError: String? = nil
+  ) {
+    let status = KeyboardDictationReaderStatus(configuration: configuration, revision: revision,
+      detail: detail, credentialLocation: credentialLocation, credentialError: credentialError)
+    readerStatus = status
+    guard status.signature != readerStatusSignature else { return }
+    readerStatusSignature = status.signature
+    try? mailbox?.set(status, for: KeyboardDictationReaderStatus.mailboxKey)
+  }
+
   private func readState() {
     readReturnedHostVoice()
     readInterfacePreferences()
     refreshVocabularyProposals()
+    // A corrupt configuration must not block the snapshot and preferences read.
+    var configurationState = KeyboardDictationReaderStatus.Configuration.absent
+    var configurationError: String?
+    var config: KeyboardDictationConfiguration?
     do {
-      let config = try mailbox?.value(Optional<KeyboardDictationConfiguration>.self,
+      config = try mailbox?.value(Optional<KeyboardDictationConfiguration>.self,
         for: KeyboardDictationConfiguration.mailboxKey) ?? nil
+      configurationState = config == nil ? .absent : .present
+    } catch {
+      configurationState = .decodeFailed
+      configurationError = String(describing: error)
+    }
+    directPublishStatus = try? mailbox?.value(
+      KeyboardDictationPublishStatus.self, for: KeyboardDictationPublishStatus.mailboxKey)
+    // Keep the credential outcome from the last load so routine reads do not
+    // flip the signature (and rewrite the mailbox) after every successful tap.
+    let carryCredentials = readerStatus?.configuration == configurationState
+      && readerStatus?.revision == config?.revision
+    recordReaderStatus(configuration: configurationState, revision: config?.revision,
+      detail: configurationError,
+      credentialLocation: carryCredentials ? readerStatus?.credentialLocation : nil,
+      credentialError: carryCredentials ? readerStatus?.credentialError : nil)
+    do {
       let granted = try mailbox?.value(Bool.self, for: KeyboardDictationConfiguration.microphonePermissionKey) ?? false
       if directConfiguration != config {
         directConfiguration = config

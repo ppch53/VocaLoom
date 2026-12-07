@@ -9,6 +9,7 @@ let package = Package(
         .systemLibrary(name: "CSQLite", pkgConfig: "sqlite3"),
         .target(name: "OpenLessNativeBridge", linkerSettings: [.linkedFramework("Foundation")]),
         .target(name: "OpenLessShared", dependencies: ["CSQLite", "OpenLessNativeBridge"]),
-        .testTarget(name: "OpenLessSharedTests", dependencies: ["OpenLessShared"])
+        .testTarget(name: "OpenLessSharedTests", dependencies: ["OpenLessShared"],
+            resources: [.copy("Fixtures")])
     ]
 )

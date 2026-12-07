@@ -54,6 +54,12 @@ public struct KeyboardCloudDictation: Sendable {
       if asr.format == .volcengine {
         let request = try Self.request(channel: asr, query: credentials.asrQuery, headers: credentials.asrHeaders)
         raw = try await VolcengineKeyboardASR.transcribe(pcm, request: request, dictionary: configuration.dictionary)
+      } else if asr.format == .openAIRealtime {
+        let request = try Self.request(channel: asr, query: credentials.asrQuery, headers: credentials.asrHeaders)
+        let prompt = configuration.dictionary.isEmpty ? nil
+          : String(configuration.dictionary.joined(separator: ", ").prefix(1_024))
+        raw = try await OpenAIRealtimeKeyboardASR.transcribe(pcm, request: request,
+          model: asr.model, prompt: prompt)
       } else {
         let request = try Self.asrRequest(pcm, channel: asr, credentials: credentials,
           dictionary: configuration.dictionary, language: configuration.sourceLanguage)
@@ -240,7 +246,7 @@ public struct KeyboardCloudDictation: Sendable {
     guard let endpoint = url.url else { throw KeyboardCloudFailure.configuration }
     var request = URLRequest(url: endpoint, timeoutInterval: 45)
     request.httpMethod = "POST"
-    if channel.format == .volcengine { request.httpMethod = "GET" }
+    if channel.format == .volcengine || channel.format == .openAIRealtime { request.httpMethod = "GET" }
     let reserved: Set<String> = ["host", "content-length", "transfer-encoding", "connection"]
     for (key, value) in headers {
       guard !key.isEmpty, !reserved.contains(key.lowercased()),
