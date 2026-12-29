@@ -141,6 +141,7 @@ final class KeyboardViewController: UIInputViewController {
   private var directSession: DirectSession?
   private var directTask: Task<Void, Never>?
   private var streamingASR: KeyboardStreamingASR?
+  private var streamingPump: KeyboardStreamingPCMPump?
   private var directLevel: Float = 0
   private var directFallback: KeyboardVoiceIntent?
   private var disappearGrace: Task<Void, Never>?
@@ -879,8 +880,7 @@ final class KeyboardViewController: UIInputViewController {
       self.speak.updateRecordingLevel(level)
     }
     directCapture.onPCM = { [weak self] chunk in
-      guard let self, let streaming = self.streamingASR else { return }
-      Task { await streaming.append(chunk) }
+      self?.streamingPump?.yield(chunk)
     }
     directCapture.onLimit = { [weak self] in
       self?.limitNotice = "已达本次键盘录音时长上限，正在识别已录内容。"
@@ -894,9 +894,12 @@ final class KeyboardViewController: UIInputViewController {
     }
     if let streaming = KeyboardStreamingASR(configuration: config, credentials: credentials) {
       streamingASR = streaming
-      Task { await streaming.start() }
+      let pump = KeyboardStreamingPCMPump(streaming: streaming)
+      streamingPump = pump
+      pump.start()
     } else {
       streamingASR = nil
+      streamingPump = nil
     }
     let limit = KeyboardDictationConfiguration.captureLimitSeconds(for: config.asr?.format)
     directCapture.start(in: view, limitSeconds: limit)
@@ -912,12 +915,13 @@ final class KeyboardViewController: UIInputViewController {
   private func finishDirect() {
     guard let session = directSession, directTask == nil else { return }
     let pcm = directCapture.finish()
-    let streaming = streamingASR
+    let pump = streamingPump
+    streamingPump = nil
     streamingASR = nil
     directCapture.onPCM = nil
     directLevel = 0
     if pcm.isEmpty {
-      Task { await streaming?.cancel() }
+      pump?.cancel()
       failDirect("没有收到录音，请重试。", intent: session.intent)
       return
     }
@@ -931,7 +935,7 @@ final class KeyboardViewController: UIInputViewController {
     let trace = KeyboardCloudDictationTrace()
     directTask = Task { [weak self] in
       do {
-        let streamed = await streaming?.finish()
+        let streamed = await pump?.finish()
         let record = try await KeyboardCloudDictation().process(pcm, configuration: session.configuration,
           credentials: session.credentials, intent: session.intent, cursor: session.cursor,
           id: session.id, createdAt: session.startedAt, clipboard: session.clipboard.map { [$0] } ?? [],
@@ -1050,7 +1054,8 @@ final class KeyboardViewController: UIInputViewController {
     directCapture.onPCM = nil
     directCapture.onLimit = nil; directCapture.onFailure = nil
     directCapture.onInterrupted = nil
-    if let streamingASR { Task { await streamingASR.cancel() } }
+    streamingPump?.cancel()
+    streamingPump = nil
     streamingASR = nil
     directTask?.cancel(); directTask = nil
     directSession = nil; directLevel = 0

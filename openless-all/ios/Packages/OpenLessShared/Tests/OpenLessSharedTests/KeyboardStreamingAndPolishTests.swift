@@ -133,6 +133,192 @@ struct KeyboardStreamingAndPolishTests {
     streamed.append(contentsOf: resampler.push(pcm.suffix(from: 4), finished: true))
     #expect(streamed == OpenAIRealtimeKeyboardASR.resample(pcm))
   }
+
+  @Test func incrementalResamplerKeepsOnlyASlidingWindow() {
+    var resampler = OpenAIRealtimeIncrementalResampler()
+    var streamed = [Int16]()
+    var pcm = Data()
+    for i in 0..<4_000 {
+      let sample = Int16(i % 200)
+      pcm.append(UInt8(truncatingIfNeeded: sample))
+      pcm.append(UInt8(truncatingIfNeeded: sample >> 8))
+      streamed.append(contentsOf: resampler.push(Data(pcm.suffix(2)), finished: false))
+      #expect(resampler.retainedSampleCount <= 4)
+    }
+    streamed.append(contentsOf: resampler.push(Data(), finished: true))
+    #expect(streamed == OpenAIRealtimeKeyboardASR.resample(pcm))
+    #expect(resampler.retainedSampleCount <= 4)
+  }
+
+  @Test func handshakeBuffersEarlyPCMUntilTheSessionIsReady() async throws {
+    let socket = GatedLiveSocket(incoming: [
+      ["type": "session.updated"],
+      ["type": "conversation.item.input_audio_transcription.completed", "transcript": "开头保住"],
+    ])
+    let streaming = try makeOpenAIStreaming(socket: socket)
+    let start = Task { await streaming.start() }
+    try await socket.waitUntilReceiveStarted()
+    let early = patternedPCM(samples: 800, seed: 3)
+    await streaming.append(early)
+    #expect(socket.appendedSampleCount == 0)
+    socket.releaseHandshake()
+    await start.value
+    #expect(await streaming.isReady)
+    let transcript = await streaming.finish()
+    #expect(transcript == "开头保住")
+    #expect(socket.appendedPCM() == padded(OpenAIRealtimeKeyboardASR.resample(early)).flatMap(\.littleEndianBytes))
+  }
+
+  @Test func finishWaitsForHandshakeAndDrainsQueuedPCMInOrder() async throws {
+    let socket = GatedLiveSocket(incoming: [
+      ["type": "session.updated"],
+      ["type": "conversation.item.input_audio_transcription.completed", "transcript": "顺序完整"],
+    ])
+    let streaming = try makeOpenAIStreaming(socket: socket)
+    let pump = KeyboardStreamingPCMPump(streaming: streaming)
+    pump.start()
+    try await socket.waitUntilReceiveStarted()
+    let first = patternedPCM(samples: 640, seed: 1)
+    let second = patternedPCM(samples: 640, seed: 9)
+    pump.yield(first)
+    pump.yield(second)
+    socket.releaseHandshake()
+    let transcript = await pump.finish()
+    #expect(transcript == "顺序完整")
+    var pcm = first
+    pcm.append(second)
+    #expect(socket.appendedPCM() == padded(OpenAIRealtimeKeyboardASR.resample(pcm)).flatMap(\.littleEndianBytes))
+  }
+
+  @Test func finishDuringHandshakeStillUploadsAudioCapturedBeforeReady() async throws {
+    let socket = GatedLiveSocket(incoming: [
+      ["type": "session.updated"],
+      ["type": "conversation.item.input_audio_transcription.completed", "transcript": "收尾"],
+    ])
+    let streaming = try makeOpenAIStreaming(socket: socket)
+    let start = Task { await streaming.start() }
+    try await socket.waitUntilReceiveStarted()
+    let early = patternedPCM(samples: 320, seed: 5)
+    await streaming.append(early)
+    socket.releaseHandshake()
+    let transcript = await streaming.finish()
+    await start.value
+    #expect(transcript == "收尾")
+    #expect(socket.appendedPCM() == padded(OpenAIRealtimeKeyboardASR.resample(early)).flatMap(\.littleEndianBytes))
+  }
+}
+
+private func makeOpenAIStreaming(socket: any KeyboardRealtimeSocket) throws -> KeyboardStreamingASR {
+  let asr = KeyboardDictationChannel(provider: "openai-compatible", model: "gpt-live-transcribe",
+    endpoint: URL(string: "wss://relay.example/v1/realtime")!, format: .openAIRealtime)
+  let raw = KeyboardDictationConfiguration.Style(id: "builtin.raw", mode: "raw", prompt: "")
+  let config = KeyboardDictationConfiguration(revision: UUID(), asr: asr, llm: nil,
+    activeStyleID: raw.id, styles: [raw], dictionary: [], sourceLanguage: "zh")
+  return try #require(KeyboardStreamingASR(configuration: config,
+    credentials: .init(revision: config.revision, asrHeaders: [:], llmHeaders: [:]),
+    openAISocket: socket))
+}
+
+private func patternedPCM(samples: Int, seed: Int16) -> Data {
+  var data = Data()
+  for i in 0..<samples {
+    let sample = Int16(truncatingIfNeeded: Int(seed) * 17 + i)
+    data.append(UInt8(truncatingIfNeeded: sample))
+    data.append(UInt8(truncatingIfNeeded: sample >> 8))
+  }
+  return data
+}
+
+private func padded(_ samples: [Int16]) -> [Int16] {
+  guard samples.count < OpenAIRealtimeKeyboardASR.minimumSamples else { return samples }
+  return samples + [Int16](repeating: 0, count: OpenAIRealtimeKeyboardASR.minimumSamples - samples.count)
+}
+
+private final class GatedLiveSocket: KeyboardRealtimeSocket, @unchecked Sendable {
+  private let lock = NSLock()
+  private var incoming: [[String: Any]]
+  private var sent: [[String: Any]] = []
+  private var receiveStarted = false
+  private var receiveWaiters: [CheckedContinuation<Void, Never>] = []
+  private var handshakeGate: CheckedContinuation<Void, Never>?
+  private var handshakeReleased = false
+
+  init(incoming: [[String: Any]]) { self.incoming = incoming }
+
+  var appendedSampleCount: Int { appendedPCM().count / 2 }
+
+  func appendedPCM() -> [UInt8] {
+    lock.lock()
+    let events = sent
+    lock.unlock()
+    return events.compactMap { event -> [UInt8]? in
+      guard event["type"] as? String == "input_audio_buffer.append",
+        let audio = event["audio"] as? String,
+        let data = Data(base64Encoded: audio) else { return nil }
+      return Array(data)
+    }.flatMap { $0 }
+  }
+
+  func waitUntilReceiveStarted() async throws {
+    await withCheckedContinuation { continuation in
+      lock.lock()
+      if receiveStarted {
+        lock.unlock()
+        continuation.resume()
+      } else {
+        receiveWaiters.append(continuation)
+        lock.unlock()
+      }
+    }
+  }
+
+  func releaseHandshake() {
+    lock.lock()
+    handshakeReleased = true
+    let gate = handshakeGate
+    handshakeGate = nil
+    lock.unlock()
+    gate?.resume()
+  }
+
+  func send(_ text: String) async throws {
+    let event = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] ?? [:]
+    lock.lock()
+    sent.append(event)
+    lock.unlock()
+  }
+
+  func receive() async throws -> String {
+    lock.lock()
+    receiveStarted = true
+    let waiters = receiveWaiters
+    receiveWaiters.removeAll()
+    let shouldWait = !handshakeReleased && incoming.first?["type"] as? String == "session.updated"
+    lock.unlock()
+    for waiter in waiters { waiter.resume() }
+    if shouldWait {
+      await withCheckedContinuation { continuation in
+        lock.lock()
+        if handshakeReleased {
+          lock.unlock()
+          continuation.resume()
+        } else {
+          handshakeGate = continuation
+          lock.unlock()
+        }
+      }
+    }
+    lock.lock()
+    guard !incoming.isEmpty else {
+      lock.unlock()
+      throw KeyboardCloudFailure.network
+    }
+    let event = incoming.removeFirst()
+    lock.unlock()
+    return String(decoding: try JSONSerialization.data(withJSONObject: event), as: UTF8.self)
+  }
+
+  func cancel() {}
 }
 
 private final class ScriptedLiveSocket: KeyboardRealtimeSocket, @unchecked Sendable {
@@ -163,5 +349,32 @@ struct OpenAIRealtimeLiveSessionTests {
     #expect(socket.sent.first?["type"] as? String == "session.update")
     #expect(socket.sent.contains { $0["type"] as? String == "input_audio_buffer.append" })
     #expect(socket.sent.last?["type"] as? String == "input_audio_buffer.commit")
+  }
+
+  @Test func liveSessionPadsOnlyWhenTotalAudioIsShorterThanOneHundredMilliseconds() async throws {
+    let short = ScriptedLiveSocket(incoming: [
+      ["type": "session.updated"],
+      ["type": "conversation.item.input_audio_transcription.completed", "transcript": "短"],
+    ])
+    let shortSession = OpenAIRealtimeLiveSession(socket: short, model: "gpt-live-transcribe", prompt: nil)
+    try await shortSession.start()
+    try await shortSession.append(Data(repeating: 1, count: 2_000))
+    _ = try await shortSession.finish()
+    let shortBytes = short.sent.compactMap { $0["audio"] as? String }.compactMap { Data(base64Encoded: $0)?.count }
+    #expect(shortBytes.reduce(0, +) == OpenAIRealtimeKeyboardASR.minimumSamples * 2)
+
+    let long = ScriptedLiveSocket(incoming: [
+      ["type": "session.updated"],
+      ["type": "conversation.item.input_audio_transcription.completed", "transcript": "长"],
+    ])
+    let longSession = OpenAIRealtimeLiveSession(socket: long, model: "gpt-live-transcribe", prompt: nil)
+    try await longSession.start()
+    // 8 000 samples at 16 kHz -> 12 000 samples at 24 kHz, enough to flush one
+    // half-second chunk and leave a tail shorter than minimumSamples.
+    let pcm = Data(repeating: 2, count: 16_000)
+    try await longSession.append(pcm)
+    _ = try await longSession.finish()
+    let longBytes = long.sent.compactMap { $0["audio"] as? String }.compactMap { Data(base64Encoded: $0)?.count }
+    #expect(longBytes.reduce(0, +) == OpenAIRealtimeKeyboardASR.resample(pcm).count * 2)
   }
 }

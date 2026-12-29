@@ -155,45 +155,71 @@ enum OpenAIRealtimeKeyboardASR {
 }
 
 /// Emits the same 24 kHz samples as `resample` while PCM is still arriving.
-/// Incomplete interpolation windows stay buffered until the next 16 kHz sample
-/// or `finish()`.
+/// Only the interpolation window is retained, so a 300 s session stays O(1)
+/// in keyboard RAM and remains bit-identical to the batch path.
 struct OpenAIRealtimeIncrementalResampler {
-  private var input: [Int16] = []
+  private var window: [Int16] = []
+  private var baseIndex = 0
+  private var inputCount = 0
   private var emitted = 0
 
+  var retainedSampleCount: Int { window.count }
+
   mutating func push(_ pcm: Data, finished: Bool) -> [Int16] {
-    input.append(contentsOf: pcm.chunkedInt16())
-    if finished {
-      let available = OpenAIRealtimeKeyboardASR.resample(samples: input)
-      guard emitted < available.count else { return [] }
-      let slice = Array(available[emitted...])
-      emitted = available.count
-      return slice
-    }
-    return partial()
+    let samples = pcm.chunkedInt16()
+    window.append(contentsOf: samples)
+    inputCount += samples.count
+    return emit(finished: finished)
   }
 
-  private mutating func partial() -> [Int16] {
-    guard !input.isEmpty else { return [] }
+  private mutating func emit(finished: Bool) -> [Int16] {
+    guard inputCount > 0 else { return [] }
     var output = [Int16]()
     var j = emitted
     while true {
       let position = j * OpenAIRealtimeKeyboardASR.inputRate
+      if finished {
+        guard position < inputCount * OpenAIRealtimeKeyboardASR.sessionRate else { break }
+      }
       let index = position / OpenAIRealtimeKeyboardASR.sessionRate
       let remainder = position % OpenAIRealtimeKeyboardASR.sessionRate
-      if remainder == 0 {
-        guard index < input.count else { break }
+      if !finished {
+        if remainder == 0 {
+          guard index < inputCount else { break }
+        } else {
+          guard index + 1 < inputCount else { break }
+        }
       } else {
-        guard index + 1 < input.count else { break }
+        guard index < inputCount else { break }
       }
-      let current = Int32(input[index])
-      let next = index + 1 < input.count ? Int32(input[index + 1]) : current
+      let local = index - baseIndex
+      guard local >= 0, local < window.count else { break }
+      let current = Int32(window[local])
+      let next: Int32
+      if index + 1 < inputCount, local + 1 < window.count {
+        next = Int32(window[local + 1])
+      } else {
+        next = current
+      }
       output.append(Int16(clamping: current + (next - current) * Int32(remainder)
         / Int32(OpenAIRealtimeKeyboardASR.sessionRate)))
       j += 1
     }
     emitted = j
+    trimWindow()
     return output
+  }
+
+  private mutating func trimWindow() {
+    guard inputCount > 0 else { return }
+    let nextIndex = (emitted * OpenAIRealtimeKeyboardASR.inputRate)
+      / OpenAIRealtimeKeyboardASR.sessionRate
+    let keepFrom = min(nextIndex, inputCount - 1)
+    let drop = keepFrom - baseIndex
+    if drop > 0 {
+      window.removeFirst(min(drop, window.count))
+      baseIndex += drop
+    }
   }
 }
 
@@ -224,6 +250,7 @@ actor OpenAIRealtimeLiveSession {
   private let prompt: String?
   private var resampler = OpenAIRealtimeIncrementalResampler()
   private var pending: [Int16] = []
+  private var producedSamples = 0
   private var started = false
   private var closed = false
 
@@ -241,16 +268,21 @@ actor OpenAIRealtimeLiveSession {
 
   func append(_ pcm: Data) async throws {
     guard started, !closed else { return }
-    pending.append(contentsOf: resampler.push(pcm, finished: false))
+    let samples = resampler.push(pcm, finished: false)
+    producedSamples += samples.count
+    pending.append(contentsOf: samples)
     try await flush(force: false)
   }
 
   func finish() async throws -> String {
     guard started, !closed else { throw KeyboardCloudFailure.network }
-    pending.append(contentsOf: resampler.push(Data(), finished: true))
-    if pending.count < OpenAIRealtimeKeyboardASR.minimumSamples {
-      pending.append(contentsOf: [Int16](repeating: 0,
-        count: OpenAIRealtimeKeyboardASR.minimumSamples - pending.count))
+    let tail = resampler.push(Data(), finished: true)
+    producedSamples += tail.count
+    pending.append(contentsOf: tail)
+    if producedSamples < OpenAIRealtimeKeyboardASR.minimumSamples {
+      let pad = OpenAIRealtimeKeyboardASR.minimumSamples - producedSamples
+      pending.append(contentsOf: [Int16](repeating: 0, count: pad))
+      producedSamples += pad
     }
     try await flush(force: true)
     try await OpenAIRealtimeKeyboardASR.send(socket, ["type": "input_audio_buffer.commit"])
