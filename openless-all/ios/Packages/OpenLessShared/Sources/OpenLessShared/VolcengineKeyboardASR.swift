@@ -36,18 +36,7 @@ enum VolcengineKeyboardASR {
   private static func upload(_ pcm: Data, to socket: URLSessionWebSocketTask,
     connectID: String, dictionary: [String]
   ) async throws {
-    var options: [String: Any] = ["model_name": "bigmodel", "enable_itn": true, "enable_punc": true]
-    if !dictionary.isEmpty {
-      let vocabulary = dictionary.prefix(80).map { ["word": $0] }
-      let data = try JSONSerialization.data(withJSONObject: ["hotwords": vocabulary])
-      options["context"] = String(decoding: data, as: UTF8.self)
-    }
-    let payload = try JSONSerialization.data(withJSONObject: [
-      "user": ["uid": connectID],
-      "audio": ["format": "pcm", "rate": 16_000, "bits": 16, "channel": 1, "codec": "raw"],
-      "request": options,
-    ])
-    try await socket.send(.data(frame(payload, type: 0x11, sequence: 1, json: true)))
+    try await socket.send(.data(firstFrame(connectID: connectID, dictionary: dictionary)))
     var offset = pcm.startIndex
     var sequence: Int32 = 2
     while offset < pcm.endIndex {
@@ -68,7 +57,7 @@ enum VolcengineKeyboardASR {
     return data
   }
 
-  private static func receive(_ socket: URLSessionWebSocketTask) async throws -> String {
+  static func receive(_ socket: URLSessionWebSocketTask) async throws -> String {
     var latest = ""
     while true {
       try Task.checkCancellation()
@@ -78,6 +67,21 @@ enum VolcengineKeyboardASR {
       if !result.text.isEmpty { latest = result.text }
       if result.final { return latest }
     }
+  }
+
+  static func firstFrame(connectID: String, dictionary: [String]) throws -> Data {
+    var options: [String: Any] = ["model_name": "bigmodel", "enable_itn": true, "enable_punc": true]
+    if !dictionary.isEmpty {
+      let vocabulary = dictionary.prefix(80).map { ["word": $0] }
+      let data = try JSONSerialization.data(withJSONObject: ["hotwords": vocabulary])
+      options["context"] = String(decoding: data, as: UTF8.self)
+    }
+    let payload = try JSONSerialization.data(withJSONObject: [
+      "user": ["uid": connectID],
+      "audio": ["format": "pcm", "rate": 16_000, "bits": 16, "channel": 1, "codec": "raw"],
+      "request": options,
+    ])
+    return frame(payload, type: 0x11, sequence: 1, json: true)
   }
 
   static func parse(_ data: Data) throws -> (text: String, final: Bool)? {
@@ -98,5 +102,75 @@ enum VolcengineKeyboardASR {
     let object = try JSONSerialization.jsonObject(with: data[payload..<(payload + size)]) as? [String: Any]
     let result = object?["result"] as? [String: Any] ?? (object?["result"] as? [[String: Any]])?.first
     return (result?["text"] as? String ?? "", flags & 2 == 2)
+  }
+}
+
+/// Live Volcengine session: the WebSocket opens with capture, 200 ms frames go
+/// out while the user is speaking, and the final flag is sent on stop.
+actor VolcengineLiveSession {
+  static let chunkBytes = 6_400
+
+  private let socket: URLSessionWebSocketTask
+  private let connectID: String
+  private let dictionary: [String]
+  private var pending = Data()
+  private var sequence: Int32 = 2
+  private var started = false
+  private var closed = false
+  private var recognized: Task<String, Error>?
+  private var deadline: Task<Void, Never>?
+
+  init(socket: URLSessionWebSocketTask, connectID: String, dictionary: [String]) {
+    self.socket = socket
+    self.connectID = connectID
+    self.dictionary = dictionary
+  }
+
+  func start() async throws {
+    socket.maximumMessageSize = 384 * 1024
+    socket.resume()
+    deadline = Task {
+      let limit = KeyboardDictationConfiguration.streamingRecordingLimit + 45
+      do { try await Task.sleep(for: .seconds(limit)) } catch { return }
+      socket.cancel(with: .goingAway, reason: nil)
+    }
+    recognized = Task { try await VolcengineKeyboardASR.receive(socket) }
+    try await socket.send(.data(VolcengineKeyboardASR.firstFrame(connectID: connectID, dictionary: dictionary)))
+    started = true
+  }
+
+  func append(_ pcm: Data) async throws {
+    guard started, !closed else { return }
+    pending.append(pcm)
+    while pending.count >= Self.chunkBytes {
+      let chunk = pending.prefix(Self.chunkBytes)
+      pending.removeFirst(Self.chunkBytes)
+      try await socket.send(.data(VolcengineKeyboardASR.frame(Data(chunk), type: 0x21, sequence: sequence)))
+      sequence += 1
+    }
+  }
+
+  func finish() async throws -> String {
+    guard started, !closed else { throw KeyboardCloudFailure.network }
+    if !pending.isEmpty {
+      try await socket.send(.data(VolcengineKeyboardASR.frame(pending, type: 0x21, sequence: sequence)))
+      sequence += 1
+      pending.removeAll()
+    }
+    try await socket.send(.data(VolcengineKeyboardASR.frame(Data(), type: 0x23, sequence: -sequence)))
+    closed = true
+    defer {
+      deadline?.cancel()
+      socket.cancel(with: .normalClosure, reason: nil)
+    }
+    guard let recognized else { throw KeyboardCloudFailure.network }
+    return try await recognized.value
+  }
+
+  func cancel() {
+    closed = true
+    recognized?.cancel()
+    deadline?.cancel()
+    socket.cancel(with: .goingAway, reason: nil)
   }
 }

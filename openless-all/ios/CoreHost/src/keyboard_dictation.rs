@@ -489,7 +489,8 @@ impl Host {
                 "asr": asr, "llm": llm, "activeStyleID": active_style, "styles": styles,
                 "asrUnavailableReason": asr_reason, "llmUnavailableReason": llm_reason,
                 "dictionary": dictionary, "sourceLanguage": language, "translationTarget":translation["targetLanguage"],
-                "developerMode": self.developer_mode },
+                "developerMode": self.developer_mode,
+                "polishSkipMaxChars": prefs.polish_skip_max_chars },
             "credentials": { "revision": revision, "asrHeaders": asr_headers, "llmHeaders": llm_headers,
                 "asrQuery": asr_query, "llmQuery": llm_query }
         }))
@@ -511,7 +512,7 @@ impl Host {
             || item.final_text.len() > 128 * 1024
             || item.style_pack_id.is_empty()
             || item.style_pack_id.len() > 128
-            || !(1..=90_000).contains(&item.duration_ms)
+            || !(1..=300_000).contains(&item.duration_ms)
         {
             return Err(error(
                 BackendErrorCode::InvalidArgument,

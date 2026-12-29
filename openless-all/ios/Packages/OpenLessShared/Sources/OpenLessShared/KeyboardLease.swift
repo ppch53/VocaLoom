@@ -19,7 +19,12 @@ public struct KeyboardLease: Sendable {
     lastSeen = now
     return true
   }
+  /// Brief keyboard suspension (notification shade, IME switch animation) used
+  /// to expire at 4 s and cancel an otherwise healthy main-app recording. Twelve
+  /// seconds still reaps a keyboard that disappeared for good.
+  public static let timeout: TimeInterval = 12
+
   public func expired(at now: Date = Date()) -> Bool {
-    now.timeIntervalSince(lastSeen) > 4 || now.timeIntervalSince(lastSeen) < -2
+    now.timeIntervalSince(lastSeen) > Self.timeout || now.timeIntervalSince(lastSeen) < -2
   }
 }

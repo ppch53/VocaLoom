@@ -21,6 +21,7 @@
       "temperature": 0.3499999940395355
     },
     "llmUnavailableReason": null,
+    "polishSkipMaxChars": 0,
     "revision": "00000000-0000-4000-8000-000000000000",
     "sourceLanguage": "简体中文",
     "styles": [
