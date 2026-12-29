@@ -421,20 +421,21 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
         panelFootprint = footprint()
         val content = SwipePanel().apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(voiceDp(14), voiceDp(8), voiceDp(14), voiceDp(10))
+            setPadding(voiceDp(16), voiceDp(10), voiceDp(16), voiceDp(12))
             setBackgroundColor(voiceTone(0xffeff1f7, 0xff151823))
-            addView(buildTopBar(), LayoutParams(MATCH, voiceDp(42)))
+            addView(buildTopBar(), LayoutParams(MATCH, voiceDp(48)))
             addView(buildVoiceControls(), LayoutParams(MATCH, 0, 1f))
-            addView(buildBottomBar(), LayoutParams(MATCH, voiceDp(46)))
+            addView(buildBottomBar(), LayoutParams(MATCH, voiceDp(52)))
         }
         excludeFromSystemGestures(content)
         val raise = voiceDp(raiseHeightDp(this))
         val bottomSpace = View(this)
+        val seededInset = voiceNavigationBottom(window?.window?.decorView?.rootWindowInsets)
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(voiceTone(0xffeff1f7, 0xff151823))
             addView(content, LayoutParams(MATCH, voiceDp(panelHeightDp(this@OpenLessImeService))))
-            addView(bottomSpace, LayoutParams(MATCH, raise + voiceNavigationBottom(null)))
+            addView(bottomSpace, LayoutParams(MATCH, raise + seededInset))
             setOnApplyWindowInsetsListener { _, insets ->
                 val height = raise + voiceNavigationBottom(insets)
                 if (bottomSpace.layoutParams.height != height) bottomSpace.layoutParams = LayoutParams(MATCH, height)
@@ -454,41 +455,47 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
                 launch(Intent(this@OpenLessImeService, OpenLessKeyboardSettingsActivity::class.java))
                 true
             }
-            addView(BrandMark(), LayoutParams(voiceDp(27), voiceDp(23)))
+            addView(BrandMark(), LayoutParams(voiceDp(28), voiceDp(24)))
             addView(label("VocaLoom", 17f, voiceInk).apply { setTypeface(typeface, Typeface.BOLD) },
-                LayoutParams(WRAP, MATCH).apply { marginStart = voiceDp(6) })
+                LayoutParams(WRAP, MATCH).apply { marginStart = voiceDp(8) })
             linkDot = View(context).also {
-                addView(it, LayoutParams(voiceDp(7), voiceDp(7)).apply { marginStart = voiceDp(8) })
+                addView(it, LayoutParams(voiceDp(8), voiceDp(8)).apply { marginStart = voiceDp(8) })
             }
         }
         brand = brandRow
         addView(brandRow, LayoutParams(0, MATCH, 1f))
         addView(row().apply {
-            background = voiceShape(voiceTone(0xffe0e4f0, 0xff292f40), 19)
+            background = voiceShape(voiceTone(0xffe0e4f0, 0xff292f40), 22)
             setPadding(voiceDp(3), voiceDp(3), voiceDp(3), voiceDp(3))
             addView(FrameLayout(context).apply {
-                background = voiceShape(tile, 16)
+                background = voiceShape(tile, 18)
                 isSelected = true
                 contentDescription = voiceUi("当前为语音键盘", "Voice keyboard selected")
-                addView(BrandMark(), FrameLayout.LayoutParams(voiceDp(19), voiceDp(17), Gravity.CENTER))
-            }, LayoutParams(voiceDp(34), MATCH))
+                addView(BrandMark(), FrameLayout.LayoutParams(voiceDp(20), voiceDp(18), Gravity.CENTER))
+            }, LayoutParams(voiceDp(48), MATCH))
             addView(key(voiceUi("键盘", "Keyboard"), voiceUi("切换到打字键盘", "Switch to typing keyboard"),
                 ::switchToTypingKeyboard).apply {
                 textSize = 13f
-                setPadding(voiceDp(8), 0, voiceDp(8), 0)
-                background = touchBackground(Color.TRANSPARENT, 16)
+                minWidth = voiceDp(56)
+                setPadding(voiceDp(12), 0, voiceDp(12), 0)
+                background = touchBackground(Color.TRANSPARENT, 18)
             }, LayoutParams(WRAP, MATCH))
-        }, LayoutParams(WRAP, voiceDp(36)))
+        }, LayoutParams(WRAP, voiceDp(48)))
     }
 
     private fun buildVoiceControls(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        addView(label("", 13f, voiceMuted).apply { minHeight = voiceDp(28) }.also { status = it }, LayoutParams(MATCH, WRAP))
+        gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        addView(View(this@OpenLessImeService), LayoutParams(MATCH, 0, 1f))
+        addView(label("", 13.5f, voiceMuted).apply {
+            minHeight = voiceDp(28)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }.also { status = it }, LayoutParams(MATCH, WRAP).apply { bottomMargin = voiceDp(10) })
         addView(row().apply {
             gravity = Gravity.CENTER
             addView(key("✕", voiceUi("取消录音", "Cancel recording")) { haptic(); cancelImeSession() }
-                .also { cancel = it }, LayoutParams(voiceDp(46), voiceDp(46)))
+                .also { cancel = it }, LayoutParams(voiceDp(48), voiceDp(48)))
             addView(FrameLayout(context).apply {
                 mic = VoiceKey().apply {
                     setOnClickListener {
@@ -496,30 +503,35 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
                         if (phase == Phase.Recording) stopDictation() else startDictation()
                     }
                 }.also { addView(it, FrameLayout.LayoutParams(WRAP, MATCH, Gravity.CENTER)) }
-            }, LayoutParams(0, voiceDp(62), 1f).apply { marginStart = voiceDp(10); marginEnd = voiceDp(10) })
-            addView(deleteKey(), LayoutParams(voiceDp(46), voiceDp(46)))
-        }, LayoutParams(MATCH, voiceDp(62)))
+            }, LayoutParams(0, voiceDp(68), 1f).apply { marginStart = voiceDp(12); marginEnd = voiceDp(12) })
+            addView(deleteKey(), LayoutParams(voiceDp(48), voiceDp(48)))
+        }, LayoutParams(MATCH, voiceDp(68)).apply { bottomMargin = voiceDp(8) })
     }
 
     private fun buildBottomBar(): View = row().apply {
         addView(key("✎", voiceUi("切换润色风格", "Change polish style")) {
             haptic()
             runCatching { OpenLessNative.nativeSwitchStylePack() }
-        }, LayoutParams(voiceDp(46), MATCH))
+        }, LayoutParams(voiceDp(48), MATCH))
         addView(key("", null, ::performEditorAction).apply {
             textSize = 16f
             setTypeface(typeface, Typeface.BOLD)
-            background = touchBackground(voiceTone(0xffffffff, 0xff30384d), 20)
+            background = touchBackground(voiceTone(0xffffffff, 0xff30384d), 22)
         }.also { editorAction = it }, LayoutParams(0, MATCH, 1f).apply { marginStart = voiceDp(10); marginEnd = voiceDp(10) })
-        addView(key("🌐", voiceUi("切换键盘", "Switch keyboard"), ::switchToTypingKeyboard), LayoutParams(voiceDp(46), MATCH))
+        addView(key("🌐", voiceUi("切换键盘", "Switch keyboard"), ::switchToTypingKeyboard), LayoutParams(voiceDp(48), MATCH))
     }
 
     private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
 
-    private fun label(value: String, size: Float, color: Int) = voiceLabel(value, size, color).apply { gravity = Gravity.CENTER }
+    private fun label(value: String, size: Float, color: Int) = voiceLabel(value, size, color).apply {
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+    }
     private fun key(value: String, description: String?, action: () -> Unit) = label(value, 20f, voiceInk).apply {
-        background = touchBackground(tile, 23)
+        background = touchBackground(tile, 22)
         contentDescription = description
+        minHeight = voiceDp(48)
+        minWidth = voiceDp(48)
         setOnClickListener { action() }
     }
 
@@ -583,7 +595,7 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
             set(value) { field = value; invalidate() }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            setMeasuredDimension(resolveSize(voiceDp(168), widthMeasureSpec), resolveSize(voiceDp(62), heightMeasureSpec))
+            setMeasuredDimension(resolveSize(voiceDp(176), widthMeasureSpec), resolveSize(voiceDp(68), heightMeasureSpec))
         }
 
         fun update(next: Phase) {
@@ -591,7 +603,7 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
             currentPhase = next
             level = 0f
             background = touchBackground(
-                if (next == Phase.Recording) voiceTone(0xff087457, 0xff116f57) else voiceTone(0xff202c48, 0xff394665), 28,
+                if (next == Phase.Recording) voiceTone(0xff087457, 0xff116f57) else voiceTone(0xff202c48, 0xff394665), 32,
             )
         }
 
@@ -633,7 +645,7 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
         internal const val PREFS = "openless_ime_ui"
         const val PREF_KEYBOARD_HEIGHT_DP = "keyboard_height_dp"
         const val DEFAULT_KEYBOARD_HEIGHT_DP = 300
-        const val MIN_KEYBOARD_HEIGHT_DP = 220
+        const val MIN_KEYBOARD_HEIGHT_DP = 248
         const val MAX_KEYBOARD_HEIGHT_DP = 380
         const val PREF_KEYBOARD_RAISE_DP = "keyboard_raise_dp"
         const val DEFAULT_KEYBOARD_RAISE_DP = 0

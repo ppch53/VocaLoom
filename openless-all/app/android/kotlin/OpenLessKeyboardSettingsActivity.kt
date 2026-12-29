@@ -132,6 +132,18 @@ class OpenLessKeyboardSettingsActivity : Activity() {
                     insets
                 }
                 requestApplyInsets()
+            } else {
+                @Suppress("DEPRECATION")
+                setOnApplyWindowInsetsListener { view, insets ->
+                    view.setPadding(
+                        insets.systemWindowInsetLeft,
+                        insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight,
+                        insets.systemWindowInsetBottom,
+                    )
+                    insets
+                }
+                requestApplyInsets()
             }
         })
     }
@@ -141,7 +153,7 @@ class OpenLessKeyboardSettingsActivity : Activity() {
             text = title
             textSize = 15f
             setTextColor(voiceInk)
-            minHeight = voiceDp(46)
+            minHeight = voiceDp(48)
             switchPadding = voiceDp(12)
             isChecked = value
             setOnCheckedChangeListener { _, checked ->
@@ -179,7 +191,7 @@ class OpenLessKeyboardSettingsActivity : Activity() {
                     if (fromUser && !dragging) write { putInt(key, next) }
                 }
             })
-        }, LinearLayout.LayoutParams(MATCH, voiceDp(46)))
+        }, LinearLayout.LayoutParams(MATCH, voiceDp(48)))
     }
 
     private fun LinearLayout.link(title: String, action: () -> Unit) {

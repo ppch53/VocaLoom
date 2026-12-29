@@ -125,22 +125,28 @@ export function SettingsModal({
   const mac = isMacDesktop(os, platform);
   const androidCopy = android ? androidSettingsCopy(i18n.resolvedLanguage) : undefined;
   const title = (id: SettingsSectionId) =>
-    mac ? macSettingsCopy(t, id).title
-      : id === 'advanced' && androidCopy ? androidCopy.advancedTitle : t(`modal.sections.${id}`);
+    mac
+      ? macSettingsCopy(t, id).title
+      : id === 'advanced' && androidCopy
+        ? androidCopy.advancedTitle
+        : t(`modal.sections.${id}`);
   const description = (id: SettingsSectionId) =>
-    mac ? macSettingsCopy(t, id).description
-      : androidCopy && id !== 'shortcuts' ? androidCopy.androidDescriptions[id] : t(`modal.descriptions.${id}`);
+    mac
+      ? macSettingsCopy(t, id).description
+      : androidCopy && id !== 'shortcuts'
+        ? androidCopy.androidDescriptions[id]
+        : t(`modal.descriptions.${id}`);
   const supportsShortcuts = platformCaps?.supportsDesktopHotkey ?? os !== 'android';
-  const sections = visibleSettingsSections(supportsShortcuts, platform).map(
-    (item) => ({
-      ...item,
-      title: title(item.id),
-      description: description(item.id),
-      keywords: mac ? macSettingsCopy(t, item.id).keywords : androidCopy && item.id !== 'shortcuts'
+  const sections = visibleSettingsSections(supportsShortcuts, platform).map((item) => ({
+    ...item,
+    title: title(item.id),
+    description: description(item.id),
+    keywords: mac
+      ? macSettingsCopy(t, item.id).keywords
+      : androidCopy && item.id !== 'shortcuts'
         ? androidCopy.androidSearchKeywords[item.id]
         : t(`modal.searchKeywords.${item.id}`),
-    }),
-  );
+  }));
   const searching = query.trim().length > 0;
   const results = searchSettingsSections(sections, query);
   const testingFeaturesEnabled = prefs?.testingFeaturesEnabled === true;
@@ -298,7 +304,9 @@ export function SettingsModal({
           channelCloseRef.current?.();
           setQuery(event.target.value);
         }}
-        placeholder={mac ? macSettingsSearchPlaceholder(i18n.resolvedLanguage) : t('modal.searchPlaceholder')}
+        placeholder={
+          mac ? macSettingsSearchPlaceholder(i18n.resolvedLanguage) : t('modal.searchPlaceholder')
+        }
         aria-label={t('modal.searchPlaceholder')}
         style={{
           width: '100%',
@@ -315,6 +323,7 @@ export function SettingsModal({
         <button
           type="button"
           aria-label={t('modal.clearSearch')}
+          className="ol-settings-search-clear"
           onClick={() => {
             setQuery('');
             searchRef.current?.focus();
@@ -391,6 +400,7 @@ export function SettingsModal({
               <button
                 ref={closeRef}
                 type="button"
+                className="ol-settings-icon-btn"
                 onClick={closeSettings}
                 aria-label={t('common.close')}
                 style={{ ...iconButtonStyle, order: 1 }}
@@ -467,7 +477,10 @@ export function SettingsModal({
                     >
                       {!mobile && <Icon name={item.icon} size={16} />}
                       <span
-                        style={{ minWidth: 0, overflowWrap: mobile && !android ? undefined : 'anywhere' }}
+                        style={{
+                          minWidth: 0,
+                          overflowWrap: mobile && !android ? undefined : 'anywhere',
+                        }}
                       >
                         {item.title}
                       </span>
@@ -729,17 +742,21 @@ export function SettingsModal({
           </div>
         </div>
       </div>
-      {!mac && <ExperimentalAsrGuidance
-        controller={experimentalAsr}
-        onOpenAsr={openExperimentalAsrChannels}
-      />}
+      {!mac && (
+        <ExperimentalAsrGuidance
+          controller={experimentalAsr}
+          onOpenAsr={openExperimentalAsrChannels}
+        />
+      )}
     </ProviderLeaveContext.Provider>
   );
 }
 
 function HelpLinks({ vocaloom }: { vocaloom: boolean }) {
   const { t } = useTranslation();
-  const repo = vocaloom ? 'https://github.com/ppch53/VocaLoom' : 'https://github.com/Open-Less/openless';
+  const repo = vocaloom
+    ? 'https://github.com/ppch53/VocaLoom'
+    : 'https://github.com/Open-Less/openless';
   return (
     <div
       style={{

@@ -905,6 +905,7 @@ export function Style({ platform }: { platform?: PlatformKind } = {}) {
                   onClick={() => void handleActivate(rawPack)}
                   disabled={rawPack.active || busy === 'activating'}
                   title={getStylePackPresentation(rawPack, t).name}
+                  className="ol-style-raw-pack"
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1015,6 +1016,7 @@ export function Style({ platform }: { platform?: PlatformKind } = {}) {
                       cursor: 'default',
                       minHeight: 204,
                     }}
+                    className="ol-style-pack-card"
                   >
                     <div
                       style={{
@@ -1309,7 +1311,10 @@ export function Style({ platform }: { platform?: PlatformKind } = {}) {
                   borderRadius: mobile ? 0 : 'var(--ol-dialog-radius)',
                 }}
               >
-                <div style={{ padding: 18, borderBottom: '0.5px solid var(--ol-line)' }}>
+                <div
+                  className="ol-style-editor-header"
+                  style={{ padding: 18, borderBottom: '0.5px solid var(--ol-line)' }}
+                >
                   <div
                     style={{
                       display: 'flex',
@@ -1344,6 +1349,7 @@ export function Style({ platform }: { platform?: PlatformKind } = {}) {
                     <button
                       type="button"
                       onClick={closeEditor}
+                      className="ol-style-editor-close"
                       aria-label={t('style.pack.closeEditor')}
                       style={{
                         width: 28,
@@ -1371,7 +1377,7 @@ export function Style({ platform }: { platform?: PlatformKind } = {}) {
                   </div>
                 ) : (
                   <div
-                    className="ol-thinscroll"
+                    className="ol-thinscroll ol-style-editor-body"
                     style={{
                       overflow: 'auto',
                       padding: 18,

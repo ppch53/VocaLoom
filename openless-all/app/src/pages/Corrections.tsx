@@ -309,6 +309,7 @@ function CorrectionRuleChip({ rule, onToggle, onRemove }: CorrectionRuleChipProp
       )}
       <button
         onClick={onRemove}
+        className="ol-correction-chip-remove"
         aria-label={t('vocab.corrections.removeAria')}
         style={{
           width: 18,

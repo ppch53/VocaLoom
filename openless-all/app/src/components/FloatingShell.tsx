@@ -326,6 +326,7 @@ function FloatingShellBody({
             title={mobileTitle}
             onOpenSettings={android ? undefined : () => openSettings()}
             settingsActive={settingsOpen}
+            android={android}
           />
         </div>
       )}
@@ -334,6 +335,7 @@ function FloatingShellBody({
       <div
         ref={shellRef}
         data-ol-android-pages={android || undefined}
+        data-ol-page={android ? displayTab : undefined}
         data-ol-settings-open={settingsOpen ? 'true' : undefined}
         className="ol-app-shell-bg ol-shell-depth"
         style={{
@@ -476,27 +478,29 @@ function FloatingShellBody({
                             padding: '1px 0 2px',
                           }}
                         >
-                          {node.children.filter((child) => !mac || child.id !== 'quickNote').map((child) => {
-                            const active = !settingsOpen && currentTab === child.id;
-                            return (
-                              <button
-                                key={child.id}
-                                onClick={() => setCurrentTab(child.id)}
-                                onPointerEnter={() => preloadPage(child.id)}
-                                onFocus={() => preloadPage(child.id)}
-                                aria-current={active ? 'page' : undefined}
-                                className={
-                                  active
-                                    ? 'ol-nav-btn ol-nav-subitem ol-nav-btn-active'
-                                    : 'ol-nav-btn ol-nav-subitem'
-                                }
-                                tabIndex={expanded ? 0 : -1}
-                                style={{ ...navBtnStyle, paddingLeft: 30 }}
-                              >
-                                <span style={{ flex: 1 }}>{t(subItemLabelKey(child.id))}</span>
-                              </button>
-                            );
-                          })}
+                          {node.children
+                            .filter((child) => !mac || child.id !== 'quickNote')
+                            .map((child) => {
+                              const active = !settingsOpen && currentTab === child.id;
+                              return (
+                                <button
+                                  key={child.id}
+                                  onClick={() => setCurrentTab(child.id)}
+                                  onPointerEnter={() => preloadPage(child.id)}
+                                  onFocus={() => preloadPage(child.id)}
+                                  aria-current={active ? 'page' : undefined}
+                                  className={
+                                    active
+                                      ? 'ol-nav-btn ol-nav-subitem ol-nav-btn-active'
+                                      : 'ol-nav-btn ol-nav-subitem'
+                                  }
+                                  tabIndex={expanded ? 0 : -1}
+                                  style={{ ...navBtnStyle, paddingLeft: 30 }}
+                                >
+                                  <span style={{ flex: 1 }}>{t(subItemLabelKey(child.id))}</span>
+                                </button>
+                              );
+                            })}
                         </div>
                       </div>
                     </div>
@@ -580,12 +584,12 @@ function FloatingShellBody({
                 // flex; other pages keep the thin scrollbar.
                 overflow: 'auto',
                 padding: android
-                  ? '14px 14px calc(24px + env(safe-area-inset-bottom, 0px) + 56px)'
+                  ? '12px 14px var(--ol-android-tabbar-clearance)'
                   : mobile
-                  ? '16px 16px calc(16px + env(safe-area-inset-bottom, 0px) + 56px)'
-                  : displayTab === 'overview'
-                    ? `${os === 'mac' ? 80 : 56}px 28px 24px`
-                    : `${os === 'mac' ? 80 : 56}px 28px 32px`,
+                    ? '16px 16px calc(16px + env(safe-area-inset-bottom, 0px) + 56px)'
+                    : displayTab === 'overview'
+                      ? `${os === 'mac' ? 80 : 56}px 28px 24px`
+                      : `${os === 'mac' ? 80 : 56}px 28px 32px`,
                 // position:relative lets the page's "saved" toast anchor at absolute
                 // top:16 right:16 to this console card's corner instead of stretching
                 // across the page header as a full-width banner.
@@ -791,14 +795,17 @@ function MobileTopBar({
   title,
   onOpenSettings,
   settingsActive,
+  android = false,
 }: {
   title: string;
   onOpenSettings?: () => void;
   settingsActive: boolean;
+  android?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <header
+      className={android ? 'ol-android-topbar' : undefined}
       style={{
         flexShrink: 0,
         display: 'flex',
@@ -888,6 +895,7 @@ function MobileBottomNav({
 
   return (
     <nav
+      className={platform === 'android' ? 'ol-android-tabbar' : undefined}
       style={{
         position: 'absolute',
         left: 0,
@@ -920,7 +928,7 @@ function MobileBottomNav({
             <Icon name={tab.icon} size={18} />
             <span
               style={{
-                fontSize: 10.5,
+                fontSize: platform === 'android' ? 11 : 10.5,
                 fontWeight: active
                   ? 'var(--ol-font-weight-semibold)'
                   : 'var(--ol-font-weight-medium)',
@@ -939,7 +947,7 @@ function MobileBottomNav({
           style={androidNavBtnStyle}
         >
           <Icon name="settings" size={18} />
-          <span style={{ fontSize: 10.5, fontWeight: 'var(--ol-font-weight-medium)' }}>
+          <span style={{ fontSize: 11, fontWeight: 'var(--ol-font-weight-medium)' }}>
             {t('shell.footer.settings')}
           </span>
         </button>
@@ -1003,7 +1011,12 @@ const mobileNavBtnStyle: CSSProperties = {
   cursor: 'default',
 };
 
-const androidNavBtnStyle: CSSProperties = { ...mobileNavBtnStyle, minHeight: 44, paddingInline: 2 };
+const androidNavBtnStyle: CSSProperties = {
+  ...mobileNavBtnStyle,
+  minHeight: 48,
+  paddingInline: 2,
+  gap: 3,
+};
 
 /** Base style for sidebar nav buttons (shared by flat items / group titles / children; children override paddingLeft).
  * Layout only: colour, background and cursor come from the .ol-sidebar-surface rules. */
@@ -1040,6 +1053,7 @@ function ProviderSetupPrompt({
   return (
     <div
       ref={overlayRef}
+      className="ol-provider-setup-overlay"
       style={{
         position: 'absolute',
         inset: 0,
@@ -1056,8 +1070,10 @@ function ProviderSetupPrompt({
     >
       <div
         ref={cardRef}
+        className="ol-provider-setup-card"
         style={{
           width: 360,
+          maxWidth: '100%',
           borderRadius: 'var(--ol-dialog-radius)',
           background: 'var(--ol-surface)',
           border: '1px solid var(--ol-dialog-border)',

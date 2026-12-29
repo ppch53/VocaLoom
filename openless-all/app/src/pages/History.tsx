@@ -487,6 +487,7 @@ export function History({ quickNotesOnly = false }: { quickNotesOnly?: boolean }
                 }}
               >
                 <div
+                  className="ol-history-search"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -566,17 +567,17 @@ export function History({ quickNotesOnly = false }: { quickNotesOnly?: boolean }
                       : os === 'android'
                         ? androidSetupCopy(locale).historyEmpty
                         : t('history.empty', {
-                          trigger: prefs
-                            ? formatComboLabel(
-                                (quickNotesOnly
-                                  ? prefs.quickNoteHotkey
-                                  : prefs.dictationHotkey) ?? {
-                                  primary: '',
-                                  modifiers: [],
-                                },
-                              )
-                            : '',
-                        })}
+                            trigger: prefs
+                              ? formatComboLabel(
+                                  (quickNotesOnly
+                                    ? prefs.quickNoteHotkey
+                                    : prefs.dictationHotkey) ?? {
+                                    primary: '',
+                                    modifiers: [],
+                                  },
+                                )
+                              : '',
+                          })}
                   </div>
                 )}
                 {!loadError &&
@@ -777,6 +778,7 @@ export function History({ quickNotesOnly = false }: { quickNotesOnly?: boolean }
                   Insertion is a foreground-delivery detail and is not shown in the note content
                   area. */}
                 <div
+                  className="ol-history-pipeline"
                   style={{
                     marginBottom: 16,
                     paddingBottom: 14,
@@ -1065,6 +1067,7 @@ function HistoryActionMenu({
         ariaExpanded={open}
         onClick={() => setOpen((visible) => !visible)}
         style={{ width: 36, justifyContent: 'center', padding: '7px 8px' }}
+        className="ol-history-action-trigger"
       />
       {open && (
         <div
@@ -1176,6 +1179,7 @@ function HistoryActionMenuItem({
       role="menuitem"
       disabled={disabled}
       onClick={onClick}
+      className="ol-history-action-item"
       style={{
         width: '100%',
         display: 'flex',

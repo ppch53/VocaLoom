@@ -146,8 +146,12 @@ function AndroidOnboarding({ onComplete }: OnboardingProps) {
             <div style={{ fontSize: 12, color: 'var(--ol-ink-4)', marginBottom: 4 }}>
               {t('onboarding.androidStepCounter', { current: stepIndex + 1, total: steps.length })}
             </div>
-            <h1 tabIndex={-1} ref={focusStep}
-              key={current.id} style={{ fontSize: 21, lineHeight: 1.25, margin: 0 }}>
+            <h1
+              tabIndex={-1}
+              ref={focusStep}
+              key={current.id}
+              style={{ fontSize: 21, lineHeight: 1.25, margin: 0 }}
+            >
               {current.title}
             </h1>
             <div
@@ -173,7 +177,11 @@ function AndroidOnboarding({ onComplete }: OnboardingProps) {
             {t('onboarding.androidBack')}
           </button>
           <button type="button" onClick={goNext} style={primaryButtonStyle}>
-            {isLast ? t('onboarding.androidFinish') : current.id === 'shizuku' ? copy.nextOptional : t('onboarding.androidNext')}
+            {isLast
+              ? t('onboarding.androidFinish')
+              : current.id === 'shizuku'
+                ? copy.nextOptional
+                : t('onboarding.androidNext')}
           </button>
         </div>
 
@@ -203,7 +211,11 @@ function AndroidStepContent({ step }: { step: AndroidStepId }) {
     return <AndroidKeyboardStep />;
   }
   if (step === 'shizuku') {
-    return <AndroidStepCard><AndroidPermissionsPanel mode="shizuku" /></AndroidStepCard>;
+    return (
+      <AndroidStepCard>
+        <AndroidPermissionsPanel mode="shizuku" />
+      </AndroidStepCard>
+    );
   }
   return <AndroidServicesStep />;
 }
@@ -213,10 +225,14 @@ function AndroidKeyboardStep() {
   const [failed, setFailed] = useState(false);
   return (
     <AndroidStepCard>
-      <button type="button" style={primaryButtonStyle} onClick={() => {
-        setFailed(false);
-        void openAndroidKeyboardSettings(true).catch(() => setFailed(true));
-      }}>
+      <button
+        type="button"
+        style={primaryButtonStyle}
+        onClick={() => {
+          setFailed(false);
+          void openAndroidKeyboardSettings(true).catch(() => setFailed(true));
+        }}
+      >
         {androidSetupCopy(i18n.resolvedLanguage).manageKeyboard}
       </button>
       <AndroidVoiceKeyboardSettings />
@@ -237,7 +253,10 @@ function AndroidServicesStep() {
     setBusy(true);
     try {
       const mode = next === 'omni' ? 'multimodal' : 'traditional';
-      if (prefs?.pipelineMode !== mode || (mode === 'multimodal' && !prefs.multimodalPipelineEnabled)) {
+      if (
+        prefs?.pipelineMode !== mode ||
+        (mode === 'multimodal' && !prefs.multimodalPipelineEnabled)
+      ) {
         await updatePrefs((current) => ({
           ...current,
           ...(mode === 'multimodal' ? { multimodalPipelineEnabled: true } : {}),
@@ -254,19 +273,34 @@ function AndroidServicesStep() {
   const [opened, setOpened] = useState(false);
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+      <div
+        className="ol-android-pipeline-modes"
+        style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}
+      >
         {(['asr', 'llm', 'omni'] as const).map((item) => (
-          <button key={item} type="button" disabled={busy || !prefs}
+          <button
+            key={item}
+            type="button"
+            disabled={busy || !prefs}
             aria-pressed={opened && view === item}
             style={opened && view === item ? primaryButtonStyle : secondaryButtonStyle}
-            onClick={() => { void select(item); setOpened(true); }}>
+            onClick={() => {
+              void select(item);
+              setOpened(true);
+            }}
+          >
             {item === 'omni' ? 'Omni' : item.toUpperCase()}
           </button>
         ))}
       </div>
       {failed && <span role="alert">{t('common.operationFailed')}</span>}
-      {opened && !busy && !failed && (view === 'omni' ? <OmniChannelSection /> : <ChannelList key={view} kind={view} />)}
-      <p style={{ margin: 0, color: 'var(--ol-ink-3)', fontSize: 12, lineHeight: 1.55 }}>{copy.decision}</p>
+      {opened &&
+        !busy &&
+        !failed &&
+        (view === 'omni' ? <OmniChannelSection /> : <ChannelList key={view} kind={view} />)}
+      <p style={{ margin: 0, color: 'var(--ol-ink-3)', fontSize: 12, lineHeight: 1.55 }}>
+        {copy.decision}
+      </p>
     </>
   );
 }
@@ -320,7 +354,13 @@ function AndroidMicrophoneStep() {
   return (
     <AndroidStepCard>
       <div
-        style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
       >
         <div>
           <div style={{ fontSize: 13, fontWeight: 'var(--ol-font-weight-semibold)' }}>
@@ -329,23 +369,31 @@ function AndroidMicrophoneStep() {
         </div>
         <StatusBadge
           granted={granted}
-          label={t(granted ? 'settings.permissions.granted' : status ? 'settings.permissions.denied' : 'settings.permissions.checking')}
+          label={t(
+            granted
+              ? 'settings.permissions.granted'
+              : status
+                ? 'settings.permissions.denied'
+                : 'settings.permissions.checking',
+          )}
         />
       </div>
-      {!granted && <button
-        type="button"
-        onClick={request}
-        disabled={busy || !status}
-        style={{
-          ...primaryButtonStyle,
-          width: '100%',
-          opacity: busy || !status ? 0.55 : 1,
-        }}
-      >
-        {status === 'denied' || status === 'restricted'
-          ? t('settings.permissions.openSystem')
-          : t('onboarding.actionRequestMic')}
-      </button>}
+      {!granted && (
+        <button
+          type="button"
+          onClick={request}
+          disabled={busy || !status}
+          style={{
+            ...primaryButtonStyle,
+            width: '100%',
+            opacity: busy || !status ? 0.55 : 1,
+          }}
+        >
+          {status === 'denied' || status === 'restricted'
+            ? t('settings.permissions.openSystem')
+            : t('onboarding.actionRequestMic')}
+        </button>
+      )}
       {failed && <span role="alert">{t('common.operationFailed')}</span>}
     </AndroidStepCard>
   );
@@ -372,6 +420,7 @@ function OnboardingLoading({ label }: { label: string }) {
 function OnboardingSurface({ children }: { children: ReactNode }) {
   return (
     <div
+      className="ol-android-setup-surface"
       style={{
         flex: 1,
         minHeight: 0,
@@ -450,6 +499,7 @@ function AndroidStepCard({ children }: { children: ReactNode }) {
 function StatusBadge({ granted, label }: { granted: boolean; label: string }) {
   return (
     <span
+      className={granted ? undefined : 'ol-status-badge-denied'}
       style={{
         flexShrink: 0,
         fontSize: 11,

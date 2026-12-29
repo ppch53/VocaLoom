@@ -47,7 +47,7 @@ internal object LearnedBadgePolicy {
         cutoutGap: Int,
         cutouts: List<Cutout>,
     ): Placement? {
-        if (screenWidth <= 0 || statusHeight < badgeHeight || badgeHeight <= 0) return null
+        if (screenWidth <= 0 || statusHeight <= 0 || badgeHeight <= 0) return null
         var left = clockWidth
         var right = screenWidth / 2
         for (cutout in cutouts.sortedBy { it.left }) {
@@ -60,6 +60,8 @@ internal object LearnedBadgePolicy {
             }
         }
         val width = minOf(right - left, maxBadgeWidth)
-        return if (width >= minBadgeWidth) Placement(left, (statusHeight - badgeHeight) / 2, width) else null
+        // Horizontal slot still uses the status-bar band; the service places the
+        // taller undo chip just below that band so the tap target can exceed 24dp.
+        return if (width >= minBadgeWidth) Placement(left, (statusHeight - minOf(badgeHeight, statusHeight)) / 2, width) else null
     }
 }

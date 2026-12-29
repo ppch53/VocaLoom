@@ -14,9 +14,11 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import android.graphics.Rect
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -585,10 +587,10 @@ class OpenLessOverlayService : Service(), OpenLessOverlayBridge.OverlayStateList
             when (state) {
                 OverlayVisualState.Idle ->
                     VisualStyle(
-                        alpha = 0.58f,
-                        fill = Color.parseColor("#66202A36"),
-                        stroke = Color.parseColor("#66FFFFFF"),
-                        strokeWidth = 1,
+                        alpha = 0.82f,
+                        fill = Color.parseColor("#CC202A36"),
+                        stroke = Color.parseColor("#CCFFFFFF"),
+                        strokeWidth = 2,
                         enabled = true,
                     )
                 OverlayVisualState.Armed ->
@@ -898,10 +900,33 @@ class OpenLessOverlayService : Service(), OpenLessOverlayBridge.OverlayStateList
     private fun clampToScreen(params: WindowManager.LayoutParams) {
         val iconSize = overlaySize()
         val margin = dp(8)
-        val maxX = (resources.displayMetrics.widthPixels - iconSize - margin).coerceAtLeast(margin)
-        val maxY = (resources.displayMetrics.heightPixels - iconSize - margin).coerceAtLeast(margin)
-        params.x = params.x.coerceIn(margin, maxX)
-        params.y = params.y.coerceIn(margin, maxY)
+        val bounds: Rect
+        var insetLeft = 0
+        var insetTop = 0
+        var insetRight = 0
+        var insetBottom = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = windowManager?.currentWindowMetrics
+            bounds = metrics?.bounds
+                ?: Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+            val insets = metrics?.windowInsets?.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout() or
+                    WindowInsets.Type.mandatorySystemGestures(),
+            )
+            insetLeft = insets?.left ?: 0
+            insetTop = insets?.top ?: 0
+            insetRight = insets?.right ?: 0
+            insetBottom = insets?.bottom ?: 0
+        } else {
+            bounds = Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        }
+        val minX = insetLeft + margin
+        val minY = insetTop + margin
+        val maxX = (bounds.width() - iconSize - insetRight - margin).coerceAtLeast(minX)
+        val maxY = (bounds.height() - iconSize - insetBottom - margin).coerceAtLeast(minY)
+        params.x = params.x.coerceIn(minX, maxX)
+        params.y = params.y.coerceIn(minY, maxY)
     }
 
     private fun loadSavedPosition(): Pair<Int, Int> {
