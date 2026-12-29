@@ -20,17 +20,30 @@ function body(signature) {
   assert.fail(`missing closing brace: ${signature}`);
 }
 
-test('editor changes and IME teardown cancel dictation before the host callback', () => {
-  for (const callback of ['onStartInput', 'onFinishInputView', 'onFinishInput', 'onDestroy']) {
-    const lifecycle = body(`override fun ${callback}(`);
-    assert.match(lifecycle, /^\s*cancelImeSession\(\)/);
-    assert.ok(lifecycle.includes(`super.${callback}(`));
-  }
+test('restarting the same editor keeps an active dictation session', () => {
+  const startInput = body('override fun onStartInput(');
+  assert.match(startInput, /restarting && dictationActive\(\) && sameEditor\(attribute\)/);
+  assert.match(startInput, /cancelImeSession\(\)/);
+  assert.ok(startInput.includes('super.onStartInput('));
+
+  const finishView = body('override fun onFinishInputView(');
+  assert.match(finishView, /dictationActive\(\) && !finishingInput/);
+  assert.match(finishView, /deferredInputViewCancel/);
+  assert.ok(finishView.includes('super.onFinishInputView('));
+
+  const finishInput = body('override fun onFinishInput(');
+  assert.match(finishInput, /cancelImeSession\(\)/);
+  assert.ok(finishInput.includes('super.onFinishInput('));
+
+  const destroy = body('override fun onDestroy(');
+  assert.match(destroy, /^\s*cancelImeSession\(\)/);
+  assert.ok(destroy.includes('super.onDestroy('));
+
   const cancel = body('private fun cancelImeSession()');
   assert.match(cancel, /handler\.removeCallbacks\(autoStart\)/);
   assert.match(
     cancel,
-    /if \(requestId != 0L\) sendImeCommand\("cancel"\)\s*requestId = 0L\s*sessionId = null\s*setPhase\(Phase\.Idle\)/,
+    /if \(requestId != 0L\) sendImeCommand\("cancel"\)\s*requestId = 0L\s*sessionId = null\s*pendingStop = false\s*setPhase\(Phase\.Idle\)/,
   );
 });
 
@@ -42,16 +55,20 @@ test('completion can only commit once for the active request and session', () =>
   const completed = event.slice(event.indexOf('"completed" ->'), event.indexOf('"error" ->'));
   assert.match(
     completed,
-    /if \(sessionId == null \|\| event\.optString\("sessionId"\) != sessionId\) return\s*requestId = 0L\s*sessionId = null\s*setPhase\(Phase\.Idle\)\s*commitImeText\(event\.optString\("text"\)\)/,
+    /if \(sessionId == null \|\| event\.optString\("sessionId"\) != sessionId\) return[\s\S]*requestId = 0L\s*sessionId = null\s*pendingStop = false\s*setPhase\(Phase\.Idle\)\s*commitImeText\(event\.optString\("text"\)\)/,
   );
 });
 
 test('tapping stop while start is still pending defers the stop until acknowledgement', () => {
   const stop = body('private fun stopDictation()');
+  assert.match(stop, /pendingStop = true/);
   assert.match(stop, /setPhase\(Phase\.Processing\)/);
-  assert.match(stop, /if \(sessionId != null && !sendImeCommand\("stop"\)\) failDictation\(\)/);
+  assert.match(stop, /if \(sessionId != null\)/);
+  assert.match(stop, /sendImeCommand\("stop"\)/);
   const event = body('private fun onImeSessionEvent(');
   const started = event.slice(event.indexOf('"started" ->'), event.indexOf('"completed" ->'));
   assert.match(started, /sessionId = event\.optString\("sessionId"\).takeIf \{ it.isNotBlank\(\) \}/);
-  assert.match(started, /phase == Phase\.Processing && !sendImeCommand\("stop"\)/);
+  assert.match(started, /pendingStop \|\| phase == Phase\.Processing/);
+  assert.match(ime, /RECORDING_WATCHDOG_MS/);
+  assert.match(ime, /PROCESSING_WATCHDOG_MS/);
 });

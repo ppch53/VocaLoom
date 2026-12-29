@@ -18,10 +18,13 @@ class OpenLessAccessibilityCommandReceiver : BroadcastReceiver() {
         when (action) {
             ACTION_PASTE -> {
                 val pasteText = intent.getStringExtra(EXTRA_PASTE_TEXT)
-                val result = OpenLessAccessibilityService.performPasteFromCommand(pasteText)
-                sendResult(receiver, result)
-                if (result != AccessibilityPasteResult.SUCCESS) {
-                    Log.w(TAG, "paste command failed reason=${result.reason}")
+                val pending = goAsync()
+                OpenLessAccessibilityService.performPasteFromCommandAsync(pasteText) { result ->
+                    sendResult(receiver, result)
+                    if (result != AccessibilityPasteResult.SUCCESS) {
+                        Log.w(TAG, "paste command failed reason=${result.reason}")
+                    }
+                    pending.finish()
                 }
             }
             ACTION_PING -> {
@@ -57,13 +60,17 @@ class OpenLessAccessibilityCommandReceiver : BroadcastReceiver() {
             ACTION_REPLACE_CAPTURED_SELECTION -> {
                 val generation = intent.getLongExtra(EXTRA_SELECTION_GENERATION, 0L)
                 val replacement = intent.getStringExtra(EXTRA_SELECTION_REPLACEMENT).orEmpty()
-                sendResult(
-                    receiver,
-                    OpenLessAccessibilityService.replaceCapturedSelectionFromCommand(
-                        generation,
-                        replacement,
-                    ),
-                )
+                val pending = goAsync()
+                Thread({
+                    sendResult(
+                        receiver,
+                        OpenLessAccessibilityService.replaceCapturedSelectionFromCommand(
+                            generation,
+                            replacement,
+                        ),
+                    )
+                    pending.finish()
+                }, "openless-a11y-replace").start()
             }
         }
     }

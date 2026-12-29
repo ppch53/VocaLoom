@@ -99,6 +99,12 @@ object OpenLessNative {
      */
     @JvmStatic external fun nativeHasRegisteredActivityContext(): Boolean
 
+    /**
+     * Starts the shared Core backend from Application / RuntimeService.
+     * Does not create or focus a Tauri WebView Activity.
+     */
+    @JvmStatic external fun nativeEnsureCoreStarted(): Boolean
+
     @JvmStatic external fun nativeBackendSnapshot(): String
 
     /** "local", "cloud" or "unavailable" — which recognizer the next dictation uses. Blocks on a credential read: call off the main thread. */

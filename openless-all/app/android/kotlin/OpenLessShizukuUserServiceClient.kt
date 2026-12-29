@@ -13,7 +13,8 @@ import rikka.shizuku.Shizuku
 
 /**
  * Binds the Shizuku UserService for synchronous privileged operations. Recovery calls are
- * serialized; unbind removes the UserService after each operation.
+ * serialized. Paste / IME-switch connections stay cached across calls and reconnect after
+ * binder death instead of cold-binding on every switch.
  */
 internal object OpenLessShizukuUserServiceClient {
     private const val TAG = "OpenLessShizukuClient"
@@ -23,15 +24,23 @@ internal object OpenLessShizukuUserServiceClient {
     private const val PASTE_SERVICE_PROCESS_SUFFIX = "paste"
 
     private val recoveryLock = ReentrantLock()
+    private val pasteLock = ReentrantLock()
+    private val userLock = ReentrantLock()
 
     @Volatile private var recoveryInProgress = false
+    @Volatile private var binderDeathHooked = false
+
+    private val pasteCache = CachedUserService()
+    private val userCache = CachedUserService()
 
     fun <T> withService(context: Context, block: (IOpenLessShizukuUserService) -> T): T? {
-        return bindUserService(
+        return withCachedService(
             context = context,
             daemon = false,
             processNameSuffix = USER_SERVICE_PROCESS_SUFFIX,
             tag = "openless_shizuku",
+            cache = userCache,
+            lock = userLock,
             block = block,
         )
     }
@@ -41,25 +50,55 @@ internal object OpenLessShizukuUserServiceClient {
      * LoadedApk.makeApplicationInner NPEs in the non-daemon process on MTK/Xiaomi ROMs.
      */
     fun <T> withPasteService(context: Context, block: (IOpenLessShizukuUserService) -> T): T? {
-        return bindUserService(
+        return withCachedService(
             context = context,
             daemon = true,
             processNameSuffix = PASTE_SERVICE_PROCESS_SUFFIX,
             tag = "openless_paste",
+            cache = pasteCache,
+            lock = pasteLock,
             block = block,
         )
     }
 
-    private fun <T> bindUserService(
+    private fun <T> withCachedService(
         context: Context,
         daemon: Boolean,
         processNameSuffix: String,
         tag: String,
+        cache: CachedUserService,
+        lock: ReentrantLock,
         block: (IOpenLessShizukuUserService) -> T,
     ): T? {
         if (!Shizuku.pingBinder()) {
+            cache.clear()
             return null
         }
+        hookBinderDeath()
+        lock.lock()
+        try {
+            val live = cache.service?.takeIf { cache.binder?.isBinderAlive == true }
+            val service = live ?: bindAndCache(context, daemon, processNameSuffix, tag, cache) ?: return null
+            return try {
+                block(service)
+            } catch (error: Throwable) {
+                Log.w(TAG, "UserService call failed tag=$tag daemon=$daemon", error)
+                cache.clear()
+                null
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private fun bindAndCache(
+        context: Context,
+        daemon: Boolean,
+        processNameSuffix: String,
+        tag: String,
+        cache: CachedUserService,
+    ): IOpenLessShizukuUserService? {
+        cache.clear()
         val component =
             ComponentName(context.packageName, OpenLessShizukuUserService::class.java.name)
         val args =
@@ -70,16 +109,16 @@ internal object OpenLessShizukuUserServiceClient {
                 .tag(tag)
 
         val latch = CountDownLatch(1)
-        val binderRef = AtomicReference<IOpenLessShizukuUserService?>(null)
+        val binderRef = AtomicReference<IBinder?>(null)
         val connection =
             object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                    binderRef.set(IOpenLessShizukuUserService.Stub.asInterface(binder))
+                    binderRef.set(binder)
                     latch.countDown()
                 }
 
                 override fun onServiceDisconnected(name: ComponentName?) {
-                    binderRef.set(null)
+                    cache.clear()
                 }
             }
 
@@ -87,19 +126,33 @@ internal object OpenLessShizukuUserServiceClient {
             Shizuku.bindUserService(args, connection)
             if (!latch.await(BIND_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 Log.w(TAG, "UserService bind timed out tag=$tag daemon=$daemon")
+                runCatching { Shizuku.unbindUserService(args, connection, true) }
                 return null
             }
-            val service = binderRef.get() ?: return null
-            block(service)
+            val binder = binderRef.get() ?: return null
+            val service = IOpenLessShizukuUserService.Stub.asInterface(binder) ?: return null
+            val deathRecipient = IBinder.DeathRecipient { cache.clear() }
+            runCatching { binder.linkToDeath(deathRecipient, 0) }
+            cache.store(args, connection, binder, service, deathRecipient)
+            service
         } catch (error: Throwable) {
             Log.w(TAG, "UserService bind failed tag=$tag daemon=$daemon", error)
+            runCatching { Shizuku.unbindUserService(args, connection, true) }
             null
-        } finally {
-            try {
-                Shizuku.unbindUserService(args, connection, true)
-            } catch (error: Throwable) {
-                Log.w(TAG, "UserService unbind failed tag=$tag", error)
+        }
+    }
+
+    private fun hookBinderDeath() {
+        if (binderDeathHooked) return
+        synchronized(this) {
+            if (binderDeathHooked) return
+            runCatching {
+                Shizuku.addBinderDeadListener {
+                    pasteCache.clear()
+                    userCache.clear()
+                }
             }
+            binderDeathHooked = true
         }
     }
 
@@ -124,4 +177,48 @@ internal object OpenLessShizukuUserServiceClient {
     }
 
     fun isRecoveryInProgress(): Boolean = recoveryInProgress
+
+    private class CachedUserService {
+        @Volatile var args: Shizuku.UserServiceArgs? = null
+        @Volatile var connection: ServiceConnection? = null
+        @Volatile var binder: IBinder? = null
+        @Volatile var service: IOpenLessShizukuUserService? = null
+        @Volatile var deathRecipient: IBinder.DeathRecipient? = null
+
+        fun store(
+            args: Shizuku.UserServiceArgs,
+            connection: ServiceConnection,
+            binder: IBinder,
+            service: IOpenLessShizukuUserService,
+            deathRecipient: IBinder.DeathRecipient,
+        ) {
+            this.args = args
+            this.connection = connection
+            this.binder = binder
+            this.service = service
+            this.deathRecipient = deathRecipient
+        }
+
+        fun clear() {
+            val currentBinder = binder
+            val recipient = deathRecipient
+            val currentArgs = args
+            val currentConnection = connection
+            binder = null
+            service = null
+            deathRecipient = null
+            args = null
+            connection = null
+            if (currentBinder != null && recipient != null) {
+                runCatching { currentBinder.unlinkToDeath(recipient, 0) }
+            }
+            if (currentArgs != null && currentConnection != null) {
+                try {
+                    Shizuku.unbindUserService(currentArgs, currentConnection, true)
+                } catch (error: Throwable) {
+                    Log.w(TAG, "UserService unbind failed", error)
+                }
+            }
+        }
+    }
 }

@@ -36,6 +36,13 @@ pub fn run() {
                 let _ = qa.hide();
             }
 
+            // IME / RuntimeService may already have started Core without a
+            // WebView. Reuse that Coordinator so Tauri managed state and the
+            // JNI backend stay the same instance.
+            #[cfg(target_os = "android")]
+            let coordinator = crate::android::native_bridge::registered_android_coordinator()
+                .unwrap_or_else(|| Arc::new(Coordinator::new()));
+            #[cfg(not(target_os = "android"))]
             let coordinator = Arc::new(Coordinator::new());
             app.manage(coordinator.clone());
             let core_backend = coordinator.backend();
@@ -45,9 +52,11 @@ pub fn run() {
             // stays unbound forever and every restore fails with `sync_documents_unsupported`
             // before it ever inspects a document (NativeLease::preflight()).
             coordinator.bind_restore_runtime_effects()?;
-            let startup = tauri::async_runtime::block_on(core_backend.start())?;
-            if !startup.backend.running {
-                return Err("OpenLess Core did not reach the running state".into());
+            if !core_backend.snapshot().running {
+                let startup = tauri::async_runtime::block_on(core_backend.start())?;
+                if !startup.backend.running {
+                    return Err("OpenLess Core did not reach the running state".into());
+                }
             }
             crate::tauri_events::start(app.handle().clone(), Arc::clone(&core_backend));
             #[cfg(target_os = "android")]
@@ -106,6 +115,43 @@ pub fn run() {
         });
 }
 
+/// Starts the shared Core backend from Application / RuntimeService without
+/// creating or focusing a Tauri WebView Activity. Settings UI still launches
+/// `OpenLessBackendWarmupActivity` only when the user opens the app.
+#[cfg(target_os = "android")]
+pub fn ensure_android_core_started() -> Result<(), String> {
+    static START_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = START_LOCK
+        .lock()
+        .map_err(|_| "android core start lock poisoned".to_string())?;
+
+    if crate::android::native_bridge::registered_android_backend()
+        .is_some_and(|backend| backend.snapshot().running)
+    {
+        return Ok(());
+    }
+
+    crate::persistence::init_android_storage_roots()
+        .map_err(|error| format!("android storage roots: {error:#}"))?;
+    crate::init_file_logger();
+    initialize_android_ndk_context_for_audio();
+
+    let coordinator = crate::android::native_bridge::registered_android_coordinator()
+        .unwrap_or_else(|| Arc::new(Coordinator::new()));
+    let core_backend = coordinator.backend();
+    if !core_backend.snapshot().running {
+        let startup = tauri::async_runtime::block_on(core_backend.start())
+            .map_err(|error| format!("core start: {error}"))?;
+        if !startup.backend.running {
+            return Err("OpenLess Core did not reach the running state".into());
+        }
+    }
+    crate::android::register_android_backend(core_backend);
+    crate::android::register_android_coordinator(coordinator);
+    log::info!("[android] Core backend started without Tauri WebView");
+    Ok(())
+}
+
 #[allow(dead_code)]
 pub(crate) fn show_main_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -119,19 +165,25 @@ fn initialize_android_ndk_context_for_audio() {
     static INIT: std::sync::Once = std::sync::Once::new();
 
     INIT.call_once(|| {
-        let Some(context) = tao::platform::android::prelude::main_android_context() else {
-            log::warn!("[android] tao Android context unavailable; audio backend may fail");
+        if let Some(context) = tao::platform::android::prelude::main_android_context() {
+            let result = std::panic::catch_unwind(|| unsafe {
+                ndk_context::initialize_android_context(context.java_vm, context.context_jobject);
+            });
+            if result.is_ok() {
+                log::info!("[android] initialized ndk-context for audio backend");
+            } else {
+                log::warn!("[android] ndk-context was already initialized or rejected initialization");
+            }
             return;
-        };
+        }
 
-        let result = std::panic::catch_unwind(|| unsafe {
-            ndk_context::initialize_android_context(context.java_vm, context.context_jobject);
-        });
-
-        if result.is_ok() {
-            log::info!("[android] initialized ndk-context for audio backend");
-        } else {
-            log::warn!("[android] ndk-context was already initialized or rejected initialization");
+        // Headless IME start has no Tao Activity. Keep a process-lifetime
+        // GlobalRef so cpal can still open the default input device.
+        match crate::android::jni::android::initialize_ndk_context_from_registered() {
+            Ok(()) => log::info!("[android] initialized ndk-context from registered Context"),
+            Err(error) => {
+                log::warn!("[android] tao Android context unavailable; audio backend may fail: {error}")
+            }
         }
     });
 }

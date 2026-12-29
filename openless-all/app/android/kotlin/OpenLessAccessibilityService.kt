@@ -1257,7 +1257,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
                 if (!target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
                     AccessibilityPasteResult.PASTE_REJECTED
                 } else {
-                    sleepQuietly(PASTE_VERIFY_DELAY_MS)
+                    waitOffMainThread(PASTE_VERIFY_DELAY_MS)
                     if (target.refresh() && nodeText(target) == replaced) {
                         invalidateSelectionTarget()
                         AccessibilityPasteResult.SUCCESS
@@ -1320,20 +1320,48 @@ class OpenLessAccessibilityService : AccessibilityService() {
     private fun performPasteToFocusedFieldInternal(
         pasteText: String? = null
     ): AccessibilityPasteResult {
-        val target = findEditableTarget()
-        if (target == null) {
-            return AccessibilityPasteResult.NO_FOCUSED_EDITOR
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Log.w(TAG, "sync paste requested on the accessibility main thread")
+        }
+        val latch = CountDownLatch(1)
+        val result = AtomicReference(AccessibilityPasteResult.TIMEOUT)
+        performPasteToFocusedFieldAsync(pasteText) { pasteResult ->
+            result.set(pasteResult)
+            latch.countDown()
         }
         return try {
-            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            val ok = pasteWithRetryOrSetText(target, pasteText)
-            if (ok) {
-                AccessibilityPasteResult.SUCCESS
+            if (!latch.await(PASTE_COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                AccessibilityPasteResult.TIMEOUT
             } else {
-                AccessibilityPasteResult.PASTE_REJECTED
+                result.get()
             }
-        } finally {
-            target.recycle()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            AccessibilityPasteResult.TIMEOUT
+        }
+    }
+
+    private fun performPasteToFocusedFieldAsync(
+        pasteText: String?,
+        callback: (AccessibilityPasteResult) -> Unit,
+    ) {
+        mainHandler.post {
+            val target = findEditableTarget()
+            if (target == null) {
+                callback(AccessibilityPasteResult.NO_FOCUSED_EDITOR)
+                return@post
+            }
+            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            pasteWithRetryOrSetTextAsync(target, pasteText) { ok ->
+                try {
+                    callback(
+                        if (ok) AccessibilityPasteResult.SUCCESS
+                        else AccessibilityPasteResult.PASTE_REJECTED,
+                    )
+                } finally {
+                    target.recycle()
+                }
+            }
         }
     }
 
@@ -1488,47 +1516,62 @@ class OpenLessAccessibilityService : AccessibilityService() {
         lastEditableFocus = AccessibilityNodeInfo.obtain(target)
     }
 
-    private fun pasteWithRetryOrSetText(
+    private fun pasteWithRetryOrSetTextAsync(
         target: AccessibilityNodeInfo,
-        pasteText: String? = null,
-    ): Boolean {
+        pasteText: String?,
+        callback: (Boolean) -> Unit,
+    ) {
         val effectiveText = pasteText?.takeIf { it.isNotEmpty() } ?: clipboardText()
         if (effectiveText.isEmpty()) {
-            return false
+            callback(false)
+            return
         }
         val beforeText = nodeText(target)
-        sleepQuietly(PASTE_INITIAL_DELAY_MS)
-        repeat(PASTE_RETRY_COUNT) { attempt ->
-            if (target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
-                sleepQuietly(PASTE_VERIFY_DELAY_MS)
-                if (
-                    target.refresh() &&
+        fun finishFallback() {
+            val setText = appendClipboardTextWithSetText(target, effectiveText)
+            mainHandler.postDelayed({
+                val verified =
+                    setText &&
+                        target.refresh() &&
                         pasteAppearsApplied(beforeText, nodeText(target), effectiveText)
-                ) {
-                    Log.i(
-                        TAG,
-                        "paste=true verified attempt=${attempt + 1} package=${target.packageName}",
-                    )
-                    return true
-                }
-                Log.w(
+                Log.i(
                     TAG,
-                    "paste=unverified attempt=${attempt + 1} package=${target.packageName}",
+                    "paste=false setText=$setText verified=$verified package=${target.packageName}",
                 )
-            }
-            sleepQuietly(PASTE_RETRY_DELAY_MS)
+                callback(verified)
+            }, PASTE_VERIFY_DELAY_MS)
         }
-        val setText = appendClipboardTextWithSetText(target, effectiveText)
-        sleepQuietly(PASTE_VERIFY_DELAY_MS)
-        val verified =
-            setText &&
-                target.refresh() &&
-                pasteAppearsApplied(beforeText, nodeText(target), effectiveText)
-        Log.i(
-            TAG,
-            "paste=false setText=$setText verified=$verified package=${target.packageName}",
-        )
-        return verified
+        fun attempt(index: Int) {
+            if (target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+                mainHandler.postDelayed({
+                    if (
+                        target.refresh() &&
+                            pasteAppearsApplied(beforeText, nodeText(target), effectiveText)
+                    ) {
+                        Log.i(
+                            TAG,
+                            "paste=true verified attempt=${index + 1} package=${target.packageName}",
+                        )
+                        callback(true)
+                    } else {
+                        Log.w(
+                            TAG,
+                            "paste=unverified attempt=${index + 1} package=${target.packageName}",
+                        )
+                        if (index + 1 < PASTE_RETRY_COUNT) {
+                            mainHandler.postDelayed({ attempt(index + 1) }, PASTE_RETRY_DELAY_MS)
+                        } else {
+                            finishFallback()
+                        }
+                    }
+                }, PASTE_VERIFY_DELAY_MS)
+            } else if (index + 1 < PASTE_RETRY_COUNT) {
+                mainHandler.postDelayed({ attempt(index + 1) }, PASTE_RETRY_DELAY_MS)
+            } else {
+                finishFallback()
+            }
+        }
+        mainHandler.postDelayed({ attempt(0) }, PASTE_INITIAL_DELAY_MS)
     }
 
     private fun nodeText(target: AccessibilityNodeInfo): String {
@@ -1567,9 +1610,17 @@ class OpenLessAccessibilityService : AccessibilityService() {
         return clip.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
     }
 
-    private fun sleepQuietly(delayMs: Long) {
+    /** Wait for a settle delay without sleeping on the accessibility main thread. */
+    private fun waitOffMainThread(delayMs: Long) {
+        if (delayMs <= 0L) return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Log.w(TAG, "refusing to block the accessibility main thread for ${delayMs}ms")
+            return
+        }
+        val latch = CountDownLatch(1)
+        mainHandler.postDelayed({ latch.countDown() }, delayMs)
         try {
-            Thread.sleep(delayMs)
+            latch.await(delayMs + 250L, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         }
@@ -1808,6 +1859,18 @@ class OpenLessAccessibilityService : AccessibilityService() {
                 ?: AccessibilityPasteResult.SERVICE_NOT_CONNECTED
         }
 
+        internal fun performPasteFromCommandAsync(
+            pasteText: String?,
+            callback: (AccessibilityPasteResult) -> Unit,
+        ) {
+            val service = instance
+            if (service == null) {
+                callback(AccessibilityPasteResult.SERVICE_NOT_CONNECTED)
+                return
+            }
+            service.performPasteToFocusedFieldAsync(pasteText, callback)
+        }
+
         internal fun captureSelectedTextFromCommand(): String? {
             return instance?.captureSelectedTextFromFocusedNode()
         }
@@ -1825,8 +1888,14 @@ class OpenLessAccessibilityService : AccessibilityService() {
         }
 
         private fun pasteToFocusedFieldWithResult(pasteText: String): AccessibilityPasteResult {
-            instance?.let {
-                return it.performPasteToFocusedFieldInternal(pasteText)
+            instance?.let { service ->
+                // Never block the accessibility main looper: paste verification
+                // itself is scheduled with Handler.postDelayed on that looper.
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    Log.w(TAG, "sync paste requested on the accessibility main thread")
+                    return AccessibilityPasteResult.TIMEOUT
+                }
+                return service.performPasteToFocusedFieldInternal(pasteText)
             }
             return sendAccessibilityCommand(
                 OpenLessAccessibilityCommandReceiver.ACTION_PASTE,
@@ -1955,7 +2024,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
         private const val PASTE_VERIFY_DELAY_MS = 80L
         private const val PASTE_RETRY_COUNT = 3
         private const val PASTE_RETRY_DELAY_MS = 80L
-        private const val PASTE_COMMAND_TIMEOUT_MS = 800L
+        private const val PASTE_COMMAND_TIMEOUT_MS = 2_000L
         private const val PING_COMMAND_TIMEOUT_MS = 500L
         private const val SELECTION_COMMAND_TIMEOUT_MS = 500L
         private const val MAX_EDITABLE_SEARCH_DEPTH = 8

@@ -108,9 +108,13 @@ class OpenLessRuntimeService : Service() {
         // a visible Tauri Activity merely because the service restarted or a
         // previous Activity was destroyed. Doing so steals the foreground from
         // the app the user is currently using and, after Wry has destroyed the
-        // old WebView, can create an empty black Activity. UI warmup remains
-        // explicitly initiated by the launcher/settings or the IME path when
-        // an input interaction actually requires it.
+        // old WebView, can create an empty black Activity. Core itself starts
+        // headlessly from this Service / Application Context; the Tauri host
+        // is launched only when the user opens settings or the launcher icon.
+        Thread({
+            runCatching { OpenLessNative.nativeEnsureCoreStarted() }
+                .onFailure { error -> Log.w(TAG, "headless core start failed", error) }
+        }, "openless-core-start").start()
         return if (authorizationActive() && !imeRequested) START_NOT_STICKY else START_STICKY
     }
 

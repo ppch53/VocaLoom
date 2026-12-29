@@ -79,6 +79,14 @@ pub fn register_android_coordinator(coordinator: Arc<Coordinator>) {
     let _ = COORDINATOR.set(coordinator);
 }
 
+pub fn registered_android_coordinator() -> Option<Arc<Coordinator>> {
+    COORDINATOR.get().cloned()
+}
+
+pub fn registered_android_backend() -> Option<Arc<OpenLessBackend>> {
+    CORE_BACKEND.get().cloned()
+}
+
 fn export_provider_settings_json(include_credentials: bool) -> String {
     let result = (|| -> Result<serde_json::Value, String> {
         let backend = CORE_BACKEND.get().ok_or("backend unavailable")?;
@@ -696,9 +704,19 @@ fn notify_ime_session(value: serde_json::Value) {
             *owner = None;
         }
     }
-    let _ = crate::android::jni::android::with_android_env(|env, context| {
-        crate::android::jni::android::notify_ime_session_event(env, context, &value.to_string())
-    });
+    let payload = value.to_string();
+    if let Err(error) = crate::android::jni::android::with_android_env(|env, context| {
+        crate::android::jni::android::notify_ime_session_event(env, context, &payload)
+    }) {
+        log::warn!("[android-native] notify IME session failed: {error}; retrying once");
+        if let Err(retry_error) = crate::android::jni::android::with_android_env(|env, context| {
+            crate::android::jni::android::notify_ime_session_event(env, context, &payload)
+        }) {
+            log::error!(
+                "[android-native] notify IME session failed after retry: {retry_error} payload={payload}"
+            );
+        }
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -1769,6 +1787,21 @@ mod jni_exports {
         _class: JClass,
     ) {
         notify_overlay_destroyed();
+    }
+
+    /// Starts Core from Application / RuntimeService without a WebView.
+    #[no_mangle]
+    pub unsafe extern "system" fn Java_com_openless_app_OpenLessNative_nativeEnsureCoreStarted(
+        _env: *mut JNIEnv,
+        _class: JClass,
+    ) -> jboolean {
+        match crate::mobile_runtime::ensure_android_core_started() {
+            Ok(()) => crate::android::jni::android::export_jboolean(true),
+            Err(error) => {
+                log::warn!("[android-native] ensure core started failed: {error}");
+                crate::android::jni::android::export_jboolean(false)
+            }
+        }
     }
 
     /// Called from OpenLessBackendWarmupActivity.onCreate() on every fresh

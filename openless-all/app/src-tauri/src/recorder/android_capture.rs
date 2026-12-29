@@ -126,11 +126,7 @@ impl AndroidCapture {
         state: Arc<StreamState>,
         errors: Sender<RecorderError>,
     ) -> Result<Self, String> {
-        OWNER
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| {
-                "busy: previous Android AudioRecord teardown has not completed".to_string()
-            })?;
+        wait_for_owner()?;
         let owner = Owner;
         let requested = [
             config.android_aec_enabled,
@@ -337,5 +333,28 @@ impl Drop for AndroidCapture {
         if self.done.recv_timeout(Duration::from_millis(250)).is_err() {
             log::warn!("[android-audio] AudioRecord teardown is still pending");
         }
+    }
+}
+
+/// Rapid tap-to-record retries used to fail immediately with "busy" after the
+/// 250ms Drop wait. Queue behind the previous teardown instead, without
+/// leaking the AudioRecord: OWNER is only released when Record is dropped.
+fn wait_for_owner() -> Result<(), String> {
+    const WAIT_STEP: Duration = Duration::from_millis(20);
+    const WAIT_LIMIT: Duration = Duration::from_millis(2_000);
+    let started = std::time::Instant::now();
+    loop {
+        if OWNER
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            return Ok(());
+        }
+        if started.elapsed() >= WAIT_LIMIT {
+            return Err(
+                "busy: previous Android AudioRecord teardown has not completed".to_string(),
+            );
+        }
+        thread::sleep(WAIT_STEP);
     }
 }
