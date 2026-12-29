@@ -71,17 +71,20 @@ struct KeyboardStreamingAndPolishTests {
     let llm = KeyboardDictationChannel(provider: "custom", model: "text",
       endpoint: URL(string: "https://text.example/v1/chat/completions")!, format: .chatCompletions)
     let style = KeyboardDictationConfiguration.Style(id: "builtin.light", mode: "light", prompt: "polish")
+    let raw = KeyboardDictationConfiguration.Style(id: "builtin.raw", mode: "raw", prompt: "")
     let config = KeyboardDictationConfiguration(revision: UUID(), asr: asr, llm: llm,
-      activeStyleID: style.id, styles: [style], dictionary: [], sourceLanguage: "en",
+      activeStyleID: style.id, styles: [style, raw], dictionary: [], sourceLanguage: "en",
       polishSkipMaxChars: 8)
     let client = KeyboardCloudDictation { request in
       if request.url?.host == "speech.example" { return Data(#"{"text":"hello"}"#.utf8) }
       Issue.record("polish should have been skipped")
       throw KeyboardCloudFailure.network
     }
+    // Default dictation intents pin builtin.raw. Select the light pack so this
+    // exercises skip-polish on a style that would otherwise call the LLM.
     let result = try await client.process(Data(repeating: 1, count: 640), configuration: config,
       credentials: .init(revision: config.revision, asrHeaders: [:], llmHeaders: [:]),
-      intent: .init(), cursor: nil, id: UUID(), createdAt: Date())
+      intent: .init(stylePackID: style.id), cursor: nil, id: UUID(), createdAt: Date())
     #expect(result.rawTranscript == "hello")
     #expect(result.finalText == "hello")
   }
