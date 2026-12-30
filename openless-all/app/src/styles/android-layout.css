@@ -186,8 +186,8 @@ html[data-ol-platform='android'] .ol-word-card {
 
 html[data-ol-platform='android'] .ol-word-card-text {
   white-space: normal;
-  overflow: visible;
-  text-overflow: unset;
+  overflow: hidden;
+  text-overflow: ellipsis;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
