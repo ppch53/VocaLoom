@@ -183,7 +183,7 @@ function mergeApplicationChildren(manifestXml) {
 /** System Settings opens IME settingsActivity from another UID; repair older generated manifests. */
 function exportKeyboardSettingsActivity(manifestXml) {
   const content = manifestXml.replace(
-    /<activity\b([^>]*android:name="(?:com\.openless\.app\.|\.)OpenLessKeyboardSettingsActivity"[^>]*)(\/?)>/g,
+    /<activity\b([^>]*android:name="(?:com\.openless\.app\.|\.)OpenLessKeyboardSettingsActivity"[^>]*?)(\/?)>/g,
     (original, attrs, selfClosing) => {
       if (/android:exported="true"/.test(attrs)) return original;
       const nextAttrs = /android:exported="[^"]*"/.test(attrs)

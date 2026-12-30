@@ -62,18 +62,21 @@ print(json.dumps([a.get(ns+'name') for a in root.findall('./application/activity
     /android:name="\.OpenLessKeyboardSettingsActivity"\s+android:exported="true"/,
   );
 
-  writeFileSync(
-    manifest,
-    `<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
-      <activity android:name=".OpenLessKeyboardSettingsActivity" android:exported="false" />
-    </application></manifest>`,
-  );
-  const repaired = spawnSync(process.execPath, [script], { encoding: 'utf8' });
-  assert.equal(repaired.status, 0, repaired.stderr);
-  assert.match(
-    readFileSync(manifest, 'utf8'),
-    /android:name="\.OpenLessKeyboardSettingsActivity"[^>]*android:exported="true"/,
-  );
+  for (const exported of [' android:exported="false" ', '']) {
+    writeFileSync(
+      manifest,
+      `<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
+        <activity android:name=".OpenLessKeyboardSettingsActivity"${exported}/>
+      </application></manifest>`,
+    );
+    const repaired = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    assert.equal(repaired.status, 0, repaired.stderr);
+    const xml = readFileSync(manifest, 'utf8');
+    assert.match(
+      xml,
+      /android:name="\.OpenLessKeyboardSettingsActivity"[^>]*android:exported="true"\s*\/>/,
+    );
+  }
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
