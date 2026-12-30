@@ -47,9 +47,13 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
     private var phase = Phase.Idle
     private var requestId = 0L
     private var sessionId: String? = null
+    private var pendingStop = false
     private var message: String? = null
     private var backendReady = false
     private var lastHeartbeat = 0L
+    private var activeEditorPackage: String? = null
+    private var activeEditorFieldId = 0
+    private var activeEditorInputType = 0
     private var panelFootprint: List<Int>? = null
     private var switchingKeyboard = false
     private var status: TextView? = null
@@ -71,6 +75,18 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
             refreshBackend()
             if (!backendReady) OpenLessBackendWarmupActivity.ensureBackendReady(this@OpenLessImeService)
             handler.postDelayed(this, 6_000L)
+        }
+    }
+    private val dictationWatchdog = Runnable {
+        if (phase == Phase.Recording || phase == Phase.Processing) {
+            Log.w(TAG, "dictation watchdog fired phase=$phase requestId=$requestId")
+            failDictation()
+        }
+    }
+    private val deferredInputViewCancel = Runnable {
+        if (phase != Phase.Idle) {
+            Log.i(TAG, "input view stayed hidden; cancelling dictation")
+            cancelImeSession()
         }
     }
 
@@ -111,13 +127,19 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
-        cancelImeSession()
+        handler.removeCallbacks(deferredInputViewCancel)
+        if (!(restarting && dictationActive() && sameEditor(attribute))) {
+            cancelImeSession()
+        }
+        rememberEditor(attribute)
         switchingKeyboard = false
         super.onStartInput(attribute, restarting)
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        handler.removeCallbacks(deferredInputViewCancel)
+        rememberEditor(info)
         if (panelFootprint != footprint()) setInputView(onCreateInputView())
         refreshBackend()
         render()
@@ -133,14 +155,38 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        cancelImeSession()
+        // OEM redraws often hide and immediately restore the same input view.
+        // Keep an active session briefly; a real field finish still arrives
+        // through onFinishInput() / a non-restarting onStartInput().
+        if (dictationActive() && !finishingInput) {
+            handler.removeCallbacks(deferredInputViewCancel)
+            handler.postDelayed(deferredInputViewCancel, INPUT_VIEW_RESTART_GRACE_MS)
+        } else if (!dictationActive()) {
+            cancelImeSession()
+        }
         super.onFinishInputView(finishingInput)
     }
 
     override fun onFinishInput() {
+        handler.removeCallbacks(deferredInputViewCancel)
         cancelImeSession()
         super.onFinishInput()
     }
+
+    private fun dictationActive(): Boolean =
+        phase == Phase.Recording || phase == Phase.Processing
+
+    private fun rememberEditor(editor: EditorInfo?) {
+        activeEditorPackage = editor?.packageName
+        activeEditorFieldId = editor?.fieldId ?: 0
+        activeEditorInputType = editor?.inputType ?: 0
+    }
+
+    private fun sameEditor(editor: EditorInfo?): Boolean =
+        editor != null &&
+            editor.packageName == activeEditorPackage &&
+            editor.fieldId == activeEditorFieldId &&
+            editor.inputType == activeEditorInputType
 
     private fun isPassword(editor: EditorInfo?): Boolean =
         editor != null && ImeLearningPolicy.isPassword(editor.inputType)
@@ -175,7 +221,9 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
         }
         haptic()
         requestId = nextRequestId.incrementAndGet()
+        pendingStop = false
         setPhase(Phase.Recording)
+        armDictationWatchdog(RECORDING_WATCHDOG_MS)
         if (!sendImeCommand("start", captureCursorContext())) failDictation()
     }
 
@@ -248,16 +296,24 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
     private fun stopDictation() {
         if (phase != Phase.Recording) return
         haptic()
+        pendingStop = true
         setPhase(Phase.Processing)
+        armDictationWatchdog(PROCESSING_WATCHDOG_MS)
         // A quick tap can stop before Core has acknowledged the session ID.
-        if (sessionId != null && !sendImeCommand("stop")) failDictation()
+        if (sessionId != null) {
+            pendingStop = false
+            if (!sendImeCommand("stop")) failDictation()
+        }
     }
 
     private fun cancelImeSession() {
         handler.removeCallbacks(autoStart)
+        handler.removeCallbacks(dictationWatchdog)
+        handler.removeCallbacks(deferredInputViewCancel)
         if (requestId != 0L) sendImeCommand("cancel")
         requestId = 0L
         sessionId = null
+        pendingStop = false
         setPhase(Phase.Idle)
     }
 
@@ -266,18 +322,30 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
         setPhase(Phase.Idle, voiceUi("听写失败，请重试", "Dictation failed. Try again."))
     }
 
+    private fun armDictationWatchdog(timeoutMs: Long) {
+        handler.removeCallbacks(dictationWatchdog)
+        handler.postDelayed(dictationWatchdog, timeoutMs)
+    }
+
     private fun onImeSessionEvent(json: String) {
         val event = runCatching { JSONObject(json) }.getOrNull() ?: return
         if (requestId == 0L || event.optLong("requestId") != requestId) return
         when (event.optString("kind")) {
             "started" -> {
                 sessionId = event.optString("sessionId").takeIf { it.isNotBlank() }
-                if (sessionId == null || (phase == Phase.Processing && !sendImeCommand("stop"))) failDictation()
+                if (sessionId == null) {
+                    failDictation()
+                } else if (pendingStop || phase == Phase.Processing) {
+                    pendingStop = false
+                    if (!sendImeCommand("stop")) failDictation()
+                }
             }
             "completed" -> {
                 if (sessionId == null || event.optString("sessionId") != sessionId) return
+                handler.removeCallbacks(dictationWatchdog)
                 requestId = 0L
                 sessionId = null
+                pendingStop = false
                 setPhase(Phase.Idle)
                 commitImeText(event.optString("text"))
             }
@@ -298,7 +366,10 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
         if (requestId == 0L) return
         when (state) {
             "recording" -> if (phase == Phase.Recording) mic?.level = if (level.isFinite()) level.coerceIn(0f, 1f) else 0f
-            "transcribing", "polishing" -> if (phase == Phase.Recording) setPhase(Phase.Processing)
+            "transcribing", "polishing" -> if (phase == Phase.Recording) {
+                setPhase(Phase.Processing)
+                armDictationWatchdog(PROCESSING_WATCHDOG_MS)
+            }
         }
     }
 
@@ -630,6 +701,9 @@ class OpenLessImeService : InputMethodService(), OpenLessOverlayBridge.OverlaySt
         private const val TAG = "OpenLessImeService"
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val RECORDING_WATCHDOG_MS = 180_000L
+        private const val PROCESSING_WATCHDOG_MS = 45_000L
+        private const val INPUT_VIEW_RESTART_GRACE_MS = 450L
         internal const val PREFS = "openless_ime_ui"
         const val PREF_KEYBOARD_HEIGHT_DP = "keyboard_height_dp"
         const val DEFAULT_KEYBOARD_HEIGHT_DP = 300

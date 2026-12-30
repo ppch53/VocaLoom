@@ -1999,6 +1999,11 @@ pub(crate) fn reset_tcc_service_for_restart(service: &str, reason: &str) {
 
 /// Writes logs to both stderr and ~/Library/Logs/VocaLoom/openless.log.
 pub(crate) fn init_file_logger() {
+    static LOGGER_INIT: std::sync::Once = std::sync::Once::new();
+    LOGGER_INIT.call_once(init_file_logger_once);
+}
+
+fn init_file_logger_once() {
     use simplelog::{
         ColorChoice, CombinedLogger, ConfigBuilder, LevelFilter, TermLogger, TerminalMode,
         WriteLogger,

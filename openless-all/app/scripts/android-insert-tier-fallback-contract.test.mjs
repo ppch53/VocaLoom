@@ -86,6 +86,16 @@ assert.match(
   /withPasteService[\s\S]*daemon\s*=\s*true[\s\S]*PASTE_SERVICE_PROCESS_SUFFIX/s,
   'paste service bind must use daemon mode with required process suffix',
 );
+assert.match(
+  clientSource,
+  /cache\.service\?\.takeIf/,
+  'paste/IME switches must reuse a cached Shizuku UserService connection',
+);
+assert.match(
+  clientSource,
+  /linkToDeath/,
+  'cached Shizuku UserService must reconnect after binder death',
+);
 
 assert.match(
   bridgeSource,

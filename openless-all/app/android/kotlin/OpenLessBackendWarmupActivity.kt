@@ -108,26 +108,9 @@ class OpenLessBackendWarmupActivity : MainActivity() {
     private var webViewRef: android.webkit.WebView? = null
 
     // See onCreate()'s settingsRequested branch and onWebViewCreate() below.
-    //
-    // Restarts the whole process on the very first stuck instance, not just
-    // finishing it — on-device testing found that once Wry/Tauri's Android
-    // CreateWebView dispatch silently fails once, the "main" window label it
-    // partially registered can never be freed again: destroy()/close() only
-    // clear tauri-runtime-wry's own internal window reference, while Tauri's
-    // higher-level WindowManager only drops a window's label in response to
-    // a genuine platform WindowEvent::Destroyed — which never fires for a
-    // WebView that was never actually created. Every later
-    // ensureMainWebviewWindow() call then hits a permanent "a webview with
-    // label `main` already exists" error, with no way to clear it from here
-    // (that removal logic is private to the tauri crate). Confirmed by
-    // repeated identical failures across many retries in one test session,
-    // recovering only after the whole process was killed and relaunched —
-    // restartProcessAsLastResort() mirrors that manual recovery
-    // automatically instead of leaving the user stuck. (An earlier version
-    // of this only restarted after 2 consecutive failures; user feedback was
-    // that a single stuck instance already reads as broken, so this is now
-    // unconditional — restartProcessAsLastResort()'s own cooldown is what
-    // guards against a restart loop.)
+    // A stuck WebView used to kill the whole process. That also tore down
+    // the IME, active recording, and JNI Core session. The watchdog now
+    // only finishes this settings host so the next explicit open can retry.
     private val webViewCreationWatchdog = Runnable {
         if (webViewRef != null || isFinishing || isDestroyed) return@Runnable
         android.util.Log.w(
@@ -135,13 +118,10 @@ class OpenLessBackendWarmupActivity : MainActivity() {
             "webView never created within ${WEBVIEW_CREATION_WATCHDOG_MS}ms; restarting stuck instance " +
                 "activityHash=${System.identityHashCode(this)}",
         )
-        // restartProcessAsLastResort() can decline (its own cooldown) —
-        // still finish this stuck instance either way, so the next Logo tap
-        // at least gets a fresh retry instead of staring at this same dead
-        // black window.
-        if (!restartProcessAsLastResort(applicationContext)) {
-            finishAndRemoveTask()
-        }
+        // Never kill the process here: IME, recording, and the JNI Core
+        // session share this process with the settings WebView. Finish the
+        // stuck host so the next explicit settings open can retry.
+        finishAndRemoveTask()
     }
 
     // See requestSettingsReattach()/maybePerformPendingSettingsReattach()/
@@ -624,13 +604,6 @@ class OpenLessBackendWarmupActivity : MainActivity() {
         // it as genuinely stuck rather than just slow.
         private const val WEBVIEW_CREATION_WATCHDOG_MS = 4000L
 
-        private const val LAST_PROCESS_RESTART_KEY = "last_stuck_process_restart_wall_time"
-        // Purely a crash-loop guard in case this same stuck state somehow
-        // recurs immediately after relaunch — restartProcessAsLastResort()
-        // itself has no way to know whether the relaunch actually fixed
-        // anything, only that it happened.
-        private const val PROCESS_RESTART_COOLDOWN_MS = 60_000L
-
         // Set synchronously by openSettings()/openSettingsIfRunning() BEFORE
         // startActivity() is ever called, and consumed by onCreate()/
         // onNewIntent() — a settings request is "in flight" the instant one
@@ -786,8 +759,6 @@ class OpenLessBackendWarmupActivity : MainActivity() {
             runCatching { OpenLessNative.nativeHasRegisteredActivityContext().toString() }
                 .getOrElse { "error" }
 
-        private const val BACKEND_WARMUP_ATTEMPT_KEY = "backend_warmup_attempt_wall_time"
-        private const val BACKEND_WARMUP_RETRY_DELAY_MS = 30_000L
         @Volatile
         private var lastWarmupAttemptElapsed = 0L
 
@@ -802,26 +773,16 @@ class OpenLessBackendWarmupActivity : MainActivity() {
         private var restoreInputPanelAfterWarmup = false
 
         /**
-         * Warms the Tauri/Rust backend if it isn't ready yet, from whatever
-         * Context happens to notice first — not just the IME service reacting
-         * to a focused text field. Called from OpenLessImeService.onCreate()
-         * (the original path) and now also from OpenLessRuntimeService's
-         * START_STICKY restart, so a system-triggered service restart (which
-         * can happen before the user ever taps a field again) gets a chance to
-         * finish this warmup — and the disruptive foreground-stealing
-         * Activity launch it requires — before that tap happens, instead of
-         * only ever reacting to it.
-         *
-         * The 30s persisted cooldown (SharedPreferences, survives a process
-         * crash) is shared across every caller, so calling this from more
-         * places never launches the warmup Activity more often than before —
-         * it only widens the chance that one of those launches lands before
-         * the user is looking at some other app's text field.
+         * Starts the shared Core backend if it isn't ready yet, from whatever
+         * Context happens to notice first. This never launches the Tauri
+         * settings Activity: IME dictation must keep the user's current app
+         * in the foreground. The Activity is opened only by an explicit
+         * launcher tap or settings request.
          */
         fun ensureBackendReady(context: Context) {
             val now = android.os.SystemClock.elapsedRealtime()
             if (now - lastWarmupAttemptElapsed < 5_000L) return
-            if (isRunning()) return
+            lastWarmupAttemptElapsed = now
             val backendError = try {
                 OpenLessNative.requireBackendContract()
                 null
@@ -829,7 +790,21 @@ class OpenLessBackendWarmupActivity : MainActivity() {
                 error
             }
             if (backendError != null) {
-                launchWarmup(context, now, backendError)
+                android.util.Log.i(
+                    "OpenLessBackendWarmupActivity",
+                    "backend is not ready; starting Core without launching the settings Activity",
+                    backendError,
+                )
+                Thread({
+                    runCatching { OpenLessNative.nativeEnsureCoreStarted() }
+                        .onFailure { startError ->
+                            android.util.Log.w(
+                                "OpenLessBackendWarmupActivity",
+                                "headless core start failed",
+                                startError,
+                            )
+                        }
+                }, "openless-core-start").start()
                 return
             }
             // A healthy Rust backend does not require a visible Activity.
@@ -844,103 +819,6 @@ class OpenLessBackendWarmupActivity : MainActivity() {
                     "backend healthy but no Activity context; leaving UI closed",
                 )
             }
-        }
-
-        private fun launchWarmup(context: Context, nowElapsed: Long, cause: Throwable) {
-            val runtimePrefs = context.getSharedPreferences("openless_runtime", Context.MODE_PRIVATE)
-            val wallNow = System.currentTimeMillis()
-            val lastAttempt = runtimePrefs.getLong(BACKEND_WARMUP_ATTEMPT_KEY, 0L)
-            if (wallNow >= lastAttempt && wallNow - lastAttempt < BACKEND_WARMUP_RETRY_DELAY_MS) return
-            lastWarmupAttemptElapsed = nowElapsed
-            runtimePrefs.edit().putLong(BACKEND_WARMUP_ATTEMPT_KEY, wallNow).apply()
-            android.util.Log.i("OpenLessBackendWarmupActivity", "backend is not ready; launching warmup", cause)
-            OpenLessProcessRestartStats(context, "warmup").recordStart()
-            Handler(Looper.getMainLooper()).postDelayed({
-                // Re-checked here, not just by the caller 120ms ago: something
-                // else (a launcher-icon tap, a Logo tap) can have already
-                // created/resumed the host in the meantime. Without this,
-                // this launch still fires and delivers a no-extras Intent to
-                // that same singleTask instance — harmless by itself, but it
-                // was one of the two ingredients (together with imprecise
-                // settingsRequested timing) behind an on-device black-screen
-                // race: a genuine settings-open request and this silent
-                // warmup landing within milliseconds of each other right
-                // after the OS killed the process in the background.
-                if (isRunning()) return@postDelayed
-                // Snapshot taken right here, the last possible moment before
-                // this launch steals the foreground — see
-                // restoreInputPanelAfterWarmup's own doc comment.
-                restoreInputPanelAfterWarmup = OpenLessImeService.isInputPanelCurrentlyShown()
-                runCatching {
-                    context.startActivity(Intent(context, OpenLessBackendWarmupActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-                        addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                    })
-                }.onFailure { launchError ->
-                    restoreInputPanelAfterWarmup = false
-                    android.util.Log.w("OpenLessBackendWarmupActivity", "failed to launch warmup", launchError)
-                }
-            }, 120L)
-        }
-
-        /**
-         * Last-resort recovery for the permanently-stuck "main" window
-         * label state (see webViewCreationWatchdog's doc comment) — Tauri's
-         * AppHandle.restart() is desktop-only (spawns a new process via
-         * Command::new(current_exe), meaningless on Android, and would just
-         * exit(0) the process with nothing to bring it back), so this does
-         * the Android-native equivalent directly: schedule an alarm to
-         * relaunch the launcher Activity a moment after this process is
-         * gone, then kill the process outright. OpenLessRuntimeService's
-         * dictation/IME state is lost same as any other process kill (the
-         * same thing already happens whenever the OS reclaims this process
-         * in the background) — the alternative is leaving the user stuck on
-         * a black settings screen with no way back except doing this
-         * exact same recovery manually.
-         */
-        /** @return true if the process was actually restarted, false if skipped (cooldown). */
-        private fun restartProcessAsLastResort(context: Context): Boolean {
-            val runtimePrefs = context.getSharedPreferences("openless_runtime", Context.MODE_PRIVATE)
-            val wallNow = System.currentTimeMillis()
-            val lastRestart = runtimePrefs.getLong(LAST_PROCESS_RESTART_KEY, 0L)
-            if (wallNow >= lastRestart && wallNow - lastRestart < PROCESS_RESTART_COOLDOWN_MS) {
-                android.util.Log.w(
-                    "OpenLessBackendWarmupActivity",
-                    "stuck main window label but process restart is on cooldown; finishing instance only",
-                )
-                return false
-            }
-            runtimePrefs.edit().putLong(LAST_PROCESS_RESTART_KEY, wallNow).apply()
-            android.util.Log.e(
-                "OpenLessBackendWarmupActivity",
-                "main window label permanently stuck; restarting process",
-            )
-            OpenLessProcessRestartStats(context, "stuckwindow").recordStart()
-            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP) }
-            if (launchIntent != null) {
-                val pendingIntent = android.app.PendingIntent.getActivity(
-                    context,
-                    0,
-                    launchIntent,
-                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_CANCEL_CURRENT,
-                )
-                // Plain set(), not setExactAndAllowWhileIdle(): API 31+ gates
-                // exact alarms behind the SCHEDULE_EXACT_ALARM permission,
-                // which this app doesn't otherwise need — relaunch timing
-                // within a second or two either way is fine here.
-                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-                alarmManager.set(
-                    android.app.AlarmManager.ELAPSED_REALTIME,
-                    android.os.SystemClock.elapsedRealtime() + 500L,
-                    pendingIntent,
-                )
-            } else {
-                android.util.Log.e("OpenLessBackendWarmupActivity", "no launch intent found; process will not auto-relaunch")
-            }
-            android.os.Process.killProcess(android.os.Process.myPid())
-            return true
         }
     }
 }

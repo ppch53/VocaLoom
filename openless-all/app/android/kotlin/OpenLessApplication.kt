@@ -39,6 +39,13 @@ class OpenLessApplication : Application() {
         // #endregion
         if (isMainProcess()) {
             OpenLessShizukuBridge.initialize()
+            // Core can start from the Application Context. Do not launch the
+            // Tauri WebView Activity here — that is reserved for an explicit
+            // launcher/settings open.
+            Thread({
+                runCatching { OpenLessNative.nativeEnsureCoreStarted() }
+                    .onFailure { error -> Log.w(TAG, "headless core start failed", error) }
+            }, "openless-core-start").start()
         }
         recordProcessRestart()
         registerActivityLifecycleCallbacks(

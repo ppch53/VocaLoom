@@ -88,6 +88,33 @@ pub mod android {
         ACTIVE_CONTEXT.lock().unwrap().is_some()
     }
 
+    /// Initializes ndk-context from the process-lifetime registered Context
+    /// (Application / RuntimeService) when no Tao Activity is in the foreground.
+    /// The GlobalRef is kept for the rest of the process so the raw jobject
+    /// stored by ndk-context cannot dangle if ACTIVE_CONTEXT is later replaced.
+    pub fn initialize_ndk_context_from_registered() -> Result<(), String> {
+        static NDK_CONTEXT: Mutex<Option<(JavaVM, GlobalRef)>> = Mutex::new(None);
+        with_android_env(|env, context| {
+            let global = env
+                .new_global_ref(context)
+                .map_err(|error| format!("ndk GlobalRef: {error}"))?;
+            let vm = env
+                .get_java_vm()
+                .map_err(|error| format!("ndk JavaVM: {error}"))?;
+            let result = std::panic::catch_unwind(|| unsafe {
+                ndk_context::initialize_android_context(
+                    vm.get_java_vm_pointer() as *mut _,
+                    global.as_obj().as_raw() as *mut _,
+                );
+            });
+            if result.is_err() {
+                return Err("ndk-context already initialized or rejected".to_string());
+            }
+            *NDK_CONTEXT.lock().unwrap() = Some((vm, global));
+            Ok(())
+        })
+    }
+
     pub fn call_static_void(
         env: &mut JNIEnv,
         class_name: &str,

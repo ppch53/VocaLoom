@@ -30,7 +30,7 @@ function kotlinFunctionBody(functionSignature) {
 }
 
 const pasteBody = kotlinFunctionBody(
-  'private fun performPasteToFocusedFieldInternal(pasteText: String? = null)',
+  'private fun performPasteToFocusedFieldAsync(',
 );
 assert.match(
   pasteBody,
@@ -41,6 +41,35 @@ assert.doesNotMatch(
   pasteBody,
   /finally\s*\{[\s\S]*?invalidateEditableCache\s*\(/,
   'paste completion must retain the validated focus cache for a consecutive paste',
+);
+assert.match(
+  source,
+  /mainHandler\.postDelayed/,
+  'paste verification delays must use Handler.postDelayed instead of Thread.sleep',
+);
+assert.doesNotMatch(
+  source,
+  /Thread\.sleep/,
+  'accessibility paste must not sleep on the service thread',
+);
+
+const syncPasteBody = kotlinFunctionBody(
+  'private fun performPasteToFocusedFieldInternal(',
+);
+assert.match(
+  syncPasteBody,
+  /Looper\.myLooper\(\) == Looper\.getMainLooper\(\)/,
+  'sync paste must detect the accessibility main looper',
+);
+assert.match(
+  syncPasteBody,
+  /return AccessibilityPasteResult\.TIMEOUT/,
+  'sync paste on the main looper must return immediately instead of awaiting',
+);
+assert.ok(
+  syncPasteBody.indexOf('return AccessibilityPasteResult.TIMEOUT') <
+    syncPasteBody.indexOf('latch.await'),
+  'main-looper paste must return TIMEOUT before blocking on the paste latch',
 );
 
 const targetBody = kotlinFunctionBody('private fun findEditableTarget()');
