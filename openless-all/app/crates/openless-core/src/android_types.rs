@@ -234,6 +234,22 @@ pub fn classify_android_overlay_settings_change(
     AndroidOverlaySettingsAction::None
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum AndroidOverlayPermissionState {
+    Granted,
+    NotGranted,
+    NotAndroid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidOverlayStatus {
+    pub permission: AndroidOverlayPermissionState,
+    pub overlay_visible: bool,
+    pub message: String,
+}
+
 #[cfg(test)]
 mod android_overlay_tests {
     use super::*;
@@ -461,20 +477,4 @@ mod android_overlay_tests {
             }
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum AndroidOverlayPermissionState {
-    Granted,
-    NotGranted,
-    NotAndroid,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct AndroidOverlayStatus {
-    pub permission: AndroidOverlayPermissionState,
-    pub overlay_visible: bool,
-    pub message: String,
 }

@@ -713,7 +713,7 @@ fn notify_ime_session(value: serde_json::Value) {
             crate::android::jni::android::notify_ime_session_event(env, context, &payload)
         }) {
             log::error!(
-                "[android-native] notify IME session failed after retry: {retry_error} payload={payload}"
+                "[android-native] notify IME session failed after retry: {retry_error}"
             );
         }
     }
