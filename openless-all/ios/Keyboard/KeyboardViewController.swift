@@ -140,8 +140,12 @@ final class KeyboardViewController: UIInputViewController {
   private var directMicrophoneGranted = false
   private var directSession: DirectSession?
   private var directTask: Task<Void, Never>?
+  private var streamingASR: KeyboardStreamingASR?
+  private var streamingPump: KeyboardStreamingPCMPump?
   private var directLevel: Float = 0
   private var directFallback: KeyboardVoiceIntent?
+  private var disappearGrace: Task<Void, Never>?
+  private var limitNotice: String?
 
   private var target: InputTarget? {
     guard let documentID = DocumentIdentity.read(from: textDocumentProxy) else { return nil }
@@ -173,16 +177,18 @@ final class KeyboardViewController: UIInputViewController {
     voiceStartFeedback.prepare()
     voiceStopFeedback.prepare()
     voiceErrorFeedback.prepare()
+    disappearGrace?.cancel()
+    disappearGrace = nil
     readState()
     collectClipboardOnAppearance()
     ping()
     startIdleHeartbeat()
     considerAutomaticStart()
+    prewarmDirectCaptureIfReady()
   }
 
   override func viewWillDisappear(_ animated: Bool) {
     keyboardIsVisible = false
-    stopForDestinationChange()
     undoRecord = nil
     contextContinuity.reset()
     hideLearnedCapsule()
@@ -193,6 +199,25 @@ final class KeyboardViewController: UIInputViewController {
     idleHeartbeat?.invalidate()
     idleHeartbeat = nil
     observer = nil
+    // Brief UIKit detaches used to cancel capture immediately. Keep a short
+    // grace window so a transient hide does not drop an in-flight dictation.
+    if directSession != nil || (activeClient != nil && pendingStart == nil) {
+      disappearGrace?.cancel()
+      disappearGrace = Task { [weak self] in
+        do { try await Task.sleep(for: .seconds(KeyboardWebAudioCapture.interruptionGraceSeconds)) }
+        catch { return }
+        guard let self, !self.keyboardIsVisible else { return }
+        if self.directSession != nil, self.localPhase == .recording || self.localPhase == .starting {
+          self.finishDirect()
+        } else {
+          self.stopForDestinationChange()
+        }
+        self.directCapture.teardown()
+      }
+    } else {
+      stopForDestinationChange()
+      directCapture.teardown()
+    }
     super.viewWillDisappear(animated)
   }
 
@@ -200,7 +225,11 @@ final class KeyboardViewController: UIInputViewController {
     super.didReceiveMemoryWarning()
     closeClipboard()
     if let session = directSession {
-      failDirect("键盘内存不足，录音已停止。", intent: session.intent)
+      if localPhase == .recording || localPhase == .starting {
+        finishDirect()
+      } else if localPhase != .processing {
+        failDirect("键盘内存不足，录音已停止。", intent: session.intent)
+      }
     }
   }
 
@@ -850,34 +879,67 @@ final class KeyboardViewController: UIInputViewController {
       self.directLevel = level
       self.speak.updateRecordingLevel(level)
     }
-    directCapture.onLimit = { [weak self] in self?.finishDirect() }
+    directCapture.onPCM = { [weak self] chunk in
+      self?.streamingPump?.yield(chunk)
+    }
+    directCapture.onLimit = { [weak self] in
+      self?.limitNotice = "已达本次键盘录音时长上限，正在识别已录内容。"
+      self?.finishDirect()
+    }
+    directCapture.onInterrupted = { [weak self] in self?.finishDirect() }
     directCapture.onFailure = { [weak self] failure in
       guard let self, self.directSession?.id == session.id else { return }
       let message = failure == .permission ? "系统未允许键盘使用麦克风。" : "键盘无法启动或继续录音。"
       self.failDirect(message, intent: intent)
     }
-    directCapture.start(in: view)
+    if let streaming = KeyboardStreamingASR(configuration: config, credentials: credentials) {
+      streamingASR = streaming
+      let pump = KeyboardStreamingPCMPump(streaming: streaming)
+      streamingPump = pump
+      pump.start()
+    } else {
+      streamingASR = nil
+      streamingPump = nil
+    }
+    let limit = KeyboardDictationConfiguration.captureLimitSeconds(for: config.asr?.format)
+    directCapture.start(in: view, limitSeconds: limit)
     refreshVoice()
+  }
+
+  private func prewarmDirectCaptureIfReady() {
+    guard hasFullAccess, directMicrophoneGranted, let config = directConfiguration,
+      config.asr?.isSecure == true, view.window != nil else { return }
+    directCapture.prepare(in: view)
   }
 
   private func finishDirect() {
     guard let session = directSession, directTask == nil else { return }
     let pcm = directCapture.finish()
+    let pump = streamingPump
+    streamingPump = nil
+    streamingASR = nil
+    directCapture.onPCM = nil
     directLevel = 0
     if pcm.isEmpty {
+      pump?.cancel()
       failDirect("没有收到录音，请重试。", intent: session.intent)
       return
     }
     voiceFeedback(starting: false)
     localPhase = .processing
+    if let limitNotice {
+      notice = limitNotice
+      self.limitNotice = nil
+    }
     refreshVoice()
     let trace = KeyboardCloudDictationTrace()
     directTask = Task { [weak self] in
       do {
+        let streamed = await pump?.finish()
         let record = try await KeyboardCloudDictation().process(pcm, configuration: session.configuration,
           credentials: session.credentials, intent: session.intent, cursor: session.cursor,
           id: session.id, createdAt: session.startedAt, clipboard: session.clipboard.map { [$0] } ?? [],
-          trace: trace)
+          trace: trace, transcript: streamed)
         try Task.checkCancellation()
         self?.deliverDirect(record, session: session, pcm: pcm, trace: trace)
       } catch is CancellationError {} catch {
@@ -989,9 +1051,15 @@ final class KeyboardViewController: UIInputViewController {
   private func resetDirect() {
     directCapture.cancel()
     directCapture.onStarted = nil; directCapture.onLevel = nil
+    directCapture.onPCM = nil
     directCapture.onLimit = nil; directCapture.onFailure = nil
+    directCapture.onInterrupted = nil
+    streamingPump?.cancel()
+    streamingPump = nil
+    streamingASR = nil
     directTask?.cancel(); directTask = nil
     directSession = nil; directLevel = 0
+    limitNotice = nil
     attachedClipboard = nil
     activeClient = nil; activeTarget = nil; activeTranslationTitle = nil
     automaticStart = false
@@ -1000,6 +1068,7 @@ final class KeyboardViewController: UIInputViewController {
       deferredPreferences = nil
       updateOptionsMenu()
     }
+    if keyboardIsVisible { prewarmDirectCaptureIfReady() }
   }
 
   private func failDirect(_ message: String, intent: KeyboardVoiceIntent) {
@@ -1387,7 +1456,8 @@ final class KeyboardViewController: UIInputViewController {
     heartbeat?.invalidate()
     heartbeat = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
       let finished = MainActor.assumeIsolated {
-        guard let self, self.activeClient == client, self.view.window != nil else { return true }
+        guard let self, self.activeClient == client,
+          self.view.window != nil || self.disappearGrace != nil else { return true }
         if self.voiceProgress.expired(session: client) {
           self.voiceAction(.cancel)
           self.notice = "处理等待超时，请重试；已有结果可在 VocaLoom 中查看。"

@@ -1119,6 +1119,7 @@
 "主动录音后，文字会保存在这里。\n可在账户设置中开启键盘听写历史的加密同步。" = "Completed dictation appears here.\nYou can turn on encrypted sync for keyboard dictation history in Account settings.";
 "键盘听写历史暂未归档，请回到 VocaLoom 后重试。" = "Keyboard dictation history could not be saved. Return to VocaLoom to retry.";
 "键盘内存不足，录音已停止。" = "Recording stopped because the keyboard was low on memory.";
+"已达本次键盘录音时长上限，正在识别已录内容。" = "This keyboard recording reached the time limit. Recognizing the captured audio.";
 "前往主 App 授权" = "Authorize in VocaLoom";
 "使用兼容模式" = "Use compatibility mode";
 "设置兼容模式" = "Set up compatibility mode";

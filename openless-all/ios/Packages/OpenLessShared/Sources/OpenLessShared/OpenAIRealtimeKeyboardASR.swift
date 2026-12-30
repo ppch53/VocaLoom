@@ -12,7 +12,7 @@ protocol KeyboardRealtimeSocket: Sendable {
   func cancel()
 }
 
-private struct URLSessionRealtimeSocket: KeyboardRealtimeSocket, @unchecked Sendable {
+struct URLSessionRealtimeSocket: KeyboardRealtimeSocket, @unchecked Sendable {
   let task: URLSessionWebSocketTask
   func send(_ text: String) async throws { try await task.send(.string(text)) }
   func receive() async throws -> String {
@@ -96,24 +96,10 @@ enum OpenAIRealtimeKeyboardASR {
 
   /// Deterministic linear-interpolation 16 kHz → 24 kHz resampling of PCM16LE.
   static func resample(_ pcm: Data) -> [Int16] {
-    let input = pcm.chunkedBytes().map { Int16(littleEndian: $0) }
-    guard !input.isEmpty else { return [] }
-    var output = [Int16]()
-    output.reserveCapacity(input.count * sessionRate / inputRate + 1)
-    var j = 0
-    while j * inputRate < input.count * sessionRate {
-      let position = j * inputRate // fixed-point in output-sample units
-      let index = position / sessionRate
-      let remainder = position % sessionRate
-      let current = Int32(input[index])
-      let next = index + 1 < input.count ? Int32(input[index + 1]) : current
-      output.append(Int16(clamping: current + (next - current) * Int32(remainder) / Int32(sessionRate)))
-      j += 1
-    }
-    return output
+    resample(samples: pcm.chunkedInt16())
   }
 
-  private static func waitForSessionUpdated(_ socket: any KeyboardRealtimeSocket) async throws {
+  static func waitForSessionUpdated(_ socket: any KeyboardRealtimeSocket) async throws {
     let deadline = Date().addingTimeInterval(15)
     while true {
       try Task.checkCancellation()
@@ -122,7 +108,7 @@ enum OpenAIRealtimeKeyboardASR {
     }
   }
 
-  private static func waitForTranscript(_ socket: any KeyboardRealtimeSocket) async throws -> String {
+  static func waitForTranscript(_ socket: any KeyboardRealtimeSocket) async throws -> String {
     let deadline = Date().addingTimeInterval(20)
     while true {
       try Task.checkCancellation()
@@ -135,7 +121,7 @@ enum OpenAIRealtimeKeyboardASR {
     }
   }
 
-  private static func event(_ socket: any KeyboardRealtimeSocket) async throws -> [String: Any] {
+  static func event(_ socket: any KeyboardRealtimeSocket) async throws -> [String: Any] {
     let text = try await socket.receive()
     guard let event = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
       throw KeyboardCloudFailure.network
@@ -147,15 +133,183 @@ enum OpenAIRealtimeKeyboardASR {
     return event
   }
 
-  private static func send(_ socket: any KeyboardRealtimeSocket,
+  static func send(_ socket: any KeyboardRealtimeSocket,
     _ object: [String: Any]
   ) async throws {
     let data = try JSONSerialization.data(withJSONObject: object)
     try await socket.send(String(decoding: data, as: UTF8.self))
   }
+
+  static func sessionUpdate(model: String, prompt: String?) -> [String: Any] {
+    var transcription: [String: Any] = ["model": model]
+    if let prompt, !prompt.isEmpty { transcription["prompt"] = prompt }
+    return [
+      "type": "session.update",
+      "session": ["type": "transcription", "audio": ["input": [
+        "format": ["type": "audio/pcm", "rate": sessionRate],
+        "transcription": transcription,
+        "turn_detection": NSNull(),
+      ]]],
+    ]
+  }
 }
 
-private extension Int16 {
+/// Emits the same 24 kHz samples as `resample` while PCM is still arriving.
+/// Only the interpolation window is retained, so a 300 s session stays O(1)
+/// in keyboard RAM and remains bit-identical to the batch path.
+struct OpenAIRealtimeIncrementalResampler {
+  private var window: [Int16] = []
+  private var baseIndex = 0
+  private var inputCount = 0
+  private var emitted = 0
+
+  var retainedSampleCount: Int { window.count }
+
+  mutating func push(_ pcm: Data, finished: Bool) -> [Int16] {
+    let samples = pcm.chunkedInt16()
+    window.append(contentsOf: samples)
+    inputCount += samples.count
+    return emit(finished: finished)
+  }
+
+  private mutating func emit(finished: Bool) -> [Int16] {
+    guard inputCount > 0 else { return [] }
+    var output = [Int16]()
+    var j = emitted
+    while true {
+      let position = j * OpenAIRealtimeKeyboardASR.inputRate
+      if finished {
+        guard position < inputCount * OpenAIRealtimeKeyboardASR.sessionRate else { break }
+      }
+      let index = position / OpenAIRealtimeKeyboardASR.sessionRate
+      let remainder = position % OpenAIRealtimeKeyboardASR.sessionRate
+      if !finished {
+        if remainder == 0 {
+          guard index < inputCount else { break }
+        } else {
+          guard index + 1 < inputCount else { break }
+        }
+      } else {
+        guard index < inputCount else { break }
+      }
+      let local = index - baseIndex
+      guard local >= 0, local < window.count else { break }
+      let current = Int32(window[local])
+      let next: Int32
+      if index + 1 < inputCount, local + 1 < window.count {
+        next = Int32(window[local + 1])
+      } else {
+        next = current
+      }
+      output.append(Int16(clamping: current + (next - current) * Int32(remainder)
+        / Int32(OpenAIRealtimeKeyboardASR.sessionRate)))
+      j += 1
+    }
+    emitted = j
+    trimWindow()
+    return output
+  }
+
+  private mutating func trimWindow() {
+    guard inputCount > 0 else { return }
+    let nextIndex = (emitted * OpenAIRealtimeKeyboardASR.inputRate)
+      / OpenAIRealtimeKeyboardASR.sessionRate
+    let keepFrom = min(nextIndex, inputCount - 1)
+    let drop = keepFrom - baseIndex
+    if drop > 0 {
+      window.removeFirst(min(drop, window.count))
+      baseIndex += drop
+    }
+  }
+}
+
+extension OpenAIRealtimeKeyboardASR {
+  static func resample(samples input: [Int16]) -> [Int16] {
+    guard !input.isEmpty else { return [] }
+    var output = [Int16]()
+    output.reserveCapacity(input.count * sessionRate / inputRate + 1)
+    var j = 0
+    while j * inputRate < input.count * sessionRate {
+      let position = j * inputRate
+      let index = position / sessionRate
+      let remainder = position % sessionRate
+      let current = Int32(input[index])
+      let next = index + 1 < input.count ? Int32(input[index + 1]) : current
+      output.append(Int16(clamping: current + (next - current) * Int32(remainder) / Int32(sessionRate)))
+      j += 1
+    }
+    return output
+  }
+}
+
+/// Live transcription: connect when capture starts, append PCM as it arrives,
+/// commit only after the user stops talking.
+actor OpenAIRealtimeLiveSession {
+  private let socket: any KeyboardRealtimeSocket
+  private let model: String
+  private let prompt: String?
+  private var resampler = OpenAIRealtimeIncrementalResampler()
+  private var pending: [Int16] = []
+  private var producedSamples = 0
+  private var started = false
+  private var closed = false
+
+  init(socket: any KeyboardRealtimeSocket, model: String, prompt: String?) {
+    self.socket = socket
+    self.model = model
+    self.prompt = prompt
+  }
+
+  func start() async throws {
+    try await OpenAIRealtimeKeyboardASR.send(socket, OpenAIRealtimeKeyboardASR.sessionUpdate(model: model, prompt: prompt))
+    try await OpenAIRealtimeKeyboardASR.waitForSessionUpdated(socket)
+    started = true
+  }
+
+  func append(_ pcm: Data) async throws {
+    guard started, !closed else { return }
+    let samples = resampler.push(pcm, finished: false)
+    producedSamples += samples.count
+    pending.append(contentsOf: samples)
+    try await flush(force: false)
+  }
+
+  func finish() async throws -> String {
+    guard started, !closed else { throw KeyboardCloudFailure.network }
+    let tail = resampler.push(Data(), finished: true)
+    producedSamples += tail.count
+    pending.append(contentsOf: tail)
+    if producedSamples < OpenAIRealtimeKeyboardASR.minimumSamples {
+      let pad = OpenAIRealtimeKeyboardASR.minimumSamples - producedSamples
+      pending.append(contentsOf: [Int16](repeating: 0, count: pad))
+      producedSamples += pad
+    }
+    try await flush(force: true)
+    try await OpenAIRealtimeKeyboardASR.send(socket, ["type": "input_audio_buffer.commit"])
+    closed = true
+    return try await OpenAIRealtimeKeyboardASR.waitForTranscript(socket)
+  }
+
+  func cancel() {
+    closed = true
+    socket.cancel()
+  }
+
+  private func flush(force: Bool) async throws {
+    while pending.count >= OpenAIRealtimeKeyboardASR.chunkSamples
+      || (force && !pending.isEmpty) {
+      let count = min(OpenAIRealtimeKeyboardASR.chunkSamples, pending.count)
+      let chunk = pending.prefix(count).flatMap(\.littleEndianBytes)
+      pending.removeFirst(count)
+      try await OpenAIRealtimeKeyboardASR.send(socket, [
+        "type": "input_audio_buffer.append",
+        "audio": Data(chunk).base64EncodedString(),
+      ])
+    }
+  }
+}
+
+extension Int16 {
   init(littleEndian bytes: (UInt8, UInt8)) {
     self.init(bitPattern: UInt16(bytes.0) | UInt16(bytes.1) << 8)
   }
@@ -164,15 +318,15 @@ private extension Int16 {
   }
 }
 
-private extension Data {
-  func chunkedBytes() -> [(UInt8, UInt8)] {
-    var pairs = [(UInt8, UInt8)]()
-    pairs.reserveCapacity(count / 2)
+extension Data {
+  func chunkedInt16() -> [Int16] {
+    var samples = [Int16]()
+    samples.reserveCapacity(count / 2)
     var index = startIndex
     while index + 1 < endIndex {
-      pairs.append((self[index], self[index + 1]))
+      samples.append(Int16(littleEndian: (self[index], self[index + 1])))
       index += 2
     }
-    return pairs
+    return samples
   }
 }

@@ -7,22 +7,72 @@ import WebKit
 final class KeyboardWebAudioCapture: NSObject, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
   enum Failure: Error { case permission, unavailable }
 
+  static let pcmStallSeconds = 8
+  static let startupStallSeconds = 12
+  static let interruptionGraceSeconds: TimeInterval = 2
+
   private static let bridge = "keyboardAudio"
   private static let origin = URL(string: "https://keyboard-dictation.invalid/")!
-  private static let limit = KeyboardDictationConfiguration.recordingLimit
+  private var limit = KeyboardDictationConfiguration.recordingLimit
     * KeyboardDictationConfiguration.pcmBytesPerSecond
   private var webView: WKWebView?
   private var pcm = Data()
+  private var pcmCount = 0
+  private var pcmFile: URL?
+  private var pcmHandle: FileHandle?
   private var lifecycle: Task<Void, Never>?
+  private var hiddenGrace: Task<Void, Never>?
   private var activity = ContinuousClock.now
   private var started = false
+  private var pageReady = false
+  private var captureRequested = false
+  private var prepared = false
   var onStarted: (() -> Void)?
   var onLevel: ((Float) -> Void)?
+  var onPCM: ((Data) -> Void)?
   var onLimit: (() -> Void)?
   var onFailure: ((Failure) -> Void)?
+  var onInterrupted: (() -> Void)?
 
-  func start(in container: UIView) {
+  /// Loads the hidden page without calling `getUserMedia`, so the mic indicator
+  /// stays off until the user actually starts dictation.
+  func prepare(in container: UIView) {
     guard webView == nil else { return }
+    attachPage(in: container)
+    prepared = true
+    captureRequested = false
+  }
+
+  func start(in container: UIView, limitSeconds: Int = KeyboardDictationConfiguration.recordingLimit) {
+    limit = max(1, limitSeconds) * KeyboardDictationConfiguration.pcmBytesPerSecond
+    if webView == nil { attachPage(in: container) }
+    pcm = Data()
+    started = false
+    activity = .now
+    openPCMFile()
+    captureRequested = true
+    beginCaptureIfReady()
+    startWatchdog()
+  }
+
+  func finish() -> Data {
+    stopCapture(keepPage: prepared)
+    let recording = collectedPCM()
+    resetPCM()
+    return recording
+  }
+
+  func cancel() {
+    stopCapture(keepPage: false)
+    resetPCM()
+  }
+
+  func teardown() {
+    prepared = false
+    cancel()
+  }
+
+  private func attachPage(in container: UIView) {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.allowsInlineMediaPlayback = true
@@ -34,18 +84,22 @@ final class KeyboardWebAudioCapture: NSObject, WKUIDelegate, WKNavigationDelegat
     page.accessibilityElementsHidden = true
     page.uiDelegate = self
     page.navigationDelegate = self
-    pcm = Data()
-    started = false
-    activity = .now
+    pageReady = false
     webView = page
     container.addSubview(page)
     page.loadHTMLString(Self.document, baseURL: Self.origin)
+  }
+
+  private func startWatchdog() {
+    lifecycle?.cancel()
     lifecycle = Task { [weak self] in
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(1)) } catch { return }
         guard let self, let page = self.webView else { return }
-        guard page.window != nil,
-          self.activity.duration(to: .now) < .seconds(self.started ? 4 : 9) else {
+        let stall = self.started ? Self.pcmStallSeconds : Self.startupStallSeconds
+        let windowMissing = page.window == nil && self.hiddenGrace == nil
+        guard !windowMissing,
+          self.activity.duration(to: .now) < .seconds(stall) else {
           self.fail(.unavailable)
           return
         }
@@ -54,28 +108,29 @@ final class KeyboardWebAudioCapture: NSObject, WKUIDelegate, WKNavigationDelegat
     }
   }
 
-  func finish() -> Data {
-    stopPage()
-    let recording = pcm
-    pcm = Data()
-    return recording
+  private func beginCaptureIfReady() {
+    guard captureRequested, pageReady, let page = webView else { return }
+    page.evaluateJavaScript("void window.captureStart?.()") { [weak self, weak page] _, error in
+      if let self, self.webView === page, error != nil { self.fail(.unavailable) }
+    }
   }
 
-  func cancel() {
-    stopPage()
-    pcm = Data()
-  }
-
-  private func stopPage() {
+  private func stopCapture(keepPage: Bool) {
     lifecycle?.cancel()
     lifecycle = nil
+    hiddenGrace?.cancel()
+    hiddenGrace = nil
+    captureRequested = false
+    started = false
     guard let page = webView else { return }
+    page.evaluateJavaScript("window.captureStop?.()")
+    page.setMicrophoneCaptureState(.none, completionHandler: nil)
+    if keepPage { return }
     webView = nil
+    pageReady = false
     page.configuration.userContentController.removeScriptMessageHandler(forName: Self.bridge)
     page.uiDelegate = nil
     page.navigationDelegate = nil
-    page.evaluateJavaScript("window.captureStop?.()")
-    page.setMicrophoneCaptureState(.none, completionHandler: nil)
     page.removeFromSuperview()
   }
 
@@ -84,12 +139,51 @@ final class KeyboardWebAudioCapture: NSObject, WKUIDelegate, WKNavigationDelegat
     onFailure?(error)
   }
 
+  private func openPCMFile() {
+    resetPCM()
+    let url = FileManager.default.temporaryDirectory
+      .appendingPathComponent("vocaloom-keyboard-\(UUID().uuidString).pcm")
+    FileManager.default.createFile(atPath: url.path, contents: nil)
+    pcmFile = url
+    pcmHandle = try? FileHandle(forWritingTo: url)
+  }
+
+  private func collectedPCM() -> Data {
+    try? pcmHandle?.close()
+    pcmHandle = nil
+    if let pcmFile, let data = try? Data(contentsOf: pcmFile), !data.isEmpty { return data }
+    return pcm
+  }
+
+  private func resetPCM() {
+    try? pcmHandle?.close()
+    pcmHandle = nil
+    if let pcmFile { try? FileManager.default.removeItem(at: pcmFile) }
+    pcmFile = nil
+    pcm = Data()
+    pcmCount = 0
+  }
+
+  private func noteHidden() {
+    hiddenGrace?.cancel()
+    hiddenGrace = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(Self.interruptionGraceSeconds)) } catch { return }
+      guard let self, self.captureRequested else { return }
+      if self.started, self.pcmCount >= 640 {
+        self.onInterrupted?()
+      } else {
+        self.fail(.unavailable)
+      }
+    }
+  }
+
   func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
     initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
     decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void
   ) {
     let authorized = self.webView === webView && webView.window != nil && frame.isMainFrame
       && origin.host == Self.origin.host && origin.protocol == "https" && type == .microphone
+      && captureRequested
     decisionHandler(authorized ? .grant : .deny)
   }
 
@@ -103,9 +197,8 @@ final class KeyboardWebAudioCapture: NSObject, WKUIDelegate, WKNavigationDelegat
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard self.webView === webView else { return }
-    webView.evaluateJavaScript("void window.captureStart?.()") { [weak self, weak webView] _, error in
-      if let self, self.webView === webView, error != nil { self.fail(.unavailable) }
-    }
+    pageReady = true
+    beginCaptureIfReady()
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -125,18 +218,30 @@ final class KeyboardWebAudioCapture: NSObject, WKUIDelegate, WKNavigationDelegat
     switch event {
     case "permission": fail(.permission)
     case "unavailable": fail(.unavailable)
+    case "hidden":
+      if captureRequested { noteHidden() }
+    case "visible":
+      hiddenGrace?.cancel()
+      hiddenGrace = nil
+      activity = .now
     case "pcm":
-      guard let encoded = body["data"] as? String, encoded.utf8.count <= 856,
+      guard captureRequested, let encoded = body["data"] as? String, encoded.utf8.count <= 856,
         let bytes = Data(base64Encoded: encoded), bytes.count == 640,
         let rms = body["rms"] as? Double, rms.isFinite else { return }
       activity = .now
-      pcm.append(bytes)
+      if pcmHandle != nil {
+        try? pcmHandle?.write(contentsOf: bytes)
+      } else {
+        pcm.append(bytes)
+      }
+      pcmCount += bytes.count
+      onPCM?(bytes)
       if !started {
         started = true
         onStarted?()
       }
       onLevel?(Float(min(max(rms, 0), 1)))
-      if pcm.count >= Self.limit { onLimit?() }
+      if pcmCount >= limit { onLimit?() }
     default: break
     }
   }
@@ -229,7 +334,7 @@ final class KeyboardWebAudioCapture: NSObject, WKUIDelegate, WKNavigationDelegat
       if (active) return;
       active = true;
       lastHeartbeat = Date.now();
-      watchdog = setInterval(() => { if (Date.now() - lastHeartbeat > 3500) stop(); }, 500);
+      watchdog = setInterval(() => { if (Date.now() - lastHeartbeat > 8000) stop(); }, 500);
       try {
         if (!navigator.mediaDevices?.getUserMedia) { fail('unavailable'); return; }
         if (navigator.audioSession) {
@@ -285,9 +390,10 @@ final class KeyboardWebAudioCapture: NSObject, WKUIDelegate, WKNavigationDelegat
         fail(error?.name === 'NotAllowedError' ? 'permission' : 'unavailable');
       }
     };
-    window.addEventListener('pagehide', stop);
+    window.addEventListener('pagehide', () => send({ event: 'hidden' }));
+    window.addEventListener('pageshow', () => send({ event: 'visible' }));
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) fail('unavailable');
+      send({ event: document.hidden ? 'hidden' : 'visible' });
     });
     </script></body></html>
     """#

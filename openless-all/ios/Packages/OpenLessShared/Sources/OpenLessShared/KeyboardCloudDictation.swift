@@ -39,19 +39,22 @@ public struct KeyboardCloudDictation: Sendable {
   public func process(_ pcm: Data, configuration: KeyboardDictationConfiguration,
     credentials: KeyboardDictationCredentials, intent: KeyboardVoiceIntent,
     cursor: KeyboardCursorContext?, id: UUID, createdAt: Date, clipboard: [String] = [],
-    trace: KeyboardCloudDictationTrace? = nil
+    trace: KeyboardCloudDictationTrace? = nil, transcript streamed: String? = nil
   ) async throws -> KeyboardDictationHistory {
     guard configuration.revision == credentials.revision, configuration.allows(intent),
       let asr = configuration.asr, let style = configuration.style(for: intent) else {
       throw KeyboardCloudFailure.configuration
     }
-    guard pcm.count >= 640 && pcm.count.isMultiple(of: 2),
-      pcm.count <= KeyboardDictationConfiguration.recordingLimit * KeyboardDictationConfiguration.pcmBytesPerSecond else {
+    let limit = KeyboardDictationConfiguration.captureLimitSeconds(for: asr.format)
+      * KeyboardDictationConfiguration.pcmBytesPerSecond
+    guard pcm.count >= 640 && pcm.count.isMultiple(of: 2), pcm.count <= limit else {
       throw KeyboardCloudFailure.noAudio
     }
     let raw: String
     do {
-      if asr.format == .volcengine {
+      if let streamed, !streamed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        raw = streamed
+      } else if asr.format == .volcengine {
         let request = try Self.request(channel: asr, query: credentials.asrQuery, headers: credentials.asrHeaders)
         raw = try await VolcengineKeyboardASR.transcribe(pcm, request: request, dictionary: configuration.dictionary)
       } else if asr.format == .openAIRealtime {
@@ -76,7 +79,7 @@ public struct KeyboardCloudDictation: Sendable {
     let clipboardContext = ClipboardContextFilter.text(from: clipboard)
     trace?.record(clipboardContext: clipboardContext)
     var text = transcript
-    if let llm {
+    if let llm, !configuration.skipsPolish(for: transcript, intent: intent) {
       do {
         let request = try Self.polishRequest(transcript, channel: llm, credentials: credentials,
           style: style, translation: intent.targetLanguage, dictionary: configuration.dictionary, cursor: cursor,
@@ -183,16 +186,18 @@ public struct KeyboardCloudDictation: Sendable {
     switch channel.format {
     case .chatCompletions:
       body["messages"] = [["role": "system", "content": system], ["role": "user", "content": user]]
-      body["stream"] = false
+      body["stream"] = true
     case .responses:
       body["instructions"] = system
       body["input"] = user
       body["store"] = false
       body["max_output_tokens"] = maxTokens
+      body["stream"] = true
     case .messages:
       body["system"] = system
       body["messages"] = [["role": "user", "content": user]]
       body["max_tokens"] = maxTokens
+      body["stream"] = true
     case .geminiText:
       body = ["systemInstruction": ["parts": [["text": system]]],
         "contents": [["role": "user", "parts": [["text": user]]]],
@@ -201,10 +206,11 @@ public struct KeyboardCloudDictation: Sendable {
     }
     if let temperature = channel.temperature, channel.format != .geminiText { body["temperature"] = temperature }
     try setJSON(body, on: &request)
+    request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
     return request
   }
 
-  private static func request(channel: KeyboardDictationChannel, query: String?, headers: [String: String]) throws -> URLRequest {
+  static func request(channel: KeyboardDictationChannel, query: String?, headers: [String: String]) throws -> URLRequest {
     guard channel.isSecure, channel.model.utf8.count <= 512,
       var url = URLComponents(url: channel.endpoint, resolvingAgainstBaseURL: false),
       query?.utf8.count ?? 0 <= 8_192 else {
@@ -234,7 +240,15 @@ public struct KeyboardCloudDictation: Sendable {
       guard !model.isEmpty, model.utf8.allSatisfy({ byte in
         (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || [45, 46, 95].contains(byte)
       }) else { throw KeyboardCloudFailure.configuration }
-      url.path = "\(base)/models/\(model):generateContent"
+      let action = channel.format == .geminiText ? "streamGenerateContent" : "generateContent"
+      url.path = "\(base)/models/\(model):\(action)"
+      if channel.format == .geminiText {
+        var items = url.queryItems ?? []
+        if !items.contains(where: { $0.name == "alt" }) {
+          items.append(URLQueryItem(name: "alt", value: "sse"))
+        }
+        url.queryItems = items
+      }
     default: break
     }
     if let query {
@@ -330,7 +344,10 @@ public struct KeyboardCloudDictation: Sendable {
     }
   }
 
-  private static func completion(from data: Data, format: KeyboardDictationChannel.Format) throws -> String {
+  static func completion(from data: Data, format: KeyboardDictationChannel.Format) throws -> String {
+    if let streamed = streamedCompletion(from: data, format: format), !streamed.isEmpty {
+      return streamed
+    }
     let object = try json(data)
     switch format {
     case .chatCompletions: return chatText(object)
@@ -346,6 +363,63 @@ public struct KeyboardCloudDictation: Sendable {
     }
   }
 
+  /// Providers that ignore `stream: true` still return a JSON body; SSE is
+  /// detected by a leading `data:` / `event:` line. Empty SSE falls through.
+  static func streamedCompletion(from data: Data, format: KeyboardDictationChannel.Format) -> String? {
+    let text = String(decoding: data, as: UTF8.self)
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.hasPrefix("data:") || trimmed.hasPrefix("event:") || trimmed.contains("\ndata:") else {
+      return nil
+    }
+    var assembled = ""
+    for payload in ssePayloads(in: text) {
+      guard let object = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else {
+        continue
+      }
+      switch format {
+      case .chatCompletions:
+        let choices = object["choices"] as? [[String: Any]]
+        let delta = choices?.first?["delta"] as? [String: Any]
+        assembled += textParts(delta?["content"])
+        if assembled.isEmpty { assembled += chatText(object) }
+      case .responses:
+        if object["type"] as? String == "response.output_text.delta", let delta = object["delta"] as? String {
+          assembled += delta
+        } else if let output = object["output_text"] as? String, assembled.isEmpty {
+          assembled = output
+        }
+      case .messages:
+        if object["type"] as? String == "content_block_delta",
+          let delta = object["delta"] as? [String: Any], let piece = delta["text"] as? String {
+          assembled += piece
+        } else if assembled.isEmpty {
+          assembled += textParts(object["content"])
+        }
+      case .geminiText:
+        let candidates = object["candidates"] as? [[String: Any]]
+        assembled += textParts((candidates?.first?["content"] as? [String: Any])?["parts"])
+      default:
+        return nil
+      }
+    }
+    return assembled
+  }
+
+  static func ssePayloads(in text: String) -> [String] {
+    var payloads: [String] = []
+    for block in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n\n") {
+      var lines: [String] = []
+      for raw in block.split(separator: "\n", omittingEmptySubsequences: false) {
+        let line = String(raw)
+        guard line.hasPrefix("data:") else { continue }
+        lines.append(String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces))
+      }
+      let joined = lines.joined(separator: "\n")
+      if !joined.isEmpty && joined != "[DONE]" { payloads.append(joined) }
+    }
+    return payloads
+  }
+
   static let session = {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpShouldSetCookies = false
@@ -355,18 +429,36 @@ public struct KeyboardCloudDictation: Sendable {
     return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
   }()
 
-  private static func responseData(for request: URLRequest) async throws -> Data {
-    let (bytes, response) = try await session.bytes(for: request)
+  /// Live keyboard ASR can stay open for the streaming capture cap, so it
+  /// cannot share the 60 s HTTP resource timeout used by batch requests.
+  static let streamingSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpShouldSetCookies = false
+    configuration.urlCache = nil
+    configuration.timeoutIntervalForRequest = 60
+    configuration.timeoutIntervalForResource = TimeInterval(
+      KeyboardDictationConfiguration.streamingRecordingLimit + 60)
+    return URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+  }()
+
+  static let responseLimit = 384 * 1024
+
+  /// `URLSession.data` reads the body in network-sized chunks. The previous
+  /// `for try await byte in bytes` loop paid an async hop per byte and made
+  /// even short keyboard dictations wait on response assembly.
+  static func boundedResponse(_ data: Data, response: URLResponse) throws -> Data {
     guard let http = response as? HTTPURLResponse else { throw KeyboardCloudFailure.network }
     guard (200..<300).contains(http.statusCode) else { throw KeyboardCloudFailure.rejected(http.statusCode) }
-    let limit = 384 * 1024
-    guard response.expectedContentLength <= limit else { throw KeyboardCloudFailure.network }
-    var data = Data()
-    for try await byte in bytes {
-      guard data.count < limit else { throw KeyboardCloudFailure.network }
-      data.append(byte)
+    guard http.expectedContentLength <= Int64(responseLimit) || http.expectedContentLength < 0,
+      data.count <= responseLimit else {
+      throw KeyboardCloudFailure.network
     }
     return data
+  }
+
+  private static func responseData(for request: URLRequest) async throws -> Data {
+    let (data, response) = try await session.data(for: request)
+    return try boundedResponse(data, response: response)
   }
 
   private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {

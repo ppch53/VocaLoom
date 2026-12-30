@@ -31,6 +31,20 @@ public struct KeyboardDictationChannel: Codable, Equatable, Sendable {
       && endpoint.host?.isEmpty == false && endpoint.user == nil && endpoint.password == nil
       && endpoint.fragment == nil
   }
+
+  /// Keyboard-direct adapters that already speak a WebSocket protocol and can
+  /// accept PCM while the user is still talking. HTTP/Omni/DashScope-flash
+  /// routes stay batch-only; see `KeyboardStreamingASR`.
+  public var supportsLiveStreaming: Bool { format.supportsLiveStreaming }
+}
+
+extension KeyboardDictationChannel.Format {
+  /// Keyboard-direct adapters that already speak a WebSocket protocol and can
+  /// accept PCM while the user is still talking. HTTP/Omni/DashScope-flash
+  /// routes stay batch-only.
+  public var supportsLiveStreaming: Bool {
+    self == .volcengine || self == .openAIRealtime
+  }
 }
 
 /// Only routing information and the prompt inputs live in the App Group.
@@ -50,8 +64,21 @@ public struct KeyboardDictationConfiguration: Codable, Equatable, Sendable {
   public static let mailboxKey = "keyboardDictationConfiguration.v1"
   public static let microphonePermissionKey = "keyboardDictationMicrophoneGranted.v1"
   // Bound audio and encoded request bodies independently of the host's capture limit.
+  /// HTTP/batch adapters still assemble a WAV in keyboard RAM, so they keep the
+  /// original 90 s cap. Live WebSocket adapters stream PCM as it arrives and
+  /// spill the fallback copy to a temp file, so they can run longer.
   public static let recordingLimit = 90
+  public static let streamingRecordingLimit = 300
   public static let pcmBytesPerSecond = 32_000
+  public static var maxRecordingLimit: Int { streamingRecordingLimit }
+
+  public static func captureLimitSeconds(for format: KeyboardDictationChannel.Format?) -> Int {
+    format?.supportsLiveStreaming == true ? streamingRecordingLimit : recordingLimit
+  }
+
+  public static func captureLimitSeconds(for channel: KeyboardDictationChannel?) -> Int {
+    captureLimitSeconds(for: channel?.format)
+  }
 
   public let version: Int
   public let revision: UUID
@@ -66,11 +93,14 @@ public struct KeyboardDictationConfiguration: Codable, Equatable, Sendable {
   /// Why `asr`/`llm` is absent; payloads from earlier hosts simply have no key.
   public let asrUnavailableReason: String?
   public let llmUnavailableReason: String?
+  /// Matches Core `polish_skip_max_chars`. `0` disables the short-text skip.
+  public let polishSkipMaxChars: Int
 
   public init(revision: UUID, asr: KeyboardDictationChannel?, llm: KeyboardDictationChannel?,
     activeStyleID: String, styles: [Style], dictionary: [String],
     sourceLanguage: String, translationTarget: String? = nil, developerMode: Bool = false,
-    asrUnavailableReason: String? = nil, llmUnavailableReason: String? = nil
+    asrUnavailableReason: String? = nil, llmUnavailableReason: String? = nil,
+    polishSkipMaxChars: Int = 0
   ) {
     version = 1
     self.revision = revision
@@ -84,6 +114,55 @@ public struct KeyboardDictationConfiguration: Codable, Equatable, Sendable {
     self.developerMode = developerMode
     self.asrUnavailableReason = asrUnavailableReason
     self.llmUnavailableReason = llmUnavailableReason
+    self.polishSkipMaxChars = max(0, polishSkipMaxChars)
+  }
+
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    version = try values.decode(Int.self, forKey: .version)
+    revision = try values.decode(UUID.self, forKey: .revision)
+    asr = try values.decodeIfPresent(KeyboardDictationChannel.self, forKey: .asr)
+    llm = try values.decodeIfPresent(KeyboardDictationChannel.self, forKey: .llm)
+    activeStyleID = try values.decode(String.self, forKey: .activeStyleID)
+    styles = try values.decode([Style].self, forKey: .styles)
+    dictionary = try values.decode([String].self, forKey: .dictionary)
+    sourceLanguage = try values.decode(String.self, forKey: .sourceLanguage)
+    translationTarget = try values.decodeIfPresent(String.self, forKey: .translationTarget)
+    developerMode = try values.decodeIfPresent(Bool.self, forKey: .developerMode) ?? false
+    asrUnavailableReason = try values.decodeIfPresent(String.self, forKey: .asrUnavailableReason)
+    llmUnavailableReason = try values.decodeIfPresent(String.self, forKey: .llmUnavailableReason)
+    polishSkipMaxChars = max(0, try values.decodeIfPresent(Int.self, forKey: .polishSkipMaxChars) ?? 0)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(version, forKey: .version)
+    try values.encode(revision, forKey: .revision)
+    try values.encodeIfPresent(asr, forKey: .asr)
+    try values.encodeIfPresent(llm, forKey: .llm)
+    try values.encode(activeStyleID, forKey: .activeStyleID)
+    try values.encode(styles, forKey: .styles)
+    try values.encode(dictionary, forKey: .dictionary)
+    try values.encode(sourceLanguage, forKey: .sourceLanguage)
+    try values.encodeIfPresent(translationTarget, forKey: .translationTarget)
+    try values.encode(developerMode, forKey: .developerMode)
+    try values.encodeIfPresent(asrUnavailableReason, forKey: .asrUnavailableReason)
+    try values.encodeIfPresent(llmUnavailableReason, forKey: .llmUnavailableReason)
+    try values.encode(polishSkipMaxChars, forKey: .polishSkipMaxChars)
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case version, revision, asr, llm, activeStyleID, styles, dictionary, sourceLanguage
+    case translationTarget, developerMode, asrUnavailableReason, llmUnavailableReason
+    case polishSkipMaxChars
+  }
+
+  /// Issue #1032: skip the LLM when the transcript is short, unless this is a
+  /// translation (output language differs) or the threshold is 0.
+  public func skipsPolish(for transcript: String, intent: KeyboardVoiceIntent) -> Bool {
+    guard polishSkipMaxChars > 0, intent.kind != .translation else { return false }
+    let chars = transcript.filter { !$0.isWhitespace }.count
+    return chars <= polishSkipMaxChars
   }
 
   public func style(for intent: KeyboardVoiceIntent) -> Style? {
@@ -166,6 +245,6 @@ public struct KeyboardDictationHistory: Codable, Equatable, Sendable {
       && !finalText.isEmpty && finalText.utf8.count <= SharedContract.maxTextBytes
       && ["raw", "light", "structured", "formal"].contains(mode)
       && !stylePackID.isEmpty && stylePackID.utf8.count <= 128
-      && (1...KeyboardDictationConfiguration.recordingLimit * 1_000).contains(durationMs)
+      && (1...KeyboardDictationConfiguration.maxRecordingLimit * 1_000).contains(durationMs)
   }
 }
