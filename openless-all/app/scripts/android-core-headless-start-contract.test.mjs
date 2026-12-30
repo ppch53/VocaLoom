@@ -48,6 +48,28 @@ test('IME warmup starts Core without launching the Tauri Activity', () => {
   assert.match(mobile, /registered_android_coordinator/);
 });
 
+test('headless Core start and Tauri setup share one serialized Coordinator', () => {
+  assert.match(mobile, /static ANDROID_CORE_START_LOCK/);
+  const shared = functionBody(mobile, 'fn start_android_core_runtime(');
+  assert.match(shared, /ANDROID_CORE_START_LOCK/);
+  assert.match(shared, /registered_android_coordinator\(\)/);
+  assert.match(shared, /register_android_coordinator/);
+  const createPath = shared.slice(shared.indexOf('Arc::new(Coordinator::new())'));
+  assert.ok(
+    createPath.indexOf('register_android_coordinator') < createPath.indexOf('core_backend.start()'),
+    'Coordinator must be registered before start() so a waiter reuses the same instance',
+  );
+  const setup = functionBody(mobile, '.setup(|app|');
+  assert.match(setup, /start_android_core_runtime\(\)/);
+  assert.doesNotMatch(
+    setup,
+    /registered_android_coordinator\(\)\s*\.unwrap_or_else\(\|\| Arc::new\(Coordinator::new\(\)\)\)/,
+  );
+  const ensure = functionBody(mobile, 'pub fn ensure_android_core_started(');
+  assert.match(ensure, /start_android_core_runtime\(\)/);
+  assert.doesNotMatch(ensure, /static START_LOCK/);
+});
+
 test('settings WebView watchdog finishes the host without killing the IME process', () => {
   assert.doesNotMatch(warmup, /killProcess/);
   assert.doesNotMatch(warmup, /restartProcessAsLastResort/);

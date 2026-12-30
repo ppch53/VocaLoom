@@ -53,6 +53,25 @@ assert.doesNotMatch(
   'accessibility paste must not sleep on the service thread',
 );
 
+const syncPasteBody = kotlinFunctionBody(
+  'private fun performPasteToFocusedFieldInternal(',
+);
+assert.match(
+  syncPasteBody,
+  /Looper\.myLooper\(\) == Looper\.getMainLooper\(\)/,
+  'sync paste must detect the accessibility main looper',
+);
+assert.match(
+  syncPasteBody,
+  /return AccessibilityPasteResult\.TIMEOUT/,
+  'sync paste on the main looper must return immediately instead of awaiting',
+);
+assert.ok(
+  syncPasteBody.indexOf('return AccessibilityPasteResult.TIMEOUT') <
+    syncPasteBody.indexOf('latch.await'),
+  'main-looper paste must return TIMEOUT before blocking on the paste latch',
+);
+
 const targetBody = kotlinFunctionBody('private fun findEditableTarget()');
 const rootBody = kotlinFunctionBody('private fun findEditableInRoot(root: AccessibilityNodeInfo)');
 assert.match(

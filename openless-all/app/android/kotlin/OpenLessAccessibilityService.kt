@@ -1322,6 +1322,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
     ): AccessibilityPasteResult {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             Log.w(TAG, "sync paste requested on the accessibility main thread")
+            return AccessibilityPasteResult.TIMEOUT
         }
         val latch = CountDownLatch(1)
         val result = AtomicReference(AccessibilityPasteResult.TIMEOUT)

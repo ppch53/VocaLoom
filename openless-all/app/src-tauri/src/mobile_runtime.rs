@@ -38,10 +38,13 @@ pub fn run() {
 
             // IME / RuntimeService may already have started Core without a
             // WebView. Reuse that Coordinator so Tauri managed state and the
-            // JNI backend stay the same instance.
+            // JNI backend stay the same instance. Android startup is
+            // serialized with the headless path so a launcher cold-start
+            // cannot create a second Coordinator while Application is still
+            // inside core_backend.start().
             #[cfg(target_os = "android")]
-            let coordinator = crate::android::native_bridge::registered_android_coordinator()
-                .unwrap_or_else(|| Arc::new(Coordinator::new()));
+            let coordinator = start_android_core_runtime()
+                .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
             #[cfg(not(target_os = "android"))]
             let coordinator = Arc::new(Coordinator::new());
             app.manage(coordinator.clone());
@@ -115,20 +118,39 @@ pub fn run() {
         });
 }
 
+/// Serializes headless Core start and Tauri `setup()` so both reuse one
+/// Coordinator / OpenLessBackend. The lock is module-scoped: a function-local
+/// mutex would not stop `run()` from constructing a second instance.
+#[cfg(target_os = "android")]
+static ANDROID_CORE_START_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Starts the shared Core backend from Application / RuntimeService without
 /// creating or focusing a Tauri WebView Activity. Settings UI still launches
 /// `OpenLessBackendWarmupActivity` only when the user opens the app.
 #[cfg(target_os = "android")]
 pub fn ensure_android_core_started() -> Result<(), String> {
-    static START_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = START_LOCK
+    start_android_core_runtime().map(|_| ())
+}
+
+/// Shared Android Core startup used by both the headless JNI entry and
+/// `mobile_runtime::run()`. Registers the Coordinator before `start()` so a
+/// concurrent caller waiting on the same lock reuses this instance.
+#[cfg(target_os = "android")]
+fn start_android_core_runtime() -> Result<Arc<Coordinator>, String> {
+    let _guard = ANDROID_CORE_START_LOCK
         .lock()
         .map_err(|_| "android core start lock poisoned".to_string())?;
 
-    if crate::android::native_bridge::registered_android_backend()
-        .is_some_and(|backend| backend.snapshot().running)
-    {
-        return Ok(());
+    if let Some(coordinator) = crate::android::native_bridge::registered_android_coordinator() {
+        let core_backend = coordinator.backend();
+        if !core_backend.snapshot().running {
+            let startup = tauri::async_runtime::block_on(core_backend.start())
+                .map_err(|error| format!("core start: {error}"))?;
+            if !startup.backend.running {
+                return Err("OpenLess Core did not reach the running state".into());
+            }
+        }
+        return Ok(coordinator);
     }
 
     crate::persistence::init_android_storage_roots()
@@ -136,9 +158,10 @@ pub fn ensure_android_core_started() -> Result<(), String> {
     crate::init_file_logger();
     initialize_android_ndk_context_for_audio();
 
-    let coordinator = crate::android::native_bridge::registered_android_coordinator()
-        .unwrap_or_else(|| Arc::new(Coordinator::new()));
+    let coordinator = Arc::new(Coordinator::new());
     let core_backend = coordinator.backend();
+    crate::android::register_android_backend(Arc::clone(&core_backend));
+    crate::android::register_android_coordinator(Arc::clone(&coordinator));
     if !core_backend.snapshot().running {
         let startup = tauri::async_runtime::block_on(core_backend.start())
             .map_err(|error| format!("core start: {error}"))?;
@@ -146,10 +169,8 @@ pub fn ensure_android_core_started() -> Result<(), String> {
             return Err("OpenLess Core did not reach the running state".into());
         }
     }
-    crate::android::register_android_backend(core_backend);
-    crate::android::register_android_coordinator(coordinator);
     log::info!("[android] Core backend started without Tauri WebView");
-    Ok(())
+    Ok(coordinator)
 }
 
 #[allow(dead_code)]
