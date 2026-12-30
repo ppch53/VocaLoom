@@ -181,44 +181,42 @@ public final class KeyboardStreamingPCMPump: @unchecked Sendable {
   }
 
   public func start() {
-    lock.lock()
-    defer { lock.unlock() }
-    guard consumer == nil else { return }
-    let pair = AsyncStream<Data>.makeStream()
-    continuation = pair.continuation
-    let streaming = self.streaming
-    consumer = Task {
-      await streaming.start()
-      for await chunk in pair.stream {
-        await streaming.append(chunk)
+    lock.withLock {
+      guard consumer == nil else { return }
+      let pair = AsyncStream<Data>.makeStream()
+      continuation = pair.continuation
+      let streaming = self.streaming
+      consumer = Task {
+        await streaming.start()
+        for await chunk in pair.stream {
+          await streaming.append(chunk)
+        }
       }
     }
   }
 
   public func yield(_ pcm: Data) {
-    lock.lock()
-    let continuation = self.continuation
-    lock.unlock()
+    let continuation = lock.withLock { self.continuation }
     continuation?.yield(pcm)
   }
 
   public func finish() async -> String? {
-    lock.lock()
-    continuation?.finish()
-    continuation = nil
-    let consumer = self.consumer
-    lock.unlock()
+    let consumer = lock.withLock {
+      continuation?.finish()
+      continuation = nil
+      return self.consumer
+    }
     await consumer?.value
     return await streaming.finish()
   }
 
   public func cancel() {
-    lock.lock()
-    continuation?.finish()
-    continuation = nil
-    consumer?.cancel()
-    consumer = nil
-    lock.unlock()
+    lock.withLock {
+      continuation?.finish()
+      continuation = nil
+      consumer?.cancel()
+      consumer = nil
+    }
     Task { await streaming.cancel() }
   }
 }

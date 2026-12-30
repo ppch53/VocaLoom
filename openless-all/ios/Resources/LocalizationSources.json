@@ -7334,6 +7334,12 @@
       ],
       "translationSource": "Native iOS translation"
     },
+    "已达本次键盘录音时长上限，正在识别已录内容。": {
+      "callsites": [
+        "Keyboard/KeyboardViewController.swift:886"
+      ],
+      "translationSource": "Native iOS translation"
+    },
     "键盘听写历史": {
       "callsites": [
         "App/AccountSettingsView.swift:137"

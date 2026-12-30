@@ -248,9 +248,7 @@ private final class GatedLiveSocket: KeyboardRealtimeSocket, @unchecked Sendable
   var appendedSampleCount: Int { appendedPCM().count / 2 }
 
   func appendedPCM() -> [UInt8] {
-    lock.lock()
-    let events = sent
-    lock.unlock()
+    let events = lock.withLock { sent }
     return events.compactMap { event -> [UInt8]? in
       guard event["type"] as? String == "input_audio_buffer.append",
         let audio = event["audio"] as? String,
@@ -261,60 +259,55 @@ private final class GatedLiveSocket: KeyboardRealtimeSocket, @unchecked Sendable
 
   func waitUntilReceiveStarted() async throws {
     await withCheckedContinuation { continuation in
-      lock.lock()
-      if receiveStarted {
-        lock.unlock()
-        continuation.resume()
-      } else {
-        receiveWaiters.append(continuation)
-        lock.unlock()
+      lock.withLock {
+        if receiveStarted {
+          continuation.resume()
+        } else {
+          receiveWaiters.append(continuation)
+        }
       }
     }
   }
 
   func releaseHandshake() {
-    lock.lock()
-    handshakeReleased = true
-    let gate = handshakeGate
-    handshakeGate = nil
-    lock.unlock()
+    let gate = lock.withLock {
+      handshakeReleased = true
+      let gate = handshakeGate
+      handshakeGate = nil
+      return gate
+    }
     gate?.resume()
   }
 
   func send(_ text: String) async throws {
     let event = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] ?? [:]
-    lock.lock()
-    sent.append(event)
-    lock.unlock()
+    lock.withLock { sent.append(event) }
   }
 
   func receive() async throws -> String {
-    lock.lock()
-    receiveStarted = true
-    let waiters = receiveWaiters
-    receiveWaiters.removeAll()
-    let shouldWait = !handshakeReleased && incoming.first?["type"] as? String == "session.updated"
-    lock.unlock()
+    let (waiters, shouldWait) = lock.withLock {
+      receiveStarted = true
+      let waiters = receiveWaiters
+      receiveWaiters.removeAll()
+      let shouldWait = !handshakeReleased && incoming.first?["type"] as? String == "session.updated"
+      return (waiters, shouldWait)
+    }
     for waiter in waiters { waiter.resume() }
     if shouldWait {
       await withCheckedContinuation { continuation in
-        lock.lock()
-        if handshakeReleased {
-          lock.unlock()
-          continuation.resume()
-        } else {
-          handshakeGate = continuation
-          lock.unlock()
+        lock.withLock {
+          if handshakeReleased {
+            continuation.resume()
+          } else {
+            handshakeGate = continuation
+          }
         }
       }
     }
-    lock.lock()
-    guard !incoming.isEmpty else {
-      lock.unlock()
-      throw KeyboardCloudFailure.network
+    let event = try lock.withLock {
+      guard !incoming.isEmpty else { throw KeyboardCloudFailure.network }
+      return incoming.removeFirst()
     }
-    let event = incoming.removeFirst()
-    lock.unlock()
     return String(decoding: try JSONSerialization.data(withJSONObject: event), as: UTF8.self)
   }
 
