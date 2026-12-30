@@ -181,10 +181,11 @@ class OpenLessAccessibilityService : AccessibilityService() {
         val view = previous ?: TextView(this).apply {
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
-            textSize = 10.5f
+            textSize = 12f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(voiceDp(7), 0, voiceDp(7), 0)
+            includeFontPadding = false
+            setPadding(voiceDp(10), voiceDp(4), voiceDp(10), voiceDp(4))
             setOnClickListener { undoLearnedBadge() }
         }
         val hasNewNotice = notices.any { it !in badgeNotices }
@@ -196,13 +197,13 @@ class OpenLessAccessibilityService : AccessibilityService() {
         styleLearnedBadge(view)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
-            voiceDp(20),
+            voiceDp(32),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
+            gravity = Gravity.TOP or Gravity.START
             x = placement.x
             y = placement.y
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -244,7 +245,7 @@ class OpenLessAccessibilityService : AccessibilityService() {
             Configuration.UI_MODE_NIGHT_YES
         view.setTextColor(if (dark) 0xffe4f5eb.toInt() else 0xff214b36.toInt())
         view.background = GradientDrawable().apply {
-            cornerRadius = voiceDp(10).toFloat()
+            cornerRadius = voiceDp(16).toFloat()
             setColor(if (dark) 0xeb263d32.toInt() else 0xf0e4f4e9.toInt())
             setStroke(voiceDp(1), if (dark) 0xff547563.toInt() else 0xffb7d6c3.toInt())
         }
@@ -303,10 +304,12 @@ class OpenLessAccessibilityService : AccessibilityService() {
                 }
             }
             LearnedBadgePolicy.place(
-                width, statusHeight, voiceDp(20), voiceDp(78), voiceDp(112), voiceDp(42), voiceDp(4),
+                width, statusHeight, voiceDp(32), voiceDp(78), voiceDp(148), voiceDp(56), voiceDp(6),
                 cutoutBounds.filter { it.top < statusHeight && it.bottom > 0 }
                     .map { LearnedBadgePolicy.Cutout(it.left, it.right) },
-            )
+            )?.let { placement ->
+                placement.copy(y = statusHeight + voiceDp(6))
+            }
         }.getOrNull()
     }
 
@@ -592,23 +595,47 @@ class OpenLessAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val pending = (0 until entries.length()).map { entries.getJSONObject(it) }.filter { it.optLong("expiresAtMs") > now }
         if (pending.isEmpty()) return
+        val dark = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val cardBg = if (dark) 0xff22293a.toInt() else 0xfff7f8fc.toInt()
+        val cardInk = if (dark) 0xfff0f4fc.toInt() else 0xff182238.toInt()
+        val zh = resources.configuration.locales[0]?.language == "zh"
         val layout = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(16, 12, 16, 12)
-            setBackgroundColor(android.graphics.Color.rgb(38, 38, 42))
-            addView(android.widget.TextView(context).apply { text = "记住这个词？"; setTextColor(android.graphics.Color.WHITE) })
+            setPadding(voiceDp(16), voiceDp(14), voiceDp(16), voiceDp(14))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(cardBg)
+                cornerRadius = voiceDp(18).toFloat()
+                setStroke(voiceDp(1), if (dark) 0xff3a455c.toInt() else 0xffd7deea.toInt())
+            }
+            addView(android.widget.TextView(context).apply {
+                text = if (zh) "记住这个词？" else "Remember this word?"
+                setTextColor(cardInk)
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
         }
         for (entry in pending) {
-            val row = android.widget.LinearLayout(this)
+            val row = android.widget.LinearLayout(this).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, voiceDp(8), 0, 0)
+            }
             row.addView(android.widget.TextView(this).apply {
                 text = entry.optString("pattern") + " → " + entry.optString("replacement")
-                setTextColor(android.graphics.Color.WHITE)
+                setTextColor(cardInk)
+                textSize = 14f
                 maxLines = 2
             }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
             for (accept in listOf(true, false)) {
                 row.addView(android.widget.Button(this).apply {
                     text = if (accept) "✓" else "×"
-                    contentDescription = if (accept) "加入词典" else "忽略"
+                    contentDescription = if (accept) {
+                        if (zh) "加入词典" else "Add to dictionary"
+                    } else {
+                        if (zh) "忽略" else "Ignore"
+                    }
+                    minHeight = voiceDp(48)
+                    minWidth = voiceDp(48)
                     setOnClickListener {
                         isEnabled = false
                         requestVocabulary("resolve", Bundle().apply {
@@ -617,20 +644,39 @@ class OpenLessAccessibilityService : AccessibilityService() {
                         }) { ok, _ ->
                             isEnabled = true
                             if (ok) refreshVocabularyCard()
-                            else android.widget.Toast.makeText(this@OpenLessAccessibilityService, "保存失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                            else android.widget.Toast.makeText(
+                                this@OpenLessAccessibilityService,
+                                if (zh) "保存失败，请重试" else "Couldn't save. Try again.",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
                         }
                     }
-                }, android.widget.LinearLayout.LayoutParams((56 * resources.displayMetrics.density).toInt(), -2))
+                }, android.widget.LinearLayout.LayoutParams(voiceDp(48), voiceDp(48)).apply {
+                    marginStart = voiceDp(6)
+                })
             }
             layout.addView(row)
         }
+        val statusTop = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            (getSystemService(WINDOW_SERVICE) as android.view.WindowManager)
+                .currentWindowMetrics.windowInsets
+                .getInsets(android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.displayCutout())
+                .top
+        } else {
+            val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+            if (id == 0) voiceDp(24) else resources.getDimensionPixelSize(id)
+        }
         val params = android.view.WindowManager.LayoutParams(
-            (340 * resources.displayMetrics.density).toInt().coerceAtMost(resources.displayMetrics.widthPixels),
+            voiceDp(340).coerceAtMost(resources.displayMetrics.widthPixels - voiceDp(24)),
             android.view.WindowManager.LayoutParams.WRAP_CONTENT,
             android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             android.graphics.PixelFormat.TRANSLUCENT
-        ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.END; y = (48 * resources.displayMetrics.density).toInt() }
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.END
+            x = voiceDp(12)
+            y = statusTop + voiceDp(8)
+        }
         try {
             (getSystemService(WINDOW_SERVICE) as android.view.WindowManager).addView(layout, params)
             vocabularyCard = layout

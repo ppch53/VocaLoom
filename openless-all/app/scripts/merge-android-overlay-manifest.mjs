@@ -81,11 +81,11 @@ const SERVICE_SNIPPETS = [
             android:noHistory="false"
             android:launchMode="singleTask"
             android:theme="@style/Theme.openless" />`, // launcher intent-filter attached by moveLauncherIntentFilterToWarmupActivity()
-  // IME long-press Logo → native keyboard settings. Must be declared or
-  // startActivity(OpenLessKeyboardSettingsActivity) fails with ActivityNotFound.
+  // IME long-press Logo and System Settings both open native keyboard settings.
+  // settingsActivity is launched from another UID, so the activity must be exported.
   `<activity
             android:name=".OpenLessKeyboardSettingsActivity"
-            android:exported="false"
+            android:exported="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.openless" />`,
   `<activity
@@ -180,6 +180,21 @@ function mergeApplicationChildren(manifestXml) {
   return { content, changed };
 }
 
+/** System Settings opens IME settingsActivity from another UID; repair older generated manifests. */
+function exportKeyboardSettingsActivity(manifestXml) {
+  const content = manifestXml.replace(
+    /<activity\b([^>]*android:name="(?:com\.openless\.app\.|\.)OpenLessKeyboardSettingsActivity"[^>]*?)(\/?)>/g,
+    (original, attrs, selfClosing) => {
+      if (/android:exported="true"/.test(attrs)) return original;
+      const nextAttrs = /android:exported="[^"]*"/.test(attrs)
+        ? attrs.replace(/android:exported="[^"]*"/, 'android:exported="true"')
+        : `${attrs} android:exported="true"`;
+      return `<activity${nextAttrs}${selfClosing}>`;
+    },
+  );
+  return { content, changed: content !== manifestXml };
+}
+
 function updateRuntimeServicePurpose(manifestXml) {
   const content = manifestXml.replace(
     /<service\b[^>]*android:name="\.OpenLessRuntimeService"[\s\S]*?<\/service>/g,
@@ -241,6 +256,7 @@ function main() {
     mergePermissions,
     ensureApplicationName,
     mergeApplicationChildren,
+    exportKeyboardSettingsActivity,
     updateRuntimeServicePurpose,
     moveLauncherIntentFilterToWarmupActivity,
   ]) {

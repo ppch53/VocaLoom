@@ -1,0 +1,339 @@
+/* Android phone layout. Every rule is scoped to html[data-ol-platform='android']
+   so macOS / Windows / Linux desktop chrome stays unchanged. */
+
+html[data-ol-platform='android'] {
+  --ol-android-safe-top: env(safe-area-inset-top, 0px);
+  --ol-android-safe-right: env(safe-area-inset-right, 0px);
+  --ol-android-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --ol-android-safe-left: env(safe-area-inset-left, 0px);
+  --ol-android-tabbar-height: 64px;
+  --ol-android-tabbar-clearance: calc(
+    var(--ol-android-tabbar-height) + var(--ol-android-safe-bottom) + 12px
+  );
+  --ol-android-touch: 44px;
+}
+
+html[data-ol-platform='android'],
+html[data-ol-platform='android'] body,
+html[data-ol-platform='android'] #root {
+  min-height: 100dvh;
+  min-height: 100svh;
+}
+
+html[data-ol-platform='android'][data-ol-theme='dark'] {
+  --ol-ink-4: #a1a1aa;
+}
+
+/* ── Shell chrome ─────────────────────────────────────────────────────────── */
+
+html[data-ol-platform='android'] .ol-android-topbar {
+  padding-top: calc(10px + var(--ol-android-safe-top)) !important;
+  padding-right: max(14px, var(--ol-android-safe-right)) !important;
+  padding-left: max(14px, var(--ol-android-safe-left)) !important;
+  min-height: calc(48px + var(--ol-android-safe-top));
+}
+
+html[data-ol-platform='android'] .ol-android-tabbar {
+  padding: 6px max(8px, var(--ol-android-safe-right)) calc(8px + var(--ol-android-safe-bottom))
+    max(8px, var(--ol-android-safe-left)) !important;
+  min-height: var(--ol-android-tabbar-height);
+  box-shadow: 0 -8px 24px -18px rgba(15, 17, 22, 0.28);
+}
+
+html[data-ol-platform='android'] .ol-android-tabbar button {
+  min-height: 48px;
+  padding: 6px 2px 4px;
+  gap: 3px;
+}
+
+html[data-ol-platform='android'] .ol-android-tabbar button span {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+html[data-ol-platform='android'] [data-ol-android-pages] .ol-thinscroll.ol-scroll-fade {
+  padding-top: 12px !important;
+  padding-right: max(14px, var(--ol-android-safe-right)) !important;
+  padding-bottom: var(--ol-android-tabbar-clearance) !important;
+  padding-left: max(14px, var(--ol-android-safe-left)) !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html[data-ol-platform='android'] [data-ol-page='history'] .ol-thinscroll.ol-scroll-fade,
+html[data-ol-platform='android'] [data-ol-page='quickNote'] .ol-thinscroll.ol-scroll-fade {
+  overflow: hidden !important;
+}
+
+html[data-ol-platform='android'] [data-ol-page='history'] .ol-thinscroll.ol-scroll-fade > *,
+html[data-ol-platform='android'] [data-ol-page='quickNote'] .ol-thinscroll.ol-scroll-fade > * {
+  min-height: 0;
+}
+
+/* ── Touch targets, wrapping, inputs ──────────────────────────────────────── */
+
+html[data-ol-platform='android'] .ol-btn,
+html[data-ol-platform='android'] [data-ol-android-pages] .ol-page-header-actions button,
+html[data-ol-platform='android'] .ol-android-setup button,
+html[data-ol-platform='android'] .ol-tool-button {
+  min-height: var(--ol-android-touch);
+}
+
+html[data-ol-platform='android']
+  [data-ol-android-pages]
+  input:not([type='checkbox']):not([type='radio']),
+html[data-ol-platform='android'] [data-ol-android-pages] select,
+html[data-ol-platform='android'] [data-ol-android-pages] textarea,
+html[data-ol-platform='android'] .ol-android-setup input:not([type='checkbox']):not([type='radio']),
+html[data-ol-platform='android']
+  .ol-settings-workspace
+  input:not([type='checkbox']):not([type='radio']),
+html[data-ol-platform='android'] .ol-settings-workspace select,
+html[data-ol-platform='android'] .ol-settings-workspace textarea {
+  min-height: var(--ol-android-touch);
+  font-size: 16px;
+}
+
+html[data-ol-platform='android'] .ol-page-header h1 {
+  overflow-wrap: anywhere;
+}
+
+html[data-ol-platform='android'] .ol-page-header p {
+  overflow-wrap: anywhere;
+}
+
+html[data-ol-platform='android'] .ol-seg-item {
+  min-height: var(--ol-android-touch);
+}
+
+html[data-ol-platform='android'] .ol-overview-toggle button {
+  min-height: 40px;
+  padding: 8px 12px !important;
+  font-size: 13px !important;
+}
+
+html[data-ol-platform='android'] .ol-overview-metric-label {
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+html[data-ol-platform='android'] .ol-overview-recent-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  padding: 14px 14px !important;
+  align-items: start;
+}
+
+html[data-ol-platform='android'] .ol-overview-recent-meta {
+  grid-column: 1;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+}
+
+html[data-ol-platform='android'] .ol-overview-recent-text {
+  grid-column: 1 / -1;
+}
+
+html[data-ol-platform='android'] .ol-overview-recent-side {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+html[data-ol-platform='android'] .ol-history-search {
+  min-height: var(--ol-android-touch);
+  padding: 8px 12px !important;
+}
+
+html[data-ol-platform='android'] .ol-history-search input {
+  font-size: 16px !important;
+}
+
+html[data-ol-platform='android'] .ol-history-pipeline {
+  grid-template-columns: minmax(0, 1fr) !important;
+  row-gap: 2px !important;
+  font-size: 12px !important;
+}
+
+html[data-ol-platform='android'] .ol-history-pipeline > :nth-child(3n) {
+  margin-bottom: 8px;
+  text-align: left !important;
+}
+
+html[data-ol-platform='android'] .ol-history-action-trigger {
+  width: var(--ol-android-touch) !important;
+  height: var(--ol-android-touch) !important;
+  min-height: var(--ol-android-touch) !important;
+}
+
+html[data-ol-platform='android'] .ol-history-action-item {
+  min-height: var(--ol-android-touch);
+  padding: 10px 12px !important;
+}
+
+html[data-ol-platform='android'] .ol-word-card {
+  align-items: flex-start;
+  padding: 10px 10px 10px 12px;
+  min-height: 52px;
+}
+
+html[data-ol-platform='android'] .ol-word-card-text {
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.4;
+  padding: 4px 0;
+}
+
+html[data-ol-platform='android'] .ol-word-card-actions {
+  opacity: 1;
+}
+
+html[data-ol-platform='android'] .ol-word-card-action {
+  width: 44px;
+  height: 44px;
+}
+
+html[data-ol-platform='android'] .ol-word-card-hits {
+  margin-top: 6px;
+}
+
+html[data-ol-platform='android'] .ol-correction-chip-remove {
+  width: 36px !important;
+  height: 36px !important;
+}
+
+html[data-ol-platform='android'] .ol-style-pack-card {
+  min-height: 0 !important;
+  padding: 14px !important;
+}
+
+html[data-ol-platform='android'] .ol-style-raw-pack {
+  white-space: normal !important;
+  min-height: var(--ol-android-touch);
+}
+
+html[data-ol-platform='android'] .ol-style-editor-header {
+  padding: calc(12px + var(--ol-android-safe-top)) 16px 12px !important;
+}
+
+html[data-ol-platform='android'] .ol-style-editor-body {
+  padding: 16px 16px calc(20px + var(--ol-android-safe-bottom)) !important;
+}
+
+html[data-ol-platform='android'] .ol-style-editor-close,
+html[data-ol-platform='android'] .ol-modal-close,
+html[data-ol-platform='android'] .ol-settings-icon-btn {
+  width: var(--ol-android-touch) !important;
+  height: var(--ol-android-touch) !important;
+}
+
+html[data-ol-platform='android'] .ol-dialog-overlay,
+html[data-ol-platform='android'] .ol-provider-setup-overlay,
+html[data-ol-platform='android'] .ol-vocab-modal-overlay {
+  padding: max(16px, var(--ol-android-safe-top)) max(16px, var(--ol-android-safe-right))
+    max(16px, var(--ol-android-safe-bottom)) max(16px, var(--ol-android-safe-left)) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-ol-platform='android'] .ol-provider-setup-card,
+html[data-ol-platform='android'] .ol-vocab-modal-card {
+  width: min(360px, 100%) !important;
+  max-width: 100%;
+}
+
+html[data-ol-platform='android'] .ol-vocab-modal-card {
+  width: min(440px, 100%) !important;
+}
+
+html[data-ol-platform='android'] .ol-provider-setup-card button {
+  min-height: var(--ol-android-touch);
+}
+
+html[data-ol-platform='android'] .ol-settings-workspace header {
+  padding-top: calc(10px + var(--ol-android-safe-top)) !important;
+  padding-right: max(16px, var(--ol-android-safe-right)) !important;
+  padding-left: max(16px, var(--ol-android-safe-left)) !important;
+}
+
+html[data-ol-platform='android'] .ol-settings-scroll {
+  padding-bottom: calc(24px + var(--ol-android-safe-bottom)) !important;
+}
+
+html[data-ol-platform='android'] .ol-settings-search-clear {
+  width: 36px !important;
+  height: 36px !important;
+}
+
+html[data-ol-platform='android'] .ol-service-views {
+  gap: 6px;
+}
+
+html[data-ol-platform='android'] .ol-service-views button {
+  font-size: 13px !important;
+  padding-inline: 8px !important;
+  min-height: 48px;
+}
+
+html[data-ol-platform='android'] .ol-service-inactive-tag {
+  font-size: 10px !important;
+}
+
+html[data-ol-platform='android'] .ol-android-setup {
+  padding-bottom: 8px;
+}
+
+html[data-ol-platform='android'] .ol-android-setup-surface {
+  padding: calc(16px + var(--ol-android-safe-top)) max(16px, var(--ol-android-safe-right))
+    calc(16px + var(--ol-android-safe-bottom)) max(16px, var(--ol-android-safe-left)) !important;
+}
+
+html[data-ol-platform='android'] .ol-android-pipeline-modes {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+html[data-ol-platform='android'] .ol-status-badge-denied {
+  color: var(--ol-ink-3) !important;
+  background: var(--ol-surface-2) !important;
+}
+
+html[data-ol-platform='android'] .ol-preset-chip {
+  min-height: var(--ol-android-touch);
+  padding: 8px 12px !important;
+  font-size: 13px !important;
+}
+
+html[data-ol-platform='android'] .ol-search {
+  width: 44px;
+  height: 44px;
+}
+
+html[data-ol-platform='android'] .ol-search-open {
+  width: min(240px, 100%);
+}
+
+html[data-ol-platform='android'] .ol-search-icon {
+  width: 44px;
+  height: 44px;
+}
+
+html[data-ol-platform='android'] .ol-search-field {
+  font-size: 16px;
+}
+
+@media (max-width: 390px) {
+  html[data-ol-platform='android'] .ol-android-pipeline-modes {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}

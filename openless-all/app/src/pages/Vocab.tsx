@@ -814,6 +814,7 @@ export function Vocab({
                 {presets.map((p) => (
                   <button
                     key={p.id}
+                    className="ol-preset-chip"
                     onClick={() => togglePreset(p.id)}
                     style={{
                       border: '0.5px solid var(--ol-line-strong)',
@@ -1164,6 +1165,7 @@ function ModalShell({ title, desc, closing = false, onClose, children }: ModalSh
     <div
       ref={overlayRef}
       onClick={closing ? undefined : onClose}
+      className="ol-vocab-modal-overlay"
       style={{
         position: 'fixed',
         inset: 0,
@@ -1180,6 +1182,7 @@ function ModalShell({ title, desc, closing = false, onClose, children }: ModalSh
     >
       <div
         ref={cardRef}
+        className="ol-vocab-modal-card"
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -1216,6 +1219,7 @@ function ModalShell({ title, desc, closing = false, onClose, children }: ModalSh
           <button
             type="button"
             aria-label={t('common.close')}
+            className="ol-modal-close"
             onClick={onClose}
             style={{
               width: 26,

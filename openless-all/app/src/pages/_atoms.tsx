@@ -195,6 +195,7 @@ interface BtnProps {
   ariaExpanded?: boolean;
   title?: string;
   style?: CSSProperties;
+  className?: string;
   onClick?: () => void;
   disabled?: boolean;
 }
@@ -208,6 +209,7 @@ export function Btn({
   ariaExpanded,
   title,
   style,
+  className,
   onClick,
   disabled = false,
 }: BtnProps) {
@@ -241,6 +243,7 @@ export function Btn({
   const muted = disabled && (variant === 'primary' || variant === 'blue');
   return (
     <button
+      className={['ol-btn', className].filter(Boolean).join(' ')}
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
       aria-label={ariaLabel}

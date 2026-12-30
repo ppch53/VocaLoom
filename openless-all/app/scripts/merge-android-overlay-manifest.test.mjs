@@ -41,6 +41,41 @@ print(json.dumps([a.get(ns+'name') for a in root.findall('./application/activity
     );
     assert.equal(parsed.status, 0, parsed.stderr);
     assert.deepEqual(JSON.parse(parsed.stdout), ['.OpenLessBackendWarmupActivity']);
+    assert.match(
+      first,
+      /android:name="\.OpenLessKeyboardSettingsActivity"[\s\S]*?android:exported="true"/,
+    );
+  }
+
+  const imeMethod = readFileSync(
+    new URL('../android/manifests/res/xml/openless_ime_method.xml', import.meta.url),
+    'utf8',
+  );
+  const mergeSource = readFileSync(
+    new URL('./merge-android-overlay-manifest.mjs', import.meta.url),
+    'utf8',
+  );
+  const settingsActivity = imeMethod.match(/android:settingsActivity="([^"]+)"/)?.[1];
+  assert.equal(settingsActivity, 'com.openless.app.OpenLessKeyboardSettingsActivity');
+  assert.match(
+    mergeSource,
+    /android:name="\.OpenLessKeyboardSettingsActivity"\s+android:exported="true"/,
+  );
+
+  for (const exported of [' android:exported="false" ', '']) {
+    writeFileSync(
+      manifest,
+      `<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
+        <activity android:name=".OpenLessKeyboardSettingsActivity"${exported}/>
+      </application></manifest>`,
+    );
+    const repaired = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    assert.equal(repaired.status, 0, repaired.stderr);
+    const xml = readFileSync(manifest, 'utf8');
+    assert.match(
+      xml,
+      /android:name="\.OpenLessKeyboardSettingsActivity"[^>]*android:exported="true"\s*\/>/,
+    );
   }
 } finally {
   rmSync(root, { recursive: true, force: true });

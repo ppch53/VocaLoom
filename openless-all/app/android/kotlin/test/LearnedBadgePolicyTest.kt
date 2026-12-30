@@ -45,6 +45,10 @@ class LearnedBadgePolicyTest {
     fun centersVerticallyAndStaysInTheFirstHalf() {
         assertEquals(LearnedBadgePolicy.Placement(76, 3, 104), place(screenWidth = 360))
         assertNull(place(statusHeight = 0))
+        assertEquals(
+            LearnedBadgePolicy.Placement(76, 0, 104),
+            LearnedBadgePolicy.place(360, 24, 32, 76, 112, 42, 4, emptyList()),
+        )
     }
 
     @Test

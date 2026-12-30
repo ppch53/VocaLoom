@@ -415,7 +415,7 @@ export function mergeKeyboardSettingsDebugActivity(manifestXml) {
   }
   const activity = `        <activity
             android:name="com.openless.app.OpenLessKeyboardSettingsActivity"
-            android:exported="false"
+            android:exported="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.openless" />`;
   let content;

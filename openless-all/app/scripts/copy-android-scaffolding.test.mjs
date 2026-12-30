@@ -81,7 +81,7 @@ for (const application of [
     merged.content,
     /android:name="com\.openless\.app\.OpenLessKeyboardSettingsActivity"/,
   );
-  assert.match(merged.content, /android:exported="false"/);
+  assert.match(merged.content, /android:exported="true"/);
   assert.match(merged.content, /android.permission.INTERNET/);
   if (application) assert.match(merged.content, /android:usesCleartextTraffic="true"/);
   if (application.includes('MainActivity'))

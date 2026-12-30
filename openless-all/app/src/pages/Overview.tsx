@@ -697,7 +697,9 @@ function Metric({ icon, label, value, trend }: MetricProps) {
         }}
       >
         <Icon name={icon} size={13} />
-        <span style={{ fontSize: 13 }}>{label}</span>
+        <span className="ol-overview-metric-label" style={{ fontSize: 13 }}>
+          {label}
+        </span>
       </div>
       <div
         data-numeric
@@ -733,6 +735,7 @@ function SegmentedToggle<T extends string | number>({
     <div
       role="group"
       aria-label={ariaLabel}
+      className="ol-overview-toggle"
       style={{
         display: 'flex',
         gap: 2,
@@ -1053,6 +1056,7 @@ function RecentRow({
 
   return (
     <div
+      className="ol-overview-recent-row"
       style={{
         padding: '12px 18px',
         borderBottom: '0.5px solid var(--ol-line-soft)',
@@ -1062,6 +1066,7 @@ function RecentRow({
       }}
     >
       <div
+        className="ol-overview-recent-meta"
         style={{
           display: 'flex',
           flexDirection: 'column',
@@ -1080,6 +1085,7 @@ function RecentRow({
         </Pill>
       </div>
       <div
+        className="ol-overview-recent-text"
         style={{
           flex: 1,
           fontSize: 14,
@@ -1095,7 +1101,10 @@ function RecentRow({
       >
         {session.finalText.split('\n')[0]}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+      <div
+        className="ol-overview-recent-side"
+        style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}
+      >
         <span style={{ fontSize: 12, color: 'var(--ol-ink-4)', fontFamily: 'var(--ol-font-mono)' }}>
           {formatDuration(session.durationMs ?? 0, t, locale)}
         </span>
